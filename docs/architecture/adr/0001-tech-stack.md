@@ -39,4 +39,13 @@
 - 纯 Python 部分受 GIL 限制 → 重计算依赖 OpenCV / NumPy（释放 GIL）与进程池（见 ADR-0004）。
 - 打包分发体积较大（OpenCV、NumPy 等）；在 M8 处理。
 - 需要关注依赖许可证：LibRaw（LGPL/CDDL）、sep（LGPL）、lensfun（LGPL，数据 CC-BY-SA）以动态方式使用；避免直接依赖 GPL 组件（见 progress.md D5）。
-- 具体版本在 M0 锁定。
+- 具体版本在 M0 锁定（见下方修订记录）。
+
+## 修订记录
+
+**2026-11-29（M0 落地）**
+
+- SQLite 访问改用**标准库 sqlite3**（WAL、单连接 + 锁、`PRAGMA user_version` 迁移），不引入 SQLAlchemy / SQLModel：当前表很少，直接 SQL 更简单透明；表结构变复杂时再评估。
+- 锁定的主要版本：Python 3.12、FastAPI 0.165、Starlette 1.10、Pydantic 2.14、NumPy 2.5、OpenCV 5.1（headless）；React 19、Mantine 9、React Router 8、TanStack Query 5、Vite 8、Vitest 5。精确版本以 `backend/uv.lock`、`frontend/pnpm-lock.yaml` 为准。
+- **TypeScript 固定为 5.9.x**：TS 7（原生实现）不提供 typescript-eslint 与 openapi-typescript 依赖的 JS 编译器 API，两者的 peer 依赖均要求 < 6.1。待生态支持后再升级。
+- Starlette 已提示测试客户端将从 `httpx` 迁移到 `httpx2`；该包尚未核实来源，暂保留 `httpx` 并在 pytest 中过滤这条弃用警告（见 progress.md 风险登记）。

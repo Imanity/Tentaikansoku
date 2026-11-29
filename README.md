@@ -12,7 +12,7 @@
 
 ## 状态
 
-🚧 **规划阶段**：需求、设计与架构文档已完成，代码尚未开始。进度见 [docs/progress.md](docs/progress.md)。
+🚧 **M0 工程骨架已完成**：算子化管线、任务与实时事件、项目存储、Web UI 骨架均可运行（目前用合成星场演示管线）。下一步是 M1：真实 RAW 导入与浏览。进度见 [docs/progress.md](docs/progress.md)。
 
 ## 文档
 
@@ -34,4 +34,16 @@
 
 ## 快速开始
 
-> M0 完成后补充。
+环境：Windows 10/11（macOS / Linux 亦可开发）、Python 3.12、Node.js 24、[uv](https://docs.astral.sh/uv/)、pnpm。
+
+```powershell
+python -m pip install --user uv     # 若尚未安装 uv
+npm install -g pnpm                 # 若尚未安装 pnpm
+cd backend; uv sync; cd ..
+cd frontend; pnpm install; cd ..
+./scripts/dev.ps1                   # 启动前后端并打开浏览器
+```
+
+打开后：新建项目 → 点「运行」，即可看到演示管线（生成合成星场 → 叠加）的进度、日志与预览。
+
+开发命令、目录结构与约定见 [AGENTS.md](AGENTS.md)。

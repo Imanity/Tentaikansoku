@@ -1,0 +1,157 @@
+// 实时事件状态：日志环形缓冲、步骤进度、任务中的实时步骤状态、指标、预览。
+// 归约逻辑是纯函数 reduceEvents，便于测试。
+import { create } from 'zustand';
+
+import type { LogLevel, ProjectEvent, StepStatus } from '@/api/types';
+
+export const MAX_LOGS = 5000;
+
+export interface LogEntry {
+  seq: number;
+  ts: string;
+  step: string | null;
+  level: LogLevel;
+  msg: string;
+  frameId: string | null;
+  data: Record<string, unknown>;
+}
+
+export interface StepProgress {
+  current: number;
+  total: number;
+  message: string;
+  etaS: number | null;
+}
+
+export interface LivePreview {
+  name: string;
+  url: string;
+  seq: number;
+}
+
+export interface ActiveJob {
+  id: string;
+  plan: string[];
+}
+
+export type ConnectionState = 'connecting' | 'open' | 'closed';
+
+export interface EventData {
+  projectId: string | null;
+  lastSeq: number;
+  logs: LogEntry[];
+  progress: Record<string, StepProgress>;
+  liveStatus: Record<string, StepStatus>;
+  metrics: Record<string, Record<string, number>>;
+  previews: Record<string, Record<string, LivePreview>>;
+  activeJob: ActiveJob | null;
+}
+
+export function emptyEventData(projectId: string | null): EventData {
+  return {
+    projectId,
+    lastSeq: 0,
+    logs: [],
+    progress: {},
+    liveStatus: {},
+    metrics: {},
+    previews: {},
+    activeJob: null,
+  };
+}
+
+/** 把一批事件归约进状态（返回新对象，不修改输入）。重复或过期的事件按 seq 忽略。 */
+export function reduceEvents(state: EventData, events: readonly ProjectEvent[]): EventData {
+  let { lastSeq, progress, liveStatus, metrics, previews, activeJob } = state;
+  const newLogs: LogEntry[] = [];
+
+  for (const ev of events) {
+    if (ev.seq <= lastSeq) continue;
+    lastSeq = ev.seq;
+    const step = ev.step ?? null;
+    switch (ev.type) {
+      case 'job.started':
+        activeJob = { id: ev.job_id ?? '', plan: ev.payload.plan };
+        progress = {};
+        liveStatus = {};
+        break;
+      case 'job.finished':
+        activeJob = null;
+        liveStatus = {};
+        break;
+      case 'step.status':
+        if (step) liveStatus = { ...liveStatus, [step]: ev.payload.status };
+        break;
+      case 'step.progress':
+        if (step) {
+          progress = {
+            ...progress,
+            [step]: {
+              current: ev.payload.current,
+              total: ev.payload.total,
+              message: ev.payload.message ?? '',
+              etaS: ev.payload.eta_s ?? null,
+            },
+          };
+        }
+        break;
+      case 'metric':
+        if (step) {
+          metrics = {
+            ...metrics,
+            [step]: { ...metrics[step], [ev.payload.name]: ev.payload.value },
+          };
+        }
+        break;
+      case 'preview.ready':
+        if (step) {
+          previews = {
+            ...previews,
+            [step]: {
+              ...previews[step],
+              [ev.payload.name]: { name: ev.payload.name, url: ev.payload.url, seq: ev.seq },
+            },
+          };
+        }
+        break;
+      case 'log':
+        newLogs.push({
+          seq: ev.seq,
+          ts: ev.ts,
+          step,
+          level: ev.payload.level,
+          msg: ev.payload.msg,
+          frameId: ev.payload.frame_id ?? null,
+          data: (ev.payload.data ?? {}) as Record<string, unknown>,
+        });
+        break;
+    }
+  }
+
+  const logs = newLogs.length === 0 ? state.logs : [...state.logs, ...newLogs].slice(-MAX_LOGS);
+  return { ...state, lastSeq, logs, progress, liveStatus, metrics, previews, activeJob };
+}
+
+/** 需要刷新项目概要的事件（步骤终态、任务起止）。 */
+export function needsSummaryRefresh(ev: ProjectEvent): boolean {
+  if (ev.type === 'job.started' || ev.type === 'job.finished') return true;
+  if (ev.type === 'step.status') {
+    return ['done', 'cached', 'failed', 'cancelled'].includes(ev.payload.status);
+  }
+  return false;
+}
+
+interface EventStore extends EventData {
+  connection: ConnectionState;
+  reset: (projectId: string) => void;
+  apply: (events: readonly ProjectEvent[]) => void;
+  setConnection: (connection: ConnectionState) => void;
+}
+
+export const useEventStore = create<EventStore>()((set) => ({
+  ...emptyEventData(null),
+  connection: 'closed',
+  reset: (projectId) => set({ ...emptyEventData(projectId), connection: 'connecting' }),
+  apply: (events) => set((state) => reduceEvents(state, events)),
+  setConnection: (connection) => set({ connection }),
+}));

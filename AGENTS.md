@@ -38,6 +38,8 @@ Tentaikansoku/
 ├── AGENTS.md                  # 本文件
 ├── CLAUDE.md                  # 引用 AGENTS.md
 ├── README.md                  # 面向人的简介
+├── .github/workflows/ci.yml   # CI：后端（Windows + Linux）与前端全套检查
+├── .claude/launch.json        # Claude 桌面端预览配置（前端 dev server）
 ├── docs/                      # 全部文档，索引见 docs/README.md
 │   ├── requirements.md        # 需求规格（带需求 ID 与优先级）
 │   ├── roadmap.md             # 里程碑与验收标准
@@ -49,48 +51,54 @@ Tentaikansoku/
 │   └── architecture/
 │       ├── overview.md        # 系统架构
 │       └── adr/               # 架构决策记录
-├── backend/                   # [M0] Python 处理引擎 + API
-│   ├── pyproject.toml
+├── backend/                   # Python 处理引擎 + API（uv 项目）
+│   ├── pyproject.toml         # 依赖与 ruff / mypy / pytest / import-linter 配置
 │   ├── src/tentaikansoku/
-│   │   ├── core/              # 纯算法：numpy 进 numpy 出（io/ stars/ align/ segment/ meteor/ stack/ compose/ enhance/ panorama/）
-│   │   ├── pipeline/          # 算子框架（Operator/Registry/Graph/Cache/Executor）+ operators/
-│   │   ├── services/          # 项目、任务调度、事件总线、预览与瓦片、文件浏览
-│   │   ├── storage/           # 项目目录布局、SQLite 模型
-│   │   ├── api/               # FastAPI 路由、DTO、WebSocket
+│   │   ├── core/              # 纯算法：numpy 进 numpy 出（M1 起逐步加入 io/ stars/ align/ …）
+│   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers
+│   │   │   ├── operators/     # 各算子（M0 仅 demo.py）
+│   │   │   └── templates.py   # 场景模板
+│   │   ├── services/          # 项目服务、任务管理、事件总线与事件模型、文件浏览
+│   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目
+│   │   ├── api/               # FastAPI 应用工厂、安全中间件、路由、错误映射
+│   │   ├── testing/           # 合成星场生成器等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
-│   │   └── config.py
-│   └── tests/                 # unit/（镜像 core 结构）integration/ synthetic/（合成星场生成器）
-├── frontend/                  # [M0] React + TypeScript Web UI
+│   │   ├── config.py  logs.py  cli.py
+│   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
+├── frontend/                  # React + TypeScript Web UI（pnpm 项目）
+│   ├── scripts/gen-api.mjs    # 导出后端 OpenAPI 并生成 TS 类型
 │   └── src/
-│       ├── app/               # 入口、路由、Provider、主题
-│       ├── api/               # generated/（OpenAPI 生成，禁止手改）+ client + ws
-│       ├── features/          # 按业务切片：project/ import/ frames/ viewer/ review/ pipeline/ logs/ export/ panorama/
-│       ├── components/        # 无业务的通用组件
-│       ├── stores/            # zustand 客户端状态
-│       ├── lib/  hooks/  i18n/
-└── scripts/                   # [M0] 开发与构建脚本（dev.ps1 等）
+│       ├── app/               # 入口组件、路由、主题
+│       ├── api/               # generated/（禁止手改）、client、queries（TanStack Query）、events（WebSocket）、token
+│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/（M1 起加 frames/ review/ …）
+│       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约）
+│       ├── lib/  i18n/  test/
+└── scripts/dev.ps1            # 一键启动前后端（开发模式）
 ```
 
 ## 4. 常用命令
 
-> 规划值，M0 落地后以实际为准并更新本节。
-
 ```powershell
-# 一键启动前后端（开发模式）
+# 一键启动前后端（开发模式）：生成会话令牌、启动 API 与 Vite、自动打开浏览器
 ./scripts/dev.ps1
 
 # 后端（backend/ 下）
 uv sync                        # 安装依赖
-uv run tks serve --reload      # API: http://127.0.0.1:8765
-uv run pytest                  # 测试
-uv run ruff check . ; uv run ruff format . ; uv run mypy src
+uv run tks serve --reload      # API: http://127.0.0.1:8765（单独启动时需设置 TKS_TOKEN 或看日志里的令牌）
+uv run pytest                  # 测试（含真实进程池用例，约 10 秒）
+uv run ruff check . ; uv run ruff format . ; uv run mypy src ; uv run lint-imports
 
 # 前端（frontend/ 下）
 pnpm install
-pnpm dev                       # UI: http://127.0.0.1:5173（/api 代理到 8765）
-pnpm gen:api                   # 从后端 OpenAPI 生成 TS 类型
-pnpm test ; pnpm lint ; pnpm typecheck
+pnpm dev                       # UI: http://127.0.0.1:5173（/api 代理到 8765，含 WebSocket）
+pnpm gen:api                   # 后端 schema 变化后必须执行，生成 src/api/generated/
+pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 ```
+
+环境备注（Windows）：
+- 若 `uv` 不在 PATH，可用 `%APPDATA%\Python\Python312\Scripts\uv.exe` 或 `python -m uv`；`dev.ps1` 与 `gen-api.mjs` 已自动兜底。
+- 控制台是 GBK 代码页时，Python 输出的中文会显示乱码，数据本身是 UTF-8；需要时设置 `PYTHONIOENCODING=utf-8`。
+- 开发服务的环境变量：`TKS_PORT`、`TKS_TOKEN`、`TKS_DEV`、`TKS_DATA_DIR`、`TKS_MAX_WORKERS`、`TKS_LOG_LEVEL`（见 `config.py`）。
 
 ## 5. 架构铁律（要违反，先写 ADR 并获得用户同意）
 
@@ -131,18 +139,33 @@ pnpm test ; pnpm lint ; pnpm typecheck
 - 日志用 `structlog`，结构化字段（`step=`, `frame_id=`）而非拼接字符串。
 - 异常：`core` 抛领域异常（`tentaikansoku.core.errors`），由 pipeline 层转为步骤失败事件。
 
+**算子（Operator）专项**
+- 参数模型的**每个字段都必须有默认值**，并写 `title`（中文显示名）与 `description`；需要在基础区显示的加 `json_schema_extra={"x-ui": {"basic": True, ...}}`（每步 ≤ 3 个）。
+- 交给 `ctx.map()` 的工作函数必须是**模块级函数**，参数与返回值可 pickle，大数组经文件传递。
+- 工作函数**不得修改传入的 kwargs**：串行模式下所有条目共享同一个 kwargs 对象（M0 曾因 `dict.pop` 踩坑）。
+- 工作函数内用 `pipeline.workers.log()` 记日志；算子主体内用 `ctx.log`。
+
+**API 专项**
+- 服务层抛 `services.errors` 中的异常（带 `message_key`），由 API 层统一映射为 HTTP 状态码与错误体；新增 `message_key` 时同步前端 `i18n/locales/*`。
+- 改动 Pydantic 模型 / 路由后执行 `pnpm gen:api`，CI 会检查生成文件是否最新。
+
 **TypeScript / React**
 - `strict: true`，禁止 `any`（确需时 `unknown` + 收窄）。ESLint + Prettier。
 - 函数组件 + hooks；服务端状态用 TanStack Query，客户端 UI 状态用 zustand，不混用。
 - 按 `features/` 切片组织；跨 feature 复用的才放 `components/`。
 - 组件只做展示与交互，处理逻辑一律调用后端。
+- 访问后端只通过 `api/queries.ts` 的 hooks 与 `api/client.ts`；`<img>`、下载链接、WebSocket 需用 `withToken()` 附加令牌。
+- 依赖版本较新（React 19、Mantine 9、React Router 8），写组件前先核对 `node_modules` 中的类型定义，不要凭旧版本记忆（例：Mantine 9 的 `Collapse` 用 `expanded` 而非 `in`）。
+- TypeScript 固定在 5.9.x：typescript-eslint 与 openapi-typescript 尚不支持 TS 7（原生实现）。
 
 ## 8. 测试要求
 
 - `core/` 的每个算法都要有基于**合成数据**的单元测试，断言**精度指标**（如对齐 RMS ≤ 0.3px、分割 IoU ≥ 0.95），不要逐像素比对。
 - 真实样例数据**不进仓库**；集成测试通过环境变量 `TKS_SAMPLE_DATA` 定位，缺失时 `pytest.skip`。
 - 修 bug 先写能复现的测试。
-- 前端：关键交互用 Vitest + Testing Library；端到端（Playwright）在 M3 后引入。
+- 合成数据生成器在 `tentaikansoku.testing.synthetic`，带真值；新算法优先扩展它而不是依赖真实照片。
+- API / WebSocket 集成测试用 `tests/conftest.py` 的 `client` 夹具（串行模式、带令牌）；需要真实进程池的放进 `test_process_pool.py`。
+- 前端：关键交互用 Vitest + Testing Library，渲染用 `src/test/render.tsx`（`MantineProvider env="test"` 关闭过渡）；端到端（Playwright）在 M3 引入。
 - 提交前本地跑通 lint + typecheck + test。
 
 ## 9. 文档维护规则（重要）

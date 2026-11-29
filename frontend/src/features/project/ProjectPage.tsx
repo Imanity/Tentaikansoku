@@ -1,0 +1,161 @@
+import {
+  ActionIcon,
+  Button,
+  Center,
+  Group,
+  Loader,
+  Stack,
+  Text,
+  Title,
+  Tooltip,
+} from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { IconChevronDown, IconChevronUp, IconPhoto } from '@tabler/icons-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate, useParams } from 'react-router';
+
+import { useProjectEvents } from '@/api/events';
+import { useCancelJob, useProject } from '@/api/queries';
+import type { StepInfo, StepStatus } from '@/api/types';
+import { LogPanel } from '@/features/logs/LogPanel';
+import { JobProgress } from '@/features/pipeline/JobProgress';
+import { PipelineBar } from '@/features/pipeline/PipelineBar';
+import { PreviewViewer } from '@/features/viewer/PreviewViewer';
+import { errorMessage } from '@/i18n';
+import { type ActiveJob, useEventStore } from '@/stores/eventStore';
+
+import { ProjectHeader } from './ProjectHeader';
+import classes from './ProjectPage.module.css';
+import { StepPanel } from './StepPanel';
+
+export function ProjectPage() {
+  const { projectId = '' } = useParams();
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const project = useProject(projectId);
+  useProjectEvents(project.isSuccess ? projectId : undefined);
+
+  const liveStatus = useEventStore((s) => s.liveStatus);
+  const progress = useEventStore((s) => s.progress);
+  const storeJob = useEventStore((s) => s.activeJob);
+  const lastSeq = useEventStore((s) => s.lastSeq);
+  const cancel = useCancelJob(projectId);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [logsOpen, setLogsOpen] = useState(true);
+
+  if (project.isPending) {
+    return (
+      <Center h="100vh">
+        <Loader />
+      </Center>
+    );
+  }
+  if (project.isError) {
+    return (
+      <Center h="100vh">
+        <Stack align="center">
+          <Title order={3}>{t('project.notOpen')}</Title>
+          <Text c="dimmed">{t('project.notOpenBody')}</Text>
+          <Button onClick={() => void navigate('/')}>{t('project.backHome')}</Button>
+        </Stack>
+      </Center>
+    );
+  }
+
+  const summary = project.data;
+  // 事件流回放完成前以概要为准，之后以实时事件为准
+  const activeJob: ActiveJob | null =
+    lastSeq > 0
+      ? storeJob
+      : summary.active_job
+        ? { id: summary.active_job.id, plan: summary.active_job.plan }
+        : null;
+  const statusOf = (step: StepInfo): StepStatus => liveStatus[step.id] ?? step.status;
+  const selectedStep = summary.steps.find((s) => s.id === selected) ?? summary.steps.at(-1);
+
+  const onCancel = () => {
+    if (!activeJob) return;
+    cancel.mutate(activeJob.id, {
+      onError: (error) => notifications.show({ color: 'red', message: errorMessage(t, error) }),
+    });
+  };
+
+  return (
+    <div className={classes.shell}>
+      <header className={classes.header}>
+        <ProjectHeader
+          summary={summary}
+          running={activeJob !== null}
+          selectedStep={selectedStep?.id ?? null}
+        />
+      </header>
+
+      <aside className={classes.left}>
+        <Text size="sm" fw={600} mb="xs">
+          {t('frames.title')}
+        </Text>
+        <Stack align="center" gap={4} mt="xl">
+          <IconPhoto size={32} stroke={1} color="var(--mantine-color-dimmed)" />
+          <Text size="xs" c="dimmed" ta="center">
+            {t('frames.empty')}
+          </Text>
+        </Stack>
+      </aside>
+
+      <main className={classes.center}>
+        <PreviewViewer step={selectedStep} />
+      </main>
+
+      <aside className={classes.right}>
+        {selectedStep ? (
+          <StepPanel
+            key={selectedStep.id}
+            projectId={projectId}
+            step={selectedStep}
+            status={statusOf(selectedStep)}
+          />
+        ) : (
+          <Text size="sm" c="dimmed">
+            {t('panel.selectStep')}
+          </Text>
+        )}
+      </aside>
+
+      <section className={classes.bottom}>
+        <Group justify="space-between" wrap="nowrap" gap="sm">
+          <PipelineBar
+            steps={summary.steps}
+            statusOf={statusOf}
+            progress={progress}
+            selected={selectedStep?.id ?? null}
+            onSelect={setSelected}
+          />
+          <Tooltip label={t('logs.title')}>
+            <ActionIcon
+              variant="subtle"
+              onClick={() => setLogsOpen((v) => !v)}
+              aria-label={t('logs.title')}
+              aria-expanded={logsOpen}
+            >
+              {logsOpen ? <IconChevronDown size={18} /> : <IconChevronUp size={18} />}
+            </ActionIcon>
+          </Tooltip>
+        </Group>
+        <JobProgress
+          job={activeJob}
+          steps={summary.steps}
+          statusOf={statusOf}
+          progress={progress}
+          onCancel={onCancel}
+          cancelling={cancel.isPending}
+        />
+        {logsOpen && (
+          <div className={classes.logs}>
+            <LogPanel projectId={projectId} steps={summary.steps} />
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
