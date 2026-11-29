@@ -1,0 +1,25 @@
+"""内置管线模板。M1 起加入 fixed / tracking / panorama / startrail。"""
+
+from __future__ import annotations
+
+from tentaikansoku.pipeline.graph import PipelineTemplate, StepSpec
+
+DEMO = PipelineTemplate(
+    id="demo",
+    title="演示管线",
+    description="M0 基础设施演示：生成合成星场序列并叠加。",
+    steps=[
+        StepSpec(id="generate", operator="demo_generate"),
+        StepSpec(id="stack", operator="demo_stack", inputs={"frames": "generate.frames"}),
+    ],
+)
+
+TEMPLATES: dict[str, PipelineTemplate] = {t.id: t for t in (DEMO,)}
+DEFAULT_TEMPLATE = DEMO.id
+
+
+def get_template(template_id: str) -> PipelineTemplate:
+    try:
+        return TEMPLATES[template_id]
+    except KeyError:
+        raise KeyError(f"未知模板：{template_id}") from None

@@ -1,0 +1,133 @@
+"""事件模型（docs/architecture/overview.md §5.1）。
+
+事件以判别联合（按 ``type``）定义并纳入 OpenAPI，前端类型由此自动生成。
+新增事件类型：定义 Payload 与 Event 两个模型，加入 :data:`Event` 联合与 :data:`PAYLOAD_TYPES`。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, TypeAdapter
+
+from tentaikansoku.pipeline.observer import StepStatus
+from tentaikansoku.pipeline.operator import LogLevel, Scale
+
+Actor = Literal["user", "auto", "agent"]
+JobStatus = Literal["queued", "running", "done", "failed", "cancelled"]
+JobOutcome = Literal["done", "failed", "cancelled"]
+
+
+# ---------------------------------------------------------------- payloads
+class JobStartedPayload(BaseModel):
+    target: str
+    plan: list[str]
+    scale: Scale
+
+
+class JobFinishedPayload(BaseModel):
+    status: JobOutcome
+    duration_s: float
+    error: str | None = None
+
+
+class StepStatusPayload(BaseModel):
+    status: StepStatus
+    cache_key: str
+    duration_s: float | None = None
+    error: str | None = None
+
+
+class StepProgressPayload(BaseModel):
+    current: int
+    total: int
+    message: str = ""
+    eta_s: float | None = None
+
+
+class LogPayload(BaseModel):
+    level: LogLevel
+    msg: str
+    frame_id: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class MetricPayload(BaseModel):
+    name: str
+    value: float
+    frame_id: str | None = None
+
+
+class PreviewReadyPayload(BaseModel):
+    name: str
+    cache_key: str
+    url: str
+
+
+# ---------------------------------------------------------------- events
+class EventBase(BaseModel):
+    seq: int = Field(description="项目内单调递增序号，用于断线补发")
+    ts: datetime
+    project_id: str
+    job_id: str | None = None
+    step: str | None = None
+    actor: Actor = "auto"
+
+
+class JobStartedEvent(EventBase):
+    type: Literal["job.started"]
+    payload: JobStartedPayload
+
+
+class JobFinishedEvent(EventBase):
+    type: Literal["job.finished"]
+    payload: JobFinishedPayload
+
+
+class StepStatusEvent(EventBase):
+    type: Literal["step.status"]
+    payload: StepStatusPayload
+
+
+class StepProgressEvent(EventBase):
+    type: Literal["step.progress"]
+    payload: StepProgressPayload
+
+
+class LogEvent(EventBase):
+    type: Literal["log"]
+    payload: LogPayload
+
+
+class MetricEvent(EventBase):
+    type: Literal["metric"]
+    payload: MetricPayload
+
+
+class PreviewReadyEvent(EventBase):
+    type: Literal["preview.ready"]
+    payload: PreviewReadyPayload
+
+
+Event = Annotated[
+    JobStartedEvent
+    | JobFinishedEvent
+    | StepStatusEvent
+    | StepProgressEvent
+    | LogEvent
+    | MetricEvent
+    | PreviewReadyEvent,
+    Field(discriminator="type"),
+]
+EVENT_ADAPTER: TypeAdapter[Event] = TypeAdapter(Event)
+
+PAYLOAD_TYPES: dict[type[BaseModel], str] = {
+    JobStartedPayload: "job.started",
+    JobFinishedPayload: "job.finished",
+    StepStatusPayload: "step.status",
+    StepProgressPayload: "step.progress",
+    LogPayload: "log",
+    MetricPayload: "metric",
+    PreviewReadyPayload: "preview.ready",
+}

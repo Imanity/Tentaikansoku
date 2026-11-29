@@ -1,0 +1,102 @@
+[project]
+name = "tentaikansoku"
+dynamic = ["version"]
+description = "广域星野 / 星空风光照片处理工具 —— 处理引擎与 API"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "structlog>=24.4",
+    "numpy>=2.1",
+    "opencv-python-headless>=4.10",
+]
+
+[project.scripts]
+tks = "tentaikansoku.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "httpx>=0.27",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "import-linter>=2.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/tentaikansoku/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tentaikansoku"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "BLE", "SIM", "RUF", "N", "PT", "C4", "PTH", "ASYNC"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # 中文全角标点不是“易混淆字符”
+]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["cv2", "cv2.*"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    # Starlette 建议改用 httpx2；该包尚未核实，暂保留 httpx（见 docs/progress.md 风险登记）
+    "ignore:Using `httpx` with `starlette.testclient`",
+]
+markers = [
+    "slow: 运行较慢的测试（如真实进程池）",
+    "sample_data: 需要真实样例数据（环境变量 TKS_SAMPLE_DATA）",
+]
+
+# ---------------------------------------------------------------- import-linter
+# 分层规则见 docs/architecture/overview.md §2
+[tool.importlinter]
+root_package = "tentaikansoku"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "分层：api → services → pipeline → storage → core"
+type = "layers"
+layers = [
+    "tentaikansoku.api",
+    "tentaikansoku.services",
+    "tentaikansoku.pipeline",
+    "tentaikansoku.storage",
+    "tentaikansoku.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "core 不依赖配置、测试工具与任何上层"
+type = "forbidden"
+source_modules = ["tentaikansoku.core"]
+forbidden_modules = [
+    "tentaikansoku.config",
+    "tentaikansoku.logs",
+    "tentaikansoku.testing",
+    "tentaikansoku.cli",
+    "fastapi",
+    "sqlite3",
+]
