@@ -21,7 +21,7 @@ JobOutcome = Literal["done", "failed", "cancelled"]
 
 # ---------------------------------------------------------------- payloads
 class JobStartedPayload(BaseModel):
-    target: str
+    target: str | None = Field(description="目标步骤；None 表示运行全部步骤")
     plan: list[str]
     scale: Scale
 
@@ -63,6 +63,16 @@ class PreviewReadyPayload(BaseModel):
     name: str
     cache_key: str
     url: str
+
+
+UserInputKind = Literal["sources", "selection"]
+
+
+class UserInputPayload(BaseModel):
+    """用户修改了结构化输入（源文件、帧选择等），用于审计与刷新界面。"""
+
+    kind: UserInputKind
+    summary: dict[str, Any] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- events
@@ -110,6 +120,11 @@ class PreviewReadyEvent(EventBase):
     payload: PreviewReadyPayload
 
 
+class UserInputEvent(EventBase):
+    type: Literal["user.input"]
+    payload: UserInputPayload
+
+
 Event = Annotated[
     JobStartedEvent
     | JobFinishedEvent
@@ -117,7 +132,8 @@ Event = Annotated[
     | StepProgressEvent
     | LogEvent
     | MetricEvent
-    | PreviewReadyEvent,
+    | PreviewReadyEvent
+    | UserInputEvent,
     Field(discriminator="type"),
 ]
 EVENT_ADAPTER: TypeAdapter[Event] = TypeAdapter(Event)
@@ -130,4 +146,5 @@ PAYLOAD_TYPES: dict[type[BaseModel], str] = {
     LogPayload: "log",
     MetricPayload: "metric",
     PreviewReadyPayload: "preview.ready",
+    UserInputPayload: "user.input",
 }

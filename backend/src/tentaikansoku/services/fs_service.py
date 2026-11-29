@@ -8,8 +8,9 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from tentaikansoku.core.io import source_kind
 from tentaikansoku.services.errors import InvalidRequestError, NotFoundError
 from tentaikansoku.storage.layout import PROJECT_SUFFIX
 
@@ -32,6 +33,8 @@ class FsListing(BaseModel):
     path: str
     parent: str | None
     entries: list[FsEntry]
+    photo_count: int = Field(0, description="本目录中可导入的照片数（不受 dirs_only 影响）")
+    raw_count: int = Field(0, description="其中 RAW 的数量")
 
 
 def list_roots() -> list[FsRoot]:
@@ -67,6 +70,7 @@ def list_dir(
             f"目录不存在：{folder}", message_key="errors.directory_not_found", params={"path": path}
         )
     entries: list[FsEntry] = []
+    photos = raws = 0
     try:
         scanner = os.scandir(folder)
     except PermissionError as exc:
@@ -83,6 +87,9 @@ def list_dir(
             if not show_hidden and _is_hidden(entry, st):
                 continue
             if not is_dir:
+                kind = source_kind(Path(entry.name))
+                photos += kind is not None
+                raws += kind == "raw"
                 if dirs_only:
                     continue
                 if extensions is not None and Path(entry.name).suffix.lower() not in extensions:
@@ -103,4 +110,6 @@ def list_dir(
         path=str(folder),
         parent=None if parent == folder else str(parent),
         entries=entries,
+        photo_count=photos,
+        raw_count=raws,
     )

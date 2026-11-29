@@ -4,6 +4,7 @@ import {
   Center,
   Group,
   Loader,
+  SegmentedControl,
   Stack,
   Text,
   Title,
@@ -11,23 +12,34 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconChevronDown, IconChevronUp, IconPhoto } from '@tabler/icons-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
 import { useProjectEvents } from '@/api/events';
-import { useCancelJob, useProject } from '@/api/queries';
+import { useCancelJob, useFrames, useProject } from '@/api/queries';
 import type { StepInfo, StepStatus } from '@/api/types';
+import { neighbour } from '@/features/frames/frameModel';
+import { FramesPanel } from '@/features/frames/FramesPanel';
+import { useFrameShortcuts } from '@/features/frames/useFrameShortcuts';
 import { LogPanel } from '@/features/logs/LogPanel';
 import { JobProgress } from '@/features/pipeline/JobProgress';
 import { PipelineBar } from '@/features/pipeline/PipelineBar';
 import { PreviewViewer } from '@/features/viewer/PreviewViewer';
 import { errorMessage } from '@/i18n';
+import { readLocal, writeLocal } from '@/lib/storage';
 import { type ActiveJob, useEventStore } from '@/stores/eventStore';
 
 import { ProjectHeader } from './ProjectHeader';
 import classes from './ProjectPage.module.css';
 import { StepPanel } from './StepPanel';
+
+// 查看器（OpenSeadragon）与图表（ECharts）体积较大，按需加载
+const FrameViewer = lazy(() => import('@/features/frames/FrameViewer'));
+const QualityChart = lazy(() => import('@/features/frames/QualityChart'));
+
+type CenterView = 'frame' | 'quality' | 'preview';
+const SHOW_STARS_KEY = 'tks.viewer.showStars';
 
 export function ProjectPage() {
   const { projectId = '' } = useParams();
@@ -43,6 +55,37 @@ export function ProjectPage() {
   const cancel = useCancelJob(projectId);
   const [selected, setSelected] = useState<string | null>(null);
   const [logsOpen, setLogsOpen] = useState(true);
+  const hasFrames = project.data?.steps.some((s) => s.operator === 'ingest') ?? false;
+  const frames = useFrames(projectId, hasFrames);
+  const [frameId, setFrameId] = useState<string | null>(null);
+  const [view, setView] = useState<CenterView | null>(null);
+  const [showStars, setShowStars] = useState(() => readLocal(SHOW_STARS_KEY) === 'true');
+
+  // 帧检查状态（hooks 必须在下方提前返回之前调用）
+  const frameList = frames.data;
+  const currentFrame =
+    frameList?.frames.find((f) => f.id === frameId) ?? frameList?.frames[0] ?? undefined;
+  const centerView: CenterView = view ?? (hasFrames ? 'frame' : 'preview');
+  const stepFrame = (step: number) => {
+    const next = neighbour(frameList?.frames ?? [], currentFrame?.id ?? null, step);
+    if (next) setFrameId(next);
+  };
+  const selectFrame = (id: string) => {
+    setFrameId(id);
+    if (centerView === 'preview') setView('frame');
+  };
+  const toggleStars = () => {
+    writeLocal(SHOW_STARS_KEY, String(!showStars));
+    setShowStars(!showStars);
+  };
+  const updateSelection = useFrameShortcuts({
+    projectId,
+    list: frameList,
+    frame: currentFrame,
+    onNavigate: stepFrame,
+    onToggleStars: toggleStars,
+    enabled: hasFrames && centerView !== 'preview',
+  });
 
   if (project.isPending) {
     return (
@@ -92,19 +135,68 @@ export function ProjectPage() {
       </header>
 
       <aside className={classes.left}>
-        <Text size="sm" fw={600} mb="xs">
-          {t('frames.title')}
-        </Text>
-        <Stack align="center" gap={4} mt="xl">
-          <IconPhoto size={32} stroke={1} color="var(--mantine-color-dimmed)" />
-          <Text size="xs" c="dimmed" ta="center">
-            {t('frames.empty')}
-          </Text>
-        </Stack>
+        {hasFrames ? (
+          <FramesPanel
+            projectId={projectId}
+            frames={frameList}
+            loading={frames.isPending}
+            selected={currentFrame?.id ?? null}
+            onSelect={selectFrame}
+            running={activeJob !== null}
+          />
+        ) : (
+          <Stack align="center" gap={4} mt="xl">
+            <IconPhoto size={32} stroke={1} color="var(--mantine-color-dimmed)" />
+            <Text size="xs" c="dimmed" ta="center">
+              {t('frames.empty')}
+            </Text>
+          </Stack>
+        )}
       </aside>
 
       <main className={classes.center}>
-        <PreviewViewer step={selectedStep} />
+        <div className={classes.centerTabs}>
+          <SegmentedControl
+            size="xs"
+            value={centerView}
+            onChange={(v) => {
+              setView(v as CenterView);
+              // 让方向键回到帧切换，而不是在视图按钮间移动
+              (document.activeElement as HTMLElement | null)?.blur();
+            }}
+            data={(['frame', 'quality', 'preview'] as const)
+              .filter((v) => hasFrames || v === 'preview')
+              .map((v) => ({ value: v, label: t(`viewer.tabs.${v}`) }))}
+          />
+        </div>
+        <div className={classes.centerBody}>
+          <Suspense
+            fallback={
+              <Center h="100%">
+                <Loader size="sm" />
+              </Center>
+            }
+          >
+            {centerView === 'frame' && frameList ? (
+              <FrameViewer
+                list={frameList}
+                frame={currentFrame}
+                onNavigate={stepFrame}
+                showStars={showStars}
+                onToggleStars={toggleStars}
+                onSelectionChange={updateSelection}
+              />
+            ) : centerView === 'quality' && frameList ? (
+              <QualityChart
+                list={frameList}
+                selected={currentFrame?.id ?? null}
+                onSelect={(id) => setFrameId(id)}
+              />
+            ) : (
+              <PreviewViewer step={selectedStep} />
+            )}
+          </Suspense>
+        </div>
       </main>
 
       <aside className={classes.right}>

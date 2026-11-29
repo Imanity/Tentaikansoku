@@ -1,8 +1,19 @@
-"""内置管线模板。M1 起加入 fixed / tracking / panorama / startrail。"""
+"""内置管线模板。M2 起继续扩展 fixed，并加入 tracking / panorama / startrail。"""
 
 from __future__ import annotations
 
 from tentaikansoku.pipeline.graph import PipelineTemplate, StepSpec
+
+FIXED = PipelineTemplate(
+    id="fixed",
+    title="固定机位",
+    description="三脚架固定拍摄的星空 / 星野序列。当前包含导入、解码与质量分析（M1）。",
+    steps=[
+        StepSpec(id="ingest", operator="ingest", inputs={"sources": "project.sources"}),
+        StepSpec(id="decode", operator="decode", inputs={"frames": "ingest.frames"}),
+        StepSpec(id="analyze", operator="analyze", inputs={"frames": "ingest.frames"}),
+    ],
+)
 
 DEMO = PipelineTemplate(
     id="demo",
@@ -14,8 +25,8 @@ DEMO = PipelineTemplate(
     ],
 )
 
-TEMPLATES: dict[str, PipelineTemplate] = {t.id: t for t in (DEMO,)}
-DEFAULT_TEMPLATE = DEMO.id
+TEMPLATES: dict[str, PipelineTemplate] = {t.id: t for t in (FIXED, DEMO)}
+DEFAULT_TEMPLATE = FIXED.id
 
 
 def get_template(template_id: str) -> PipelineTemplate:

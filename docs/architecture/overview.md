@@ -50,11 +50,11 @@
 | 抽象 | 说明 |
 |---|---|
 | `Operator[P]` | 处理单元。类属性：`id`、`version`、`Params`（Pydantic 模型）、`inputs` / `outputs`（产物类型声明）。方法：`run(ctx, inputs, params) -> outputs` |
-| `Artifact` | 有类型的产物：`FrameSet`、`DecodedFrames`、`FrameAnalysis`、`SkyMask`、`TransformSet`、`MeteorCandidates`、`ImageLayer`、`Panorama`… 元数据存 SQLite，数据存项目缓存目录 |
-| `UserInput` | 人工输入：蒙版笔刷、流星审核结果、基准帧指定、剔除列表、面板分组。持久化、带版本，作为算子输入参与缓存键 |
+| `Artifact` | 有类型的产物：`FrameIndex`、`ProxyFrames`、`FrameAnalysis`（M1）、`SkyMask`、`TransformSet`、`MeteorCandidates`、`ImageLayer`、`Panorama`… 元数据写入缓存目录的 `manifest.json`，数据文件放在同一产物目录 |
+| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（M1 已有 `project.sources`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
 | `PipelineTemplate` | 场景模板（fixed / tracking / panorama / startrail）：定义步骤节点与连线 |
-| `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 用户输入 |
-| `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入产物 key 列表, 用户输入版本, 分辨率级别)` |
+| `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 项目输入。`plan(None)` 表示运行全部步骤（「运行」按钮的默认行为；同级分支如 decode 与 analyze 都会执行） |
+| `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入引用（上游 key/输出名，或 project/名称/内容哈希）, 分辨率级别)` |
 | `Executor` | 按拓扑序执行到目标节点；命中缓存即跳过；推送状态事件 |
 | `OpContext` | 算子运行时能力：`log`、`progress()`、`metric()`、`preview()`、`check_cancelled()`、`map()`（进程池并行）、`artifacts`（读写）、`scale`（代理 / 全分辨率） |
 
@@ -108,14 +108,14 @@ class AlignOperator(Operator[AlignParams]):
 
 ```
 银河0815.tkproj/
-├── project.json        # 格式版本、源文件引用（绝对路径 + 大小 + mtime + 哈希）、模板、参数覆盖 —— 人可读、可 diff
-├── project.db          # SQLite（标准库 sqlite3，WAL）：事件日志、步骤状态、任务记录；M1 起加帧元数据与指标
+├── project.json        # 格式版本、模板、参数覆盖、源文件（绝对路径 + 大小 + mtime_ns）、帧选择（剔除 / 基准帧）—— 人可读、可 diff
+├── project.db          # SQLite（标准库 sqlite3，WAL）：事件日志、步骤状态、任务记录（帧元数据与质量指标在产物中）
 ├── inputs/             # 用户输入的大体积部分（如蒙版笔刷位图）—— 权威数据，非缓存
 ├── cache/
 │   ├── artifacts/<key>/   # 内容寻址产物（manifest.json 最后写入，作为完成标志）
 │   ├── artifacts/.tmp/    # 运行中的工作目录，成功后整体改名为 <key>
 │   ├── previews/<key>/    # 按缓存键存放的预览 PNG
-│   └── tiles/             # DZI 瓦片（M1）
+│   └── tiles/             # 全分辨率 DZI 瓦片（预留，尚未实现）
 └── exports/            # 默认导出位置
 ```
 
@@ -123,7 +123,7 @@ class AlignOperator(Operator[AlignParams]):
 
 步骤状态推导（无需额外存储）：当前参数的缓存键在缓存中存在 → `done`；`step_state` 记录了同键的失败 / 取消 → `failed` / `cancelled`；曾运行过但键已变 → `stale`；否则 `idle`。任务进行中以实时状态覆盖。
 
-- 源文件**只引用不复制**；打开项目时校验大小 / mtime，变化则提示。
+- 源文件**只引用不复制**；大小 / mtime 在添加时记录并参与缓存键。打开项目时自动校验文件变化尚未实现（需重新添加源文件夹）。
 - `cache/` 可安全清空；`project.json` + `project.db` + `inputs/` 足以完整复现。
 - `project.json` 带 `format_version`，加载时按版本迁移。
 
@@ -158,13 +158,14 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 
 | type | payload 要点 |
 |---|---|
-| `job.started` | 目标步骤、执行计划、分辨率级别 |
+| `job.started` | 目标步骤（`null` 表示全部步骤）、执行计划、分辨率级别 |
 | `job.finished` | `status`（done / failed / cancelled）、耗时、错误摘要。服务端保证该事件发布后任务才对外显示为结束 |
-| `step.status` | `status`、`cache_hit`、`duration_s` |
+| `step.status` | `status`、`cache_key`、`duration_s`、`error` |
 | `step.progress` | `current`、`total`、`eta_s`、`message` |
 | `log` | `level`、`msg`、`frame_id?`、`data{}` |
 | `metric` | `name`、`value`、`frame_id?` |
-| `preview.ready` | `kind`、`artifact_id`、`url` |
+| `preview.ready` | `name`、`cache_key`、`url` |
+| `user.input` | `kind`（sources / selection）、`summary`；`actor` 为 `user`。用于审计，并提示前端刷新概要与帧列表 |
 | `review.required`（M3） | `step`、`reason`、`confidence` |
 
 事件 schema 定义为 Pydantic 判别联合（`services/events.py`）并纳入 OpenAPI，前端类型自动生成。前端以 `seq` 去重，批量归约进 `eventStore`。
@@ -173,33 +174,35 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 
 前缀 `/api`。REST 负责命令与查询，WebSocket 负责推送。
 
-已实现（M0）：
+已实现（M0–M1）：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/system/health` | 存活检查（免令牌） |
 | GET | `/system/info` | 版本、开发模式、计算进程数、数据目录 |
-| GET | `/fs/roots`、`/fs/list?path=&dirs_only=&extensions=` | 本地文件浏览（只读） |
+| GET | `/fs/roots`、`/fs/list?path=&dirs_only=&extensions=` | 本地文件浏览（只读）；列表带本目录可导入照片数 `photo_count` / `raw_count` |
 | GET | `/projects/recent` | 最近项目 |
 | POST | `/projects`、`/projects/open` | 新建 / 按路径打开项目，返回项目概要 |
 | GET | `/projects/{pid}` | 项目概要（模板、步骤状态、预览、活动任务、最新 `seq`） |
 | GET | `/operators`、`/templates` | 全部算子的参数 JSON Schema（前端表单与 AI 工具共用）、场景模板 |
 | GET / PUT | `/projects/{pid}/steps/{step}/params` | 读取 / 替换步骤参数（只持久化与默认值不同的项） |
-| POST | `/projects/{pid}/jobs` | 运行到目标步骤（`{target, scale, force}`），每项目同时一个任务（冲突返回 409） |
+| POST | `/projects/{pid}/jobs` | 运行（`{target, scale, force}`；`target` 为空表示全部步骤），每项目同时一个任务（冲突返回 409） |
 | GET / DELETE | `/projects/{pid}/jobs/{jid}` | 查询 / 请求取消任务 |
 | GET | `/projects/{pid}/events?since=&limit=&job_id=` | 事件历史 |
 | GET | `/projects/{pid}/logs/export?job_id=` | 日志导出（JSON Lines） |
 | GET | `/projects/{pid}/previews/{key}/{name}.png` | 预览图（按缓存键，可长期缓存） |
 | WS | `/projects/{pid}/ws?since=&token=` | 事件流：先补发 `since` 之后的历史，再实时推送；令牌无效关闭码 4403，项目未打开 4404 |
+| GET / PUT | `/projects/{pid}/sources` | 源文件（M1）。PUT `{paths, prefer_raw}` 以文件 / 文件夹（不递归）替换列表；`prefer_raw` 时同名 RAW+JPG 只留 RAW |
+| GET | `/projects/{pid}/frames` | 帧列表（M1）：导入信息 + 缩略图 / 显示图 / 星表 URL + 质量指标 + 选择状态 + 推荐基准帧。当前参数下无结果时退回上次结果并标 `ingested=false` |
+| PUT | `/projects/{pid}/selection` | 剔除列表与基准帧（`{excluded, reference}`），作为用户输入持久化并发布 `user.input` 事件 |
+| GET | `/projects/{pid}/frames/{fid}/thumbnail`、`/view`、`/stars?key=&limit=` | 缩略图 / 显示图（JPEG，按产物缓存键长期缓存）、星表（全分辨率坐标） |
 
 规划中：
 
 | 方法 | 路径 | 说明 | 里程碑 |
 |---|---|---|---|
-| POST | `/projects/{pid}/sources` | 添加源文件 / 文件夹 | M1 |
-| GET / PATCH | `/projects/{pid}/frames[/{fid}]` | 帧列表；剔除 / 恢复、设为基准 | M1 |
-| GET | `/projects/{pid}/images/{aid}.dzi` 及瓦片 | DZI 瓦片（懒生成并缓存） | M1 |
-| GET | `/projects/{pid}/images/{aid}/histogram`、`/pixel` | 直方图、像素探针 | M1 / P1 |
+| GET | `/projects/{pid}/images/{aid}.dzi` 及瓦片 | 全分辨率 DZI 瓦片（懒生成并缓存） | M1 收尾 / M2 |
+| GET | `/projects/{pid}/images/{aid}/histogram`、`/pixel` | 直方图、像素探针 | M1 收尾 / P1 |
 | GET / PUT | `/projects/{pid}/inputs/{kind}` | 用户输入（蒙版笔刷、流星审核、面板分组…） | M3 |
 | POST | `/projects/{pid}/exports` | 导出 | M2 |
 | GET | `/presets`、`/settings` | 预设与全局设置 | M3 |
@@ -214,16 +217,17 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
   ```
   REST ──TanStack Query──▶ 组件
   WS 事件 ──▶ eventStore(zustand)：日志、进度、步骤状态
-          └─▶ 收到 step.status / preview.ready 时 invalidate 相应 Query
+          └─▶ 步骤终态 / 任务起止 / user.input 时 invalidate 项目概要与帧列表
   ```
 - **参数表单**：通用 `SchemaForm` 组件按 JSON Schema + `x-ui` 渲染（见 product.md §5），新增算子参数无需改前端。
 - **目录**：见 AGENTS.md §3。`features/*` 内部自含组件、hooks、查询；跨 feature 只通过公开导出交互。
 
 ## 8. 预览与大图
 
-- 线性数据不能直接显示 → 服务端生成预览时应用显示拉伸（STF 类自动拉伸，可选模式），输出 8-bit WebP。
-- 小于约 4K 的图直接给单张预览；更大的图（全分辨率结果、全景）走 DZI 金字塔瓦片，懒生成、按产物 key 缓存。
-- 叠加层（星点、矢量、流星框）以 JSON 坐标下发，由前端 Canvas 绘制，可独立开关。
+- 线性数据不能直接显示 → 服务端生成显示图时应用 STF 类自动拉伸。M1：`decode` 为每帧输出代理分辨率（长边 2048）的拉伸 JPEG，步骤预览为 PNG。
+- 前端用 OpenSeadragon 查看单张显示图（`type: image`，客户端建金字塔），切换帧时保持视口，便于逐帧闪烁比较；放大时关闭插值以看清星点像素。
+- 更大的图（全分辨率结果、全景）走 DZI 金字塔瓦片，懒生成、按产物 key 缓存（尚未实现）。
+- 叠加层以 JSON 坐标下发（星表为全分辨率坐标），前端按显示图比例换算后用 SVG 绘制，随视口变换，可独立开关（快捷键 S）。
 
 ## 9. AI 集成
 

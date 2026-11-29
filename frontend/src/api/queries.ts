@@ -1,7 +1,9 @@
 // TanStack Query 封装：组件只通过这些 hooks 访问后端。
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api, unwrap } from './client';
+import { api, ApiError, unwrap } from './client';
+import { withToken } from './token';
+import type { FrameList, FrameSelectionInfo, StarsInfo } from './types';
 
 export const queryKeys = {
   project: (projectId: string) => ['project', projectId] as const,
@@ -10,6 +12,9 @@ export const queryKeys = {
   stepParams: (projectId: string, step: string) => ['stepParams', projectId, step] as const,
   fsRoots: ['fs', 'roots'] as const,
   fsList: (path: string) => ['fs', 'list', path] as const,
+  sources: (projectId: string) => ['sources', projectId] as const,
+  frames: (projectId: string) => ['frames', projectId] as const,
+  stars: (url: string) => ['stars', url] as const,
 };
 
 // ---------------------------------------------------------------- 查询
@@ -69,6 +74,46 @@ export function useFsList(path: string | null, dirsOnly: boolean) {
       ),
     enabled: path !== null && path !== '',
     retry: false,
+  });
+}
+
+export function useSources(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.sources(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/sources', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    enabled,
+  });
+}
+
+export function useFrames(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.frames(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/frames', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    enabled,
+  });
+}
+
+/** 星表 URL 由帧列表给出（含产物缓存键），同一 URL 的内容不变。 */
+export function useStars(url: string | null) {
+  return useQuery({
+    queryKey: queryKeys.stars(url ?? ''),
+    queryFn: async (): Promise<StarsInfo> => {
+      const resp = await fetch(withToken(url ?? ''));
+      if (!resp.ok) throw new ApiError(resp.status, null);
+      return (await resp.json()) as StarsInfo;
+    },
+    enabled: url !== null,
+    staleTime: Infinity,
   });
 }
 
@@ -136,4 +181,56 @@ export function useCancelJob(projectId: string) {
         }),
       ),
   });
+}
+
+export function useSetSources(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { paths: string[]; prefer_raw: boolean }) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/sources', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: (sources) => {
+      qc.setQueryData(queryKeys.sources(projectId), sources);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.frames(projectId) });
+    },
+  });
+}
+
+/** 修改剔除 / 基准帧：乐观更新帧列表，失败时回滚。 */
+export function useSetSelection(projectId: string) {
+  const qc = useQueryClient();
+  const key = queryKeys.frames(projectId);
+  return useMutation({
+    mutationFn: (selection: FrameSelectionInfo) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/selection', {
+          params: { path: { project_id: projectId } },
+          body: selection,
+        }),
+      ),
+    onMutate: async (selection) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<FrameList>(key);
+      if (previous) qc.setQueryData<FrameList>(key, applySelection(previous, selection));
+      return { previous };
+    },
+    onError: (_error, _selection, context) => {
+      if (context?.previous) qc.setQueryData(key, context.previous);
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: key }),
+  });
+}
+
+export function applySelection(list: FrameList, selection: FrameSelectionInfo): FrameList {
+  const excluded = new Set(selection.excluded);
+  return {
+    ...list,
+    selection,
+    frames: list.frames.map((f) => ({ ...f, excluded: excluded.has(f.id) })),
+  };
 }

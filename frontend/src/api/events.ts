@@ -2,7 +2,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { needsSummaryRefresh, useEventStore } from '@/stores/eventStore';
+import { needsFramesRefresh, needsSummaryRefresh, useEventStore } from '@/stores/eventStore';
 
 import { queryKeys } from './queries';
 import { getToken } from './token';
@@ -36,6 +36,10 @@ export function useProjectEvents(projectId: string | undefined): void {
       useEventStore.getState().apply(batch);
       if (batch.some(needsSummaryRefresh)) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      }
+      if (batch.some(needsFramesRefresh)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.frames(projectId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sources(projectId) });
       }
     };
 

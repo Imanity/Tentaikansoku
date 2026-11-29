@@ -1,0 +1,118 @@
+import OpenSeadragon from 'openseadragon';
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+
+import type { StarsInfo } from '@/api/types';
+
+import classes from './DeepZoomImage.module.css';
+
+export interface ViewerApi {
+  zoomBy: (factor: number) => void;
+  home: () => void;
+}
+
+interface DeepZoomImageProps {
+  /** 图像 URL（已附加令牌）。切换时保持当前缩放与位置，便于逐帧闪烁比较。 */
+  url: string;
+  /** 全分辨率宽度：星表坐标是全分辨率的，显示图是代理分辨率。 */
+  fullWidth: number;
+  stars?: StarsInfo | undefined;
+  apiRef?: RefObject<ViewerApi | null>;
+  label: string;
+}
+
+interface OverlayTransform {
+  x: number;
+  y: number;
+  scale: number;
+  /** 显示图宽度（像素）。 */
+  width: number;
+}
+
+/** OpenSeadragon 大图查看（缩放 / 平移）+ 星点 SVG 叠加层。 */
+export function DeepZoomImage({ url, fullWidth, stars, apiRef, label }: DeepZoomImageProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<OpenSeadragon.Viewer | null>(null);
+  const [transform, setTransform] = useState<OverlayTransform | null>(null);
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const viewer = OpenSeadragon({
+      element,
+      showNavigationControl: false,
+      animationTime: 0.25,
+      maxZoomPixelRatio: 6,
+      visibilityRatio: 0.5,
+      imageSmoothingEnabled: false, // 放大时看清单个像素（星点形状）
+      gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true },
+    });
+    viewerRef.current = viewer;
+
+    const update = () => {
+      const item = viewer.world.getItemAt(0);
+      if (!item) return;
+      const size = item.getContentSize();
+      const p0 = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0));
+      const p1 = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(size.x, 0));
+      setTransform({ x: p0.x, y: p0.y, scale: (p1.x - p0.x) / size.x, width: size.x });
+    };
+    for (const name of ['open', 'animation', 'resize', 'update-viewport'] as const) {
+      viewer.addHandler(name, update);
+    }
+    viewer.world.addHandler('add-item', update);
+
+    if (apiRef) {
+      apiRef.current = {
+        zoomBy: (factor) => viewer.viewport.zoomBy(factor),
+        home: () => viewer.viewport.goHome(),
+      };
+    }
+    return () => {
+      if (apiRef) apiRef.current = null;
+      viewer.destroy();
+      viewerRef.current = null;
+    };
+  }, [apiRef]);
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    const tileSource = { type: 'image', url, buildPyramid: true };
+    // 推迟到下一帧再打开：开发模式 StrictMode 会立即卸载重挂，避免向已销毁的查看器发起加载
+    const handle = requestAnimationFrame(() => {
+      if (viewer.world.getItemCount() === 0) {
+        viewer.open({ tileSource });
+      } else {
+        // 新图加载完成后才替换旧图，视口保持不变
+        viewer.addTiledImage({ tileSource, index: 0, replace: true });
+      }
+    });
+    return () => cancelAnimationFrame(handle);
+  }, [url]);
+
+  const scaleToView = transform ? transform.width / fullWidth : 0;
+  const circles = useMemo(() => {
+    if (!stars || scaleToView === 0) return null;
+    return stars.x.map((x, i) => (
+      <circle
+        key={i}
+        cx={x * scaleToView}
+        cy={(stars.y[i] ?? 0) * scaleToView}
+        r={Math.max(3, (stars.fwhm[i] ?? 2) * scaleToView * 1.5)}
+      />
+    ));
+  }, [stars, scaleToView]);
+
+  return (
+    <div className={classes.root} aria-label={label} role="img">
+      <div ref={containerRef} className={classes.viewer} />
+      {circles && transform && (
+        <svg className={classes.overlay} aria-hidden>
+          <g transform={`translate(${transform.x} ${transform.y}) scale(${transform.scale})`}>
+            {circles}
+          </g>
+        </svg>
+      )}
+    </div>
+  );
+}

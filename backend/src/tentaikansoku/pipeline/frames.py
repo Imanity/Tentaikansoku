@@ -1,0 +1,136 @@
+"""帧相关产物：源文件列表（项目输入）、帧索引、代理图、帧分析。
+
+它们在多个算子之间流转，服务层也读取它们来提供 ``/frames`` 等 API。
+"""
+
+from __future__ import annotations
+
+from typing import ClassVar, Literal
+
+from pydantic import BaseModel, Field
+
+from tentaikansoku.core.io import ImageMetadata, SourceKind
+from tentaikansoku.core.quality import QualityFlag
+from tentaikansoku.pipeline.artifacts import Artifact, register_artifact
+
+WhiteBalance = Literal["camera", "daylight"]
+
+
+class SourceFile(BaseModel):
+    """一个源文件（只读引用，铁律 3）。"""
+
+    path: str = Field(description="绝对路径")
+    size: int = Field(description="字节数")
+    mtime_ns: int = Field(description="修改时间（纳秒时间戳），用于发现文件变化")
+
+
+@register_artifact
+class SourceList(Artifact):
+    """项目输入 ``project.sources``：用户选定的源文件，按文件名排序。"""
+
+    kind: ClassVar[str] = "source_list"
+    files: list[SourceFile] = Field(default_factory=list)
+
+
+class FrameMetadata(BaseModel):
+    """拍摄信息（EXIF）。字段含义见 :class:`tentaikansoku.core.io.ImageMetadata`。"""
+
+    make: str | None = None
+    model: str | None = None
+    lens: str | None = None
+    focal_length_mm: float | None = None
+    focal_length_35mm: float | None = None
+    f_number: float | None = None
+    exposure_s: float | None = None
+    iso: int | None = None
+    captured_local: str | None = None
+    utc_offset: str | None = None
+    captured_utc: str | None = None
+
+    @classmethod
+    def from_core(cls, meta: ImageMetadata) -> FrameMetadata:
+        return cls(
+            make=meta.make,
+            model=meta.model,
+            lens=meta.lens,
+            focal_length_mm=meta.focal_length_mm,
+            focal_length_35mm=meta.focal_length_35mm,
+            f_number=meta.f_number,
+            exposure_s=meta.exposure_s,
+            iso=meta.iso,
+            captured_local=meta.captured_local,
+            utc_offset=meta.utc_offset,
+            captured_utc=meta.captured_utc,
+        )
+
+
+class FrameInfo(BaseModel):
+    """导入后的一帧。``index`` 为按拍摄时间排序后的序号（从 0 开始）。"""
+
+    id: str = Field(description="帧 ID：源文件采样内容哈希前 16 位（AGENTS.md §6）")
+    index: int
+    source: str
+    kind: SourceKind
+    width: int = Field(description="全分辨率宽度（显示方向）")
+    height: int = Field(description="全分辨率高度（显示方向）")
+    metadata: FrameMetadata
+    thumbnail: str | None = Field(None, description="缩略图（相对产物目录）")
+
+
+class SkippedSource(BaseModel):
+    path: str
+    reason: str
+
+
+@register_artifact
+class FrameIndex(Artifact):
+    """``ingest`` 的输出：帧列表与缩略图。"""
+
+    kind: ClassVar[str] = "frame_index"
+    frames: list[FrameInfo]
+    skipped: list[SkippedSource] = Field(default_factory=list)
+
+
+class DecodeSettings(BaseModel):
+    """解码选项。代理图与下游全分辨率解码使用同一份，保证一致（ADR-0006）。"""
+
+    white_balance: WhiteBalance = "camera"
+
+
+class ProxyFrame(BaseModel):
+    id: str
+    file: str = Field(description="代理图 .npy（uint16 线性 RGB），相对产物目录")
+    view: str = Field(description="显示用 JPEG（自动拉伸），相对产物目录")
+    width: int
+    height: int
+    scale: float = Field(description="代理图像素 / 全分辨率像素")
+
+
+@register_artifact
+class ProxyFrames(Artifact):
+    """``decode`` 的输出：每帧的代理图与显示图。"""
+
+    kind: ClassVar[str] = "proxy_frames"
+    settings: DecodeSettings
+    frames: list[ProxyFrame]
+
+
+class FrameQuality(BaseModel):
+    id: str
+    star_count: int
+    fwhm: float | None = Field(None, description="星点 FWHM 中位数（全分辨率像素）")
+    eccentricity: float | None = Field(None, description="星点离心率中位数，> 0.5 提示拖线")
+    background: float = Field(description="背景电平（满量程为 1）")
+    noise: float = Field(description="背景噪声 σ（满量程为 1）")
+    score: float = Field(description="序列内综合得分，越高越好")
+    flags: list[QualityFlag] = Field(default_factory=list)
+    stars: str | None = Field(None, description="星表 .npy（全分辨率坐标），相对产物目录")
+
+
+@register_artifact
+class FrameAnalysis(Artifact):
+    """``analyze`` 的输出：逐帧质量与推荐基准帧。"""
+
+    kind: ClassVar[str] = "frame_analysis"
+    frames: list[FrameQuality]
+    recommended_reference: str | None = None

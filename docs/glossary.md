@@ -36,7 +36,11 @@
 | 线性数据 | linear data | 像素值与光强成正比、未经 gamma / 拉伸的数据 |
 | 拉伸 | stretch | 把线性数据映射为适合显示的非线性亮度 |
 | 显示拉伸 | display stretch / STF | 仅用于显示、不改变数据的自动拉伸 |
-| 代理图 | proxy | 用于快速分析与预览的降分辨率图 |
+| 代理图 | proxy | 用于快速预览与交互的降分辨率图（M1：长边 2048，线性 uint16） |
+| 显示图 | view image | 代理图经自动拉伸后的 JPEG，供查看器显示 |
+| 帧 ID | frame id | 源文件采样内容哈希的前 16 位十六进制，与路径无关 |
+| 可疑帧 / 异常标记 | quality flag | `few_stars` / `blurry` / `trailed` / `bright_background`，只提示，是否剔除由用户决定 |
+| 推荐基准帧 | recommended reference | 质量分析自动给出的基准帧；用户指定的基准帧优先 |
 | 梯度 / 光污染去除 | gradient removal | 去除天空背景的低频亮度变化 |
 | 缩星 | star reduction | 减小星点尺寸与亮度，突出银河结构 |
 | 去星图 | starless | 去掉星点后的图像 |
@@ -51,7 +55,7 @@
 | 光束法平差 | bundle adjustment | 联合优化所有相机参数以最小化重投影误差 |
 | 算子 | Operator | 管线中的处理单元（见 ADR-0003） |
 | 产物 | Artifact | 算子的有类型输出，按内容寻址缓存 |
-| 用户输入 | UserInput | 人工操作的结构化记录（笔刷、审核、指定基准帧等） |
+| 用户输入 / 项目输入 | user input / project input | 人工操作的结构化记录（源文件、剔除、指定基准帧、笔刷、审核等）。在模板中以 `project.<名称>` 引用，内容哈希参与缓存键 |
 | 场景模板 | PipelineTemplate | fixed / tracking / panorama / startrail |
 | 预设 | preset | 模板 + 跨步骤参数覆盖 |
 | 审核检查点 | review checkpoint | 低置信度时请求用户确认的暂停点（`needs_review`） |

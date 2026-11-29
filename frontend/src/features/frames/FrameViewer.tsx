@@ -1,0 +1,211 @@
+import { ActionIcon, Badge, Button, Center, Group, Stack, Text, Tooltip } from '@mantine/core';
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconEye,
+  IconEyeOff,
+  IconFocusCentered,
+  IconPhoto,
+  IconSparkles,
+  IconStar,
+  IconStarFilled,
+  IconZoomIn,
+  IconZoomOut,
+} from '@tabler/icons-react';
+import { useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { useStars } from '@/api/queries';
+import { withToken } from '@/api/token';
+import type { FrameEntry, FrameList } from '@/api/types';
+import { DeepZoomImage, type ViewerApi } from '@/features/viewer/DeepZoomImage';
+import { formatCaptureTime, formatExposure, formatNumber } from '@/lib/format';
+
+import { effectiveReference, flagLabels, toggleExcluded, toggleReference } from './frameModel';
+
+interface FrameViewerProps {
+  list: FrameList;
+  frame: FrameEntry | undefined;
+  onNavigate: (step: number) => void;
+  showStars: boolean;
+  onToggleStars: () => void;
+  /** 修改剔除 / 基准帧（由 useFrameShortcuts 提供，与快捷键共用）。 */
+  onSelectionChange: (selection: FrameList['selection']) => void;
+}
+
+/** 中央「帧」视图：工具栏（拍摄信息、质量、剔除 / 基准帧）+ 大图查看器。 */
+export default function FrameViewer({
+  list,
+  frame,
+  onNavigate,
+  showStars,
+  onToggleStars,
+  onSelectionChange: update,
+}: FrameViewerProps) {
+  const { t } = useTranslation();
+  const apiRef = useRef<ViewerApi | null>(null);
+  const stars = useStars(showStars && frame?.stars_url ? frame.stars_url : null);
+  const reference = effectiveReference(list);
+
+  if (!frame) {
+    return (
+      <Center h="100%">
+        <Text c="dimmed" size="sm">
+          {t('frame.noFrame')}
+        </Text>
+      </Center>
+    );
+  }
+
+  const meta = frame.metadata;
+  const quality = frame.quality;
+  const isManualRef = list.selection.reference === frame.id;
+  const isRef = reference?.id === frame.id;
+  const facts = [
+    meta.captured_local ? formatCaptureTime(meta.captured_local) : null,
+    meta.exposure_s ? formatExposure(meta.exposure_s) : null,
+    meta.iso ? `ISO ${meta.iso}` : null,
+    meta.f_number ? `f/${formatNumber(meta.f_number)}` : null,
+    meta.focal_length_mm ? `${formatNumber(meta.focal_length_mm)}mm` : null,
+  ].filter(Boolean);
+
+  return (
+    <Stack h="100%" gap={0}>
+      <Group justify="space-between" wrap="nowrap" px="sm" py={6} gap="xs">
+        <Stack gap={0} style={{ minWidth: 0 }}>
+          <Group gap={6} wrap="nowrap">
+            <Text size="sm" fw={600} truncate>
+              {frame.index + 1}. {frame.name}
+            </Text>
+            {isRef && (
+              <Badge size="xs" color="yellow" variant={isManualRef ? 'filled' : 'light'}>
+                {isManualRef ? t('frames.reference') : t('frames.recommended')}
+              </Badge>
+            )}
+            {frame.excluded && (
+              <Badge size="xs" color="gray">
+                {t('frames.excluded')}
+              </Badge>
+            )}
+            {quality?.flags.map((flag) => (
+              <Badge key={flag} size="xs" color="orange" variant="light">
+                {t(`quality.flags.${flag}`)}
+              </Badge>
+            ))}
+          </Group>
+          <Text size="xs" c="dimmed" truncate>
+            {facts.join(' · ')}
+            {quality &&
+              ` · ${t('frame.starCount', { count: quality.star_count })}` +
+                (quality.fwhm != null ? ` · FWHM ${formatNumber(quality.fwhm)}px` : '')}
+          </Text>
+        </Stack>
+
+        <Group gap={4} wrap="nowrap">
+          <Tooltip label={t('frame.prev')}>
+            <ActionIcon
+              variant="subtle"
+              onClick={() => onNavigate(-1)}
+              aria-label={t('frame.prev')}
+            >
+              <IconChevronLeft size={18} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label={t('frame.next')}>
+            <ActionIcon variant="subtle" onClick={() => onNavigate(1)} aria-label={t('frame.next')}>
+              <IconChevronRight size={18} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label={t('frame.zoomOut')}>
+            <ActionIcon
+              variant="subtle"
+              onClick={() => apiRef.current?.zoomBy(1 / 1.6)}
+              aria-label={t('frame.zoomOut')}
+            >
+              <IconZoomOut size={18} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label={t('frame.zoomIn')}>
+            <ActionIcon
+              variant="subtle"
+              onClick={() => apiRef.current?.zoomBy(1.6)}
+              aria-label={t('frame.zoomIn')}
+            >
+              <IconZoomIn size={18} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label={t('frame.fit')}>
+            <ActionIcon
+              variant="subtle"
+              onClick={() => apiRef.current?.home()}
+              aria-label={t('frame.fit')}
+            >
+              <IconFocusCentered size={18} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label={`${t('frame.stars')} (S)`}>
+            <ActionIcon
+              variant={showStars ? 'light' : 'subtle'}
+              onClick={onToggleStars}
+              aria-label={t('frame.stars')}
+              aria-pressed={showStars}
+              disabled={!frame.stars_url}
+            >
+              <IconSparkles size={18} />
+            </ActionIcon>
+          </Tooltip>
+          <Button
+            size="compact-sm"
+            variant="default"
+            leftSection={frame.excluded ? <IconEye size={14} /> : <IconEyeOff size={14} />}
+            onClick={() => update(toggleExcluded(list.selection, frame.id))}
+          >
+            {frame.excluded ? t('frame.restore') : t('frame.exclude')}
+          </Button>
+          <Button
+            size="compact-sm"
+            variant={isManualRef ? 'light' : 'default'}
+            color={isManualRef ? 'yellow' : undefined}
+            leftSection={isManualRef ? <IconStarFilled size={14} /> : <IconStar size={14} />}
+            onClick={() => update(toggleReference(list.selection, frame.id))}
+          >
+            {isManualRef ? t('frame.clearReference') : t('frame.setReference')}
+          </Button>
+        </Group>
+      </Group>
+
+      <div style={{ flex: 1, minHeight: 0 }}>
+        {frame.view_url ? (
+          <DeepZoomImage
+            url={withToken(frame.view_url)}
+            fullWidth={frame.width}
+            stars={showStars ? stars.data : undefined}
+            apiRef={apiRef}
+            label={frame.name}
+          />
+        ) : (
+          <Center h="100%">
+            <Stack align="center" gap="xs">
+              {frame.thumbnail_url ? (
+                <img
+                  src={withToken(frame.thumbnail_url)}
+                  alt={frame.name}
+                  style={{ maxWidth: '60%', opacity: 0.6 }}
+                />
+              ) : (
+                <IconPhoto size={48} stroke={1} color="var(--mantine-color-dimmed)" />
+              )}
+              <Text size="xs" c="dimmed">
+                {t('frame.noView')}
+              </Text>
+            </Stack>
+          </Center>
+        )}
+      </div>
+      <Text size="xs" c="dimmed" px="sm" py={4}>
+        {quality?.flags.length ? `${flagLabels(t, quality.flags)} · ` : ''}
+        {t('frame.shortcuts')}
+      </Text>
+    </Stack>
+  );
+}

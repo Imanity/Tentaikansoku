@@ -15,6 +15,21 @@ class ProjectFileError(ValueError):
     """project.json 无法读取或版本不兼容。"""
 
 
+class SourceEntry(BaseModel):
+    """一个源文件。``size`` / ``mtime_ns`` 在添加时记录，参与缓存键，用于发现文件变化。"""
+
+    path: str
+    size: int
+    mtime_ns: int
+
+
+class FrameSelection(BaseModel):
+    """结构化用户输入（AGENTS.md §11）：剔除的帧与指定的基准帧（帧 ID）。"""
+
+    excluded: list[str] = Field(default_factory=list)
+    reference: str | None = None
+
+
 class ProjectFile(BaseModel):
     format_version: int = FORMAT_VERSION
     id: str
@@ -24,7 +39,12 @@ class ProjectFile(BaseModel):
     params: dict[str, dict[str, Any]] = Field(
         default_factory=dict, description="步骤 ID → 与默认值不同的参数（覆盖项）"
     )
-    sources: list[str] = Field(default_factory=list, description="源文件引用（M1 扩展结构）")
+    sources: list[SourceEntry] = Field(
+        default_factory=list, description="源文件（只读引用，按文件名排序）"
+    )
+    selection: FrameSelection = Field(
+        default_factory=lambda: FrameSelection(), description="用户对帧的人工选择"
+    )
 
     def save(self, path: Path) -> None:
         """原子写入：先写临时文件再替换。"""

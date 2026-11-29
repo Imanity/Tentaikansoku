@@ -2,9 +2,16 @@ from __future__ import annotations
 
 import pytest
 
+from tentaikansoku.pipeline.artifacts import ImageLayer
+from tentaikansoku.pipeline.frames import SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError, PipelineTemplate, StepSpec
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
-from tentaikansoku.pipeline.templates import DEMO
+from tentaikansoku.pipeline.templates import DEMO, FIXED
+
+
+def _sources(*names: str, size: int = 100) -> dict[str, SourceList]:
+    files = [SourceFile(path=f"D:/photos/{n}", size=size, mtime_ns=1) for n in names]
+    return {"sources": SourceList(files=files)}
 
 
 @pytest.fixture
@@ -73,3 +80,31 @@ def test_invalid_templates(registry: OperatorRegistry, steps: list[StepSpec], me
 def test_invalid_params_rejected(registry: OperatorRegistry) -> None:
     with pytest.raises(GraphError, match="参数不合法"):
         Graph.build(DEMO, {"generate": {"frames": 0}}, registry)
+
+
+# ---------------------------------------------------------------- 项目输入
+
+
+def test_fixed_template_plans(registry: OperatorRegistry) -> None:
+    graph = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW"))
+    assert graph.plan(None) == ["ingest", "decode", "analyze"]
+    assert graph.plan("analyze") == ["ingest", "analyze"]  # decode 与 analyze 互不依赖
+    assert graph.upstream("ingest") == []
+
+
+def test_project_inputs_drive_cache_keys(registry: OperatorRegistry) -> None:
+    base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    same = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    more = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW", "b.ARW"))
+    touched = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW", size=101))
+    assert base == same
+    for other in (more.cache_keys("full"), touched.cache_keys("full")):
+        assert all(other[step] != base[step] for step in ("ingest", "decode", "analyze"))
+
+
+def test_project_input_errors(registry: OperatorRegistry) -> None:
+    with pytest.raises(GraphError, match="未提供的项目输入"):
+        Graph.build(FIXED, {}, registry)
+    wrong = {"sources": ImageLayer(file="x.npy", width=1, height=1, channels=1)}
+    with pytest.raises(GraphError, match="需要 SourceList"):
+        Graph.build(FIXED, {}, registry, project_inputs=wrong)

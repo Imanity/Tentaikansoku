@@ -39,7 +39,9 @@ def _export_openapi(args: argparse.Namespace) -> None:
     output: Path = args.output
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
-        json.dumps(app.openapi(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(app.openapi(), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",  # 与 .gitattributes 一致，Windows 上也写 LF
     )
     print(f"OpenAPI 已写入 {output}")
 

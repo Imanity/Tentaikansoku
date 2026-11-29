@@ -17,6 +17,13 @@ export type FsRoot = Schemas['FsRoot'];
 export type ErrorBody = Schemas['ErrorBody'];
 export type ErrorResponse = Schemas['ErrorResponse'];
 export type LogLevel = Schemas['LogPayload']['level'];
+export type SourcesInfo = Schemas['SourcesInfo'];
+export type FrameList = Schemas['FrameList'];
+export type FrameEntry = Schemas['FrameEntry'];
+export type FrameQualityInfo = Schemas['FrameQualityInfo'];
+export type QualityFlag = FrameQualityInfo['flags'][number];
+export type FrameSelectionInfo = Schemas['FrameSelectionInfo'];
+export type StarsInfo = Schemas['StarsInfo'];
 
 export type ProjectEvent =
   | Schemas['JobStartedEvent']
@@ -25,4 +32,5 @@ export type ProjectEvent =
   | Schemas['StepProgressEvent']
   | Schemas['LogEvent']
   | Schemas['MetricEvent']
-  | Schemas['PreviewReadyEvent'];
+  | Schemas['PreviewReadyEvent']
+  | Schemas['UserInputEvent'];

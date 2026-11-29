@@ -176,7 +176,7 @@ class ProjectDB:
         self,
         *,
         job_id: str,
-        target: str,
+        target: str | None,
         scale: str,
         force: bool,
         status: str,
@@ -187,7 +187,8 @@ class ProjectDB:
             lambda c: c.execute(
                 "INSERT INTO jobs (id, target, scale, force, status, plan, created_at) "
                 "VALUES (?,?,?,?,?,?,?)",
-                (job_id, target, scale, int(force), status, json.dumps(plan), created_at),
+                # target 为 None（运行全部步骤）时记为 "*"
+                (job_id, target or "*", scale, int(force), status, json.dumps(plan), created_at),
             )
         )
 

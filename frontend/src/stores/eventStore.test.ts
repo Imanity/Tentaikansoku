@@ -1,6 +1,12 @@
 import type { ProjectEvent } from '@/api/types';
 
-import { emptyEventData, MAX_LOGS, needsSummaryRefresh, reduceEvents } from './eventStore';
+import {
+  emptyEventData,
+  MAX_LOGS,
+  needsFramesRefresh,
+  needsSummaryRefresh,
+  reduceEvents,
+} from './eventStore';
 
 const base = { ts: '2026-11-29T12:00:00Z', project_id: 'p', actor: 'auto' as const };
 
@@ -112,5 +118,34 @@ describe('needsSummaryRefresh', () => {
         payload: { status: 'done', cache_key: 'k' },
       }),
     ).toBe(true);
+  });
+});
+
+describe('frame events', () => {
+  const userInput: ProjectEvent = {
+    ...base,
+    actor: 'user',
+    seq: 10,
+    type: 'user.input',
+    payload: { kind: 'selection', summary: { excluded: 1 } },
+  };
+  const frameMetric: ProjectEvent = {
+    ...base,
+    seq: 11,
+    type: 'metric',
+    step: 'analyze',
+    payload: { name: 'star_count', value: 1200, frame_id: 'abc' },
+  };
+
+  it('user input refreshes summary and frames', () => {
+    expect(needsSummaryRefresh(userInput)).toBe(true);
+    expect(needsFramesRefresh(userInput)).toBe(true);
+    expect(needsFramesRefresh(log(1))).toBe(false);
+  });
+
+  it('per-frame metrics are not stored as step metrics', () => {
+    const state = reduceEvents(emptyEventData('p'), [frameMetric]);
+    expect(state.metrics).toEqual({});
+    expect(state.lastSeq).toBe(11);
   });
 });

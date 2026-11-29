@@ -11,6 +11,9 @@ dependencies = [
     "structlog>=24.4",
     "numpy>=2.1",
     "opencv-python-headless>=4.10",
+    "rawpy>=0.28.0",
+    "exifread>=3.5.1",
+    "sep>=1.4.1",
 ]
 
 [project.scripts]
@@ -58,7 +61,7 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["cv2", "cv2.*"]
+module = ["cv2", "cv2.*", "sep"]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest

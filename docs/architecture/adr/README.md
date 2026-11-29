@@ -8,6 +8,8 @@
 | [0002](0002-local-first.md) | 本地优先：后端直接读取本地路径 | 已采纳 | 2026-11-29 |
 | [0003](0003-operator-pipeline-cache.md) | 管线算子化 + 内容寻址缓存 | 已采纳 | 2026-11-29 |
 | [0004](0004-job-execution-events.md) | 任务执行：进程内调度 + 进程池 + 事件总线 / WebSocket | 已采纳 | 2026-11-29 |
+| [0005](0005-raw-decode-metadata.md) | RAW 解码与元数据：rawpy（LibRaw）+ exifread | 已采纳 | 2026-11-29 |
+| [0006](0006-frame-storage.md) | 帧数据存储：不缓存全分辨率解码帧，代理图 .npy，分块中间结果 zarr | 已采纳 | 2026-11-29 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 
