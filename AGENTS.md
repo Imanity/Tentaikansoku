@@ -56,14 +56,18 @@ Tentaikansoku/
 │   ├── src/tentaikansoku/
 │   │   ├── core/              # 纯算法：numpy 进 numpy 出
 │   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像、EXIF、方向、帧指纹、JPEG 编码
-│   │   │   ├── stars/         # 星点检测（sep）；M2 加匹配
+│   │   │   ├── stars/         # 星点检测（sep）
+│   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换
+│   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
 │   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
+│   │   │   ├── tiles.py       # DZI 金字塔切片
 │   │   │   └── display.py  stats.py  errors.py
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers
 │   │   │   ├── frames.py      # 帧相关产物：SourceList（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis
-│   │   │   ├── operators/     # 各算子：ingest / decode / analyze；demo（演示模板）
+│   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
+│   │   │   ├── operators/     # 各算子：ingest / decode / analyze / align / stack_sky / export；demo
 │   │   │   └── templates.py   # 场景模板
-│   │   ├── services/          # 项目服务、帧服务（源文件 / 帧列表 / 选择）、任务管理、事件总线与事件模型、文件浏览
+│   │   ├── services/          # 项目服务、帧服务、结果服务（DZI / 导出）、产物读取、任务管理、事件总线、文件浏览
 │   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目
 │   │   ├── api/               # FastAPI 应用工厂、安全中间件、路由、错误映射
 │   │   ├── testing/           # 合成星场生成器、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
@@ -75,7 +79,7 @@ Tentaikansoku/
 │   └── src/
 │       ├── app/               # 入口组件、路由、主题
 │       ├── api/               # generated/（禁止手改）、client、queries（TanStack Query）、events（WebSocket）、token
-│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/（M3 起加 review/ …）
+│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/ results/（M3 起加 review/ …）
 │       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约）
 │       ├── lib/  i18n/  test/
 └── scripts/dev.ps1            # 一键启动前后端（开发模式）
@@ -104,7 +108,8 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 - 若 `uv` 不在 PATH，可用 `%APPDATA%\Python\Python312\Scripts\uv.exe` 或 `python -m uv`；`dev.ps1` 与 `gen-api.mjs` 已自动兜底。
 - 控制台是 GBK 代码页时，Python 输出的中文会显示乱码，数据本身是 UTF-8；需要时设置 `PYTHONIOENCODING=utf-8`。
 - 控制台可能不是 UTF-8（GitHub Actions 的 Windows 是 cp1252）：会被**第三方工具打印**的名字（如 import-linter 契约名）一律用 ASCII；我们自己的入口（`cli.main`、`configure_logging`）已调用 `ensure_safe_stdio()`，打印中文不会崩溃。
-- 开发服务的环境变量：`TKS_PORT`、`TKS_TOKEN`、`TKS_DEV`、`TKS_DATA_DIR`、`TKS_MAX_WORKERS`、`TKS_LOG_LEVEL`（见 `config.py`）。
+- 开发服务的环境变量：`TKS_PORT`、`TKS_TOKEN`、`TKS_DEV`、`TKS_DATA_DIR`、`TKS_MAX_WORKERS`、`TKS_MEMORY_LIMIT_GB`、`TKS_LOG_LEVEL`（见 `config.py`）。
+- 运行中的 `tks serve` 会占用 `.venv/Scripts/tks.exe`：此时改 `pyproject.toml` 再执行 `uv run` 会因无法重装本包而失败，先停服务。
 
 ## 5. 架构铁律（要违反，先写 ADR 并获得用户同意）
 
@@ -152,6 +157,7 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 - 工作函数内用 `pipeline.workers.log()` 记日志；算子主体内用 `ctx.log`。
 - 用户提供的结构化数据（源文件、剔除 / 基准帧、笔刷……）作为**项目输入**接入：模板中写 `inputs={"x": "project.<名称>"}`，由 `services.project_service.project_inputs()` 从 project.json 构造产物对象。**不要**塞进算子参数。
 - 单帧坏文件不应让整步失败：捕获 `core.errors` 中的领域异常，记录为跳过并写日志（参见 `ingest`）。
+- 单个任务内存大（如全分辨率解码）时，用 `ctx.map(..., max_parallel=k)` 并按 `ctx.memory_budget` / `ctx.parallelism` 计算 k 与分块大小（参见 `stack_sky`）。临时大文件写在 `ctx.workdir` 下，并在返回前删除，避免进入缓存。
 
 **API 专项**
 - 服务层抛 `services.errors` 中的异常（带 `message_key`），由 API 层统一映射为 HTTP 状态码与错误体；新增 `message_key` 时同步前端 `i18n/locales/*`。

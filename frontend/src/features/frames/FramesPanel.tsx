@@ -13,6 +13,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import {
   IconAlertTriangle,
+  IconCircleX,
   IconEyeOff,
   IconFolderOpen,
   IconPhoto,
@@ -240,6 +241,15 @@ export function FrameTile({ frame, selected, reference, onSelect }: FrameTilePro
             />
           ))}
         {frame.excluded && <IconEyeOff size={14} aria-label={t('frames.excluded')} />}
+        {frame.alignment?.status === 'failed' && (
+          <Tooltip label={`${t('frames.alignFailed')}：${frame.alignment.reason ?? ''}`}>
+            <IconCircleX
+              size={14}
+              color="var(--mantine-color-red-5)"
+              aria-label={t('frames.alignFailed')}
+            />
+          </Tooltip>
+        )}
         {flags.length > 0 && (
           <Tooltip label={flagLabels(t, flags)}>
             <IconAlertTriangle

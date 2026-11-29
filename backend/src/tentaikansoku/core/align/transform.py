@@ -1,0 +1,83 @@
+"""帧 → 基准帧的几何变换（algorithms.md §6.5）。
+
+方向约定：``to_reference`` 把**当前帧像素**映射到**基准帧像素**；``from_reference`` 为其逆，
+重采样（逆映射）时使用。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+import numpy.typing as npt
+
+from tentaikansoku.core.align.camera import CameraModel
+
+Float64Array = npt.NDArray[np.float64]
+
+
+class Transform(Protocol):
+    def to_reference(
+        self, x: npt.ArrayLike, y: npt.ArrayLike
+    ) -> tuple[Float64Array, Float64Array]: ...
+
+    def from_reference(
+        self, x: npt.ArrayLike, y: npt.ArrayLike
+    ) -> tuple[Float64Array, Float64Array]: ...
+
+
+def _apply_h(
+    h: Float64Array, x: npt.ArrayLike, y: npt.ArrayLike
+) -> tuple[Float64Array, Float64Array]:
+    xs = np.asarray(x, dtype=np.float64)
+    ys = np.asarray(y, dtype=np.float64)
+    w = h[2, 0] * xs + h[2, 1] * ys + h[2, 2]
+    xr = (h[0, 0] * xs + h[0, 1] * ys + h[0, 2]) / w
+    yr = (h[1, 0] * xs + h[1, 1] * ys + h[1, 2]) / w
+    return xr, yr
+
+
+@dataclass(frozen=True)
+class HomographyTransform:
+    """平面单应：``p_ref ~ H · p``。"""
+
+    h: Float64Array
+
+    def to_reference(self, x: npt.ArrayLike, y: npt.ArrayLike) -> tuple[Float64Array, Float64Array]:
+        return _apply_h(self.h, x, y)
+
+    def from_reference(
+        self, x: npt.ArrayLike, y: npt.ArrayLike
+    ) -> tuple[Float64Array, Float64Array]:
+        return _apply_h(np.linalg.inv(self.h), x, y)
+
+
+@dataclass(frozen=True)
+class RotationTransform:
+    """固定机位的天球旋转：方向向量 ``v_ref = R · v``，相机内参（含畸变）全序列共享。"""
+
+    camera: CameraModel
+    r: Float64Array
+
+    def to_reference(self, x: npt.ArrayLike, y: npt.ArrayLike) -> tuple[Float64Array, Float64Array]:
+        shape = np.shape(x)
+        rays = self.camera.pixel_to_ray(x, y) @ self.r.T
+        xr, yr = self.camera.ray_to_pixel(rays)
+        return xr.reshape(shape), yr.reshape(shape)
+
+    def from_reference(
+        self, x: npt.ArrayLike, y: npt.ArrayLike
+    ) -> tuple[Float64Array, Float64Array]:
+        shape = np.shape(x)
+        rays = self.camera.pixel_to_ray(x, y) @ self.r  # 左乘 Rᵀ
+        xs, ys = self.camera.ray_to_pixel(rays)
+        return xs.reshape(shape), ys.reshape(shape)
+
+
+IDENTITY = HomographyTransform(np.eye(3))
+
+
+def transform_matrix(transform: HomographyTransform | RotationTransform) -> Float64Array:
+    """变换的 3×3 矩阵：单应 H 或旋转 R（序列化用）。"""
+    return transform.h if isinstance(transform, HomographyTransform) else transform.r

@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import pytest
 
-from tentaikansoku.pipeline.artifacts import ImageLayer
+from tentaikansoku.pipeline.alignment import FrameSelectionInput
+from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
 from tentaikansoku.pipeline.frames import SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError, PipelineTemplate, StepSpec
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
 from tentaikansoku.pipeline.templates import DEMO, FIXED
 
 
-def _sources(*names: str, size: int = 100) -> dict[str, SourceList]:
+def _sources(*names: str, size: int = 100) -> dict[str, Artifact]:
     files = [SourceFile(path=f"D:/photos/{n}", size=size, mtime_ns=1) for n in names]
-    return {"sources": SourceList(files=files)}
+    return {"sources": SourceList(files=files), "selection": FrameSelectionInput()}
 
 
 @pytest.fixture
@@ -87,8 +88,9 @@ def test_invalid_params_rejected(registry: OperatorRegistry) -> None:
 
 def test_fixed_template_plans(registry: OperatorRegistry) -> None:
     graph = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW"))
-    assert graph.plan(None) == ["ingest", "decode", "analyze"]
+    assert graph.plan(None) == ["ingest", "decode", "analyze", "align", "stack", "export"]
     assert graph.plan("analyze") == ["ingest", "analyze"]  # decode 与 analyze 互不依赖
+    assert graph.plan("align") == ["ingest", "analyze", "align"]
     assert graph.upstream("ingest") == []
 
 
@@ -99,12 +101,23 @@ def test_project_inputs_drive_cache_keys(registry: OperatorRegistry) -> None:
     touched = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW", size=101))
     assert base == same
     for other in (more.cache_keys("full"), touched.cache_keys("full")):
-        assert all(other[step] != base[step] for step in ("ingest", "decode", "analyze"))
+        assert all(other[step] != base[step] for step in base)
+
+
+def test_selection_only_invalidates_alignment_and_later(registry: OperatorRegistry) -> None:
+    base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    inputs = _sources("a.ARW")
+    inputs["selection"] = FrameSelectionInput(excluded=["0123456789abcdef"])
+    changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
+    assert [s for s in base if base[s] != changed[s]] == ["align", "stack", "export"]
 
 
 def test_project_input_errors(registry: OperatorRegistry) -> None:
     with pytest.raises(GraphError, match="未提供的项目输入"):
         Graph.build(FIXED, {}, registry)
-    wrong = {"sources": ImageLayer(file="x.npy", width=1, height=1, channels=1)}
+    wrong: dict[str, Artifact] = {
+        "sources": ImageLayer(file="x.npy", width=1, height=1, channels=1),
+        "selection": FrameSelectionInput(),
+    }
     with pytest.raises(GraphError, match="需要 SourceList"):
         Graph.build(FIXED, {}, registry, project_inputs=wrong)

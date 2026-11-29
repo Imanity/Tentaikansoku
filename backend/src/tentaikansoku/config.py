@@ -39,6 +39,9 @@ class Settings(BaseSettings):
         0, ge=0, description="计算进程数；0 表示自动（CPU 核数 - 1，至少 1）。"
     )
     log_level: str = Field("INFO", description="控制台日志级别。")
+    memory_limit_gb: float = Field(
+        8.0, gt=0.5, description="处理时的内存上限（GB），决定堆栈分块大小与同时解码的帧数。"
+    )
 
     def resolved_workers(self) -> int:
         if self.max_workers > 0:

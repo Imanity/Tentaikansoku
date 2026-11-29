@@ -92,21 +92,30 @@ M0 工程骨架 ─▶ M1 导入与浏览 ─▶ M2 对齐与天空堆栈 ─▶
 
 **目标**：对整幅画面做星点对齐 + 堆栈并导出（此时地景会糊，M3 解决）。
 
-- [ ] 🔬 Spike S2：广角对齐模型对比 → ADR，更新 algorithms.md §6
-- [ ] 合成数据生成器 v1：镜头畸变、极轴旋转、地平线
-- [ ] `core/stars`：匹配（三角形不变量 + RANSAC + 邻帧加速）
-- [ ] `core/align`：`similarity` / `homography` / `rotation3d`（+ 焦距畸变联合优化）+ 残差网格；`TransformSpec`
-- [ ] `align` 算子：质量指标、失败帧排除
-- [ ] 对齐可视化：矢量场、残差热图、闪烁比较；逐帧 RMS 图表
-- [ ] `core/stack`：归一化、mean / median / kappa_sigma / winsorized_sigma（numba）、分块执行、coverage
-- [ ] `stack_sky` 算子（暂不使用蒙版）
-- [ ] `export` 算子 v0：16-bit TIFF、JPEG
-- [ ] 内存上限配置与分块大小自适应
+- [x] 🔬 Spike S2：广角对齐模型对比 → [ADR-0007](architecture/adr/0007-alignment-model.md)，algorithms.md §6 已更新
+- [x] 合成数据生成器 v1：镜头畸变、极轴旋转、地平线（另有带 EXIF 的合成 JPEG）
+- [x] 星点匹配：三角形不变量 + RANSAC + 最近邻扩充（在 `core/align/match.py`；全部帧直接与基准帧匹配，不需要邻帧加速）
+- [x] `core/align`：`homography` / `rotation3d`（全序列联合估计焦距与 k1、k2）；`TransformSpec`
+- [ ] 残差网格（等 M3 能评估地平线附近的折射后再决定）
+- [x] `align` 算子：质量指标、失败帧排除、静止源（地景亮斑）剔除
+- [x] 对齐可视化：残差矢量图（×100）、逐帧 RMS / 匹配星数图表
+- [ ] 对齐可视化：位移矢量场、对齐后的闪烁比较
+- [x] `core/stack`：归一化、mean / median / kappa_sigma / winsorized_sigma（numpy 向量化，未用 numba）、分块执行、coverage
+- [x] `stack_sky` 算子（暂不使用蒙版）：临时 zarr + 分块合并，九宫格检查图
+- [x] `export` 算子 v0：16-bit TIFF（线性 / 拉伸）、JPEG；结果页下载
+- [x] 内存上限配置（`TKS_MEMORY_LIMIT_GB`）与分块大小、同时解码数自适应
+- [x] 堆栈结果的全分辨率 DZI 查看（M1 遗留项）
 
 **验收**
 - 合成广角数据（14mm 等效、含畸变）对齐 RMS ≤ 0.3px（NFR-04）。
 - 真实 14mm 序列：堆栈结果全画面（含四角）星点无拖尾 / 无双星。
 - 30 × 24MP 对齐 + 堆栈 ≤ 4 分钟；峰值内存不超过上限（设为 8GB 测试）。
+
+**验收记录**（2026-11-30，ILCE-7M5 + FE 14mm F1.8 GM，33 MP，16 逻辑核）：
+- 合成 14mm 带畸变数据：整幅画面网格误差 RMS 0.007 px，最大 0.044 px ✅（单元测试断言 RMS < 0.3 px）。
+- 真实序列：对齐 RMS 中位数 0.20–0.24 px；堆栈后四角星点形状与单帧一致，无双星 ✅（四角的拉长是 f/1.8 镜头本身的像差）。
+- 30 帧 33 MP：对齐 1.5 s + 堆栈 141 s = 142 s ✅。
+- 内存：实测单个解码进程峰值工作集约 660 MB；8 GB 上限下同时解码数限制为 11，估算峰值约 7.3 GB。整机峰值尚未实测 ⏳。
 
 ## M3 天地分离与合成 → 🎯 MVP v0.1
 

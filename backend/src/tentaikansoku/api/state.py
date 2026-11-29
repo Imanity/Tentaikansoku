@@ -14,6 +14,7 @@ from tentaikansoku.services.frame_service import FrameService
 from tentaikansoku.services.job_manager import JobManager
 from tentaikansoku.services.models import ProjectSummary
 from tentaikansoku.services.project_service import OpenProject, ProjectService
+from tentaikansoku.services.result_service import ResultService
 
 
 @dataclass
@@ -24,6 +25,7 @@ class AppState:
     projects: ProjectService
     jobs: JobManager
     frames: FrameService
+    results: ResultService
 
     def summary(self, project: OpenProject) -> ProjectSummary:
         """项目概要：合并任务管理器中的实时步骤状态。"""

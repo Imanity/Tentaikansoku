@@ -56,6 +56,16 @@ class OpContext(Protocol):
     @property
     def log(self) -> StepLogger: ...
 
+    @property
+    def parallelism(self) -> int:
+        """可同时运行的计算进程数（串行模式为 1）。"""
+        ...
+
+    @property
+    def memory_budget(self) -> int:
+        """本步骤可使用的内存上限（字节，所有计算进程合计）。用于决定分块大小与并发数。"""
+        ...
+
     def progress(self, current: int, total: int, message: str = "") -> None:
         """上报进度（内部节流，可频繁调用）。"""
         ...
@@ -73,11 +83,18 @@ class OpContext(Protocol):
         ...
 
     def map[T, R](
-        self, fn: Callable[..., R], items: Sequence[T], *, label: str, **kwargs: Any
+        self,
+        fn: Callable[..., R],
+        items: Sequence[T],
+        *,
+        label: str,
+        max_parallel: int | None = None,
+        **kwargs: Any,
     ) -> list[R]:
         """并行执行 ``fn(item, **kwargs)``，按输入顺序返回结果，自动上报进度并响应取消。
 
         ``fn`` 必须是模块级函数，参数与返回值可 pickle；大数组请经文件传递。
+        ``max_parallel`` 限制同时在途的任务数（单任务内存大时用它控制峰值）。
         工作函数内可用 :func:`tentaikansoku.pipeline.workers.log` 记录日志。
         """
         ...

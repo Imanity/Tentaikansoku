@@ -37,8 +37,9 @@ import { StepPanel } from './StepPanel';
 // 查看器（OpenSeadragon）与图表（ECharts）体积较大，按需加载
 const FrameViewer = lazy(() => import('@/features/frames/FrameViewer'));
 const QualityChart = lazy(() => import('@/features/frames/QualityChart'));
+const ResultView = lazy(() => import('@/features/results/ResultView'));
 
-type CenterView = 'frame' | 'quality' | 'preview';
+type CenterView = 'frame' | 'quality' | 'result' | 'preview';
 const SHOW_STARS_KEY = 'tks.viewer.showStars';
 
 export function ProjectPage() {
@@ -56,6 +57,7 @@ export function ProjectPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [logsOpen, setLogsOpen] = useState(true);
   const hasFrames = project.data?.steps.some((s) => s.operator === 'ingest') ?? false;
+  const hasResult = project.data?.steps.some((s) => s.operator === 'stack_sky') ?? false;
   const frames = useFrames(projectId, hasFrames);
   const [frameId, setFrameId] = useState<string | null>(null);
   const [view, setView] = useState<CenterView | null>(null);
@@ -164,8 +166,8 @@ export function ProjectPage() {
               // 让方向键回到帧切换，而不是在视图按钮间移动
               (document.activeElement as HTMLElement | null)?.blur();
             }}
-            data={(['frame', 'quality', 'preview'] as const)
-              .filter((v) => hasFrames || v === 'preview')
+            data={(['frame', 'quality', 'result', 'preview'] as const)
+              .filter((v) => v === 'preview' || (v === 'result' ? hasResult : hasFrames))
               .map((v) => ({ value: v, label: t(`viewer.tabs.${v}`) }))}
           />
         </div>
@@ -192,6 +194,8 @@ export function ProjectPage() {
                 selected={currentFrame?.id ?? null}
                 onSelect={(id) => setFrameId(id)}
               />
+            ) : centerView === 'result' ? (
+              <ResultView projectId={projectId} />
             ) : (
               <PreviewViewer step={selectedStep} />
             )}

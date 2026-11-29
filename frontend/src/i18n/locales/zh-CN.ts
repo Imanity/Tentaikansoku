@@ -75,6 +75,7 @@ const zhCN = {
     excluded: '已剔除',
     reference: '基准帧',
     recommended: '推荐基准帧',
+    alignFailed: '对齐失败',
   },
   frame: {
     exclude: '剔除',
@@ -91,6 +92,8 @@ const zhCN = {
     noFrame: '在左侧选择一帧',
     shortcuts: '快捷键：← → 切换 · X 剔除 / 恢复 · B 设为基准帧 · S 星点',
     starCount: '{{count}} 颗星',
+    alignReference: '对齐基准',
+    alignRms: '对齐 {{rms}}px（{{matched}} 星）',
   },
   quality: {
     notAnalyzed: '质量分析完成后在此显示逐帧曲线',
@@ -101,6 +104,8 @@ const zhCN = {
       eccentricity: '离心率',
       background: '背景',
       score: '综合得分',
+      align_rms: '对齐 RMS（像素）',
+      align_matched: '匹配星数',
     },
     flags: {
       few_stars: '星数少（云 / 雾 / 结露）',
@@ -114,8 +119,15 @@ const zhCN = {
     tabs: {
       frame: '帧',
       quality: '质量曲线',
+      result: '堆栈结果',
       preview: '步骤预览',
     },
+  },
+  result: {
+    title: '堆栈结果',
+    empty: '对齐与堆栈完成后在此显示全分辨率结果',
+    stale: '参数或帧选择已变化，重新运行后更新',
+    hint: '首次打开会生成全分辨率瓦片（数秒）。显示为自动拉伸，导出的 TIFF 为线性数据。',
   },
   panel: {
     params: '参数',

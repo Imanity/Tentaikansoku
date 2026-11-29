@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from tentaikansoku.core.io import SourceKind
 from tentaikansoku.core.quality import QualityFlag
+from tentaikansoku.pipeline.alignment import AlignStatus
 from tentaikansoku.pipeline.frames import FrameMetadata, SkippedSource
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.operator import Scale
@@ -111,6 +112,13 @@ class FrameQualityInfo(BaseModel):
     flags: list[QualityFlag]
 
 
+class FrameAlignmentInfo(BaseModel):
+    status: AlignStatus
+    matched: int
+    rms_px: float | None = None
+    reason: str | None = None
+
+
 class FrameEntry(BaseModel):
     id: str
     index: int
@@ -124,6 +132,7 @@ class FrameEntry(BaseModel):
     view_url: str | None = Field(None, description="显示用拉伸图（代理分辨率）")
     stars_url: str | None = None
     quality: FrameQualityInfo | None = None
+    alignment: FrameAlignmentInfo | None = None
     excluded: bool = False
 
 
@@ -140,6 +149,8 @@ class FrameList(BaseModel):
     ingested: bool = Field(description="帧列表是否来自当前参数下的导入结果（否则可能已过期或为空）")
     decoded: bool
     analyzed: bool
+    aligned: bool = False
+    aligned_reference: str | None = Field(None, description="对齐实际使用的基准帧")
 
 
 class StarsInfo(BaseModel):
@@ -149,3 +160,25 @@ class StarsInfo(BaseModel):
     y: list[float]
     fwhm: list[float]
     flux: list[float]
+
+
+# ---------------------------------------------------------------- 结果（M2）
+class ResultImage(BaseModel):
+    key: str
+    width: int
+    height: int
+    dzi_url: str = Field(description="全分辨率 DZI（自动拉伸显示），首次请求时生成瓦片")
+    fresh: bool
+
+
+class ExportFileInfo(BaseModel):
+    name: str
+    format: str
+    size: int
+    url: str
+
+
+class ResultsInfo(BaseModel):
+    image: ResultImage | None = None
+    exports: list[ExportFileInfo] = Field(default_factory=list)
+    exports_fresh: bool = False

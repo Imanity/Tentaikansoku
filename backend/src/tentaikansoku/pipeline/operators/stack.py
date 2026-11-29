@@ -1,0 +1,328 @@
+"""stack_sky：对齐后的天空堆栈，分块执行（algorithms.md §8，ADR-0006）。
+
+两个阶段：
+1. **重采样**（逐帧并行）：全分辨率解码 → 按变换重采样到基准帧 → 写入临时 zarr
+   （块 ``(1, T, T, 3)``，uint16，0 表示无效）。同时解码的帧数按内存预算限制。
+2. **合并**（逐块并行）：每块读取全部帧的同一区域 ``(N, T, T, 3)`` → 归一化 → 合并 →
+   写入结果 memmap。块大小 ``T`` 由内存预算与帧数反推。
+
+临时 zarr 在步骤结束前删除，不进入缓存。M2 尚无天空蒙版，地景会因对齐天空而模糊（M3 解决）。
+"""
+
+from __future__ import annotations
+
+import math
+import shutil
+from collections.abc import Mapping
+from pathlib import Path
+from typing import ClassVar, Literal
+
+import cv2
+import numpy as np
+import numpy.typing as npt
+import zarr
+from pydantic import BaseModel, Field
+from zarr.codecs import BloscCodec
+
+from tentaikansoku.core.display import auto_stretch
+from tentaikansoku.core.io import load_linear_u16
+from tentaikansoku.core.stack.combine import StackMethod, combine, resolve_method
+from tentaikansoku.core.stack.warp import warp_strips
+from tentaikansoku.core.stats import estimate_noise
+from tentaikansoku.pipeline import workers
+from tentaikansoku.pipeline.alignment import CameraSpec, TransformSet, TransformSpec
+from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
+from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames, WhiteBalance
+from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+
+Normalization = Literal["none", "additive", "additive_scale"]
+Interpolation = Literal["lanczos4", "cubic", "linear"]
+
+# 每个解码进程的峰值内存 / 像素数。实测 33MP RAW 解码 + 重采样的峰值工作集约 660MB（≈ 20 B/px），
+# 再留 10% 余量。
+_WARP_BYTES_PER_PIXEL = 22
+_TILE_BYTES_PER_SAMPLE = 3 * (2 + 4 + 4 + 4)  # 每帧每像素：uint16 读入 + float32 数据 / 排序 / 裁剪
+_PREVIEW_LONG_EDGE = 2048
+_INSPECT = 400  # 四角检查图中每格的边长（100% 裁切）
+
+
+class StackParams(BaseModel):
+    method: StackMethod = Field(
+        "auto",
+        title="合并方式",
+        description="auto 按帧数选择：< 5 帧平均、< 10 帧中值、< 15 帧 κσ 裁剪、"
+        "更多用 winsorized σ 裁剪（最稳健，能去除飞机 / 卫星轨迹）。",
+        json_schema_extra={"x-ui": {"basic": True, "widget": "select"}},
+    )
+    kappa: float = Field(
+        2.5,
+        ge=1.0,
+        le=5.0,
+        title="裁剪阈值 κ",
+        description="σ 裁剪时偏离中值超过 κ 倍标准差的样本被剔除。越小剔除越多。",
+        json_schema_extra={"x-ui": {"widget": "slider", "step": 0.1}},
+    )
+    normalization: Normalization = Field(
+        "additive",
+        title="归一化",
+        description="合并前把各帧背景对齐到基准帧：additive 只平移背景（抵消天光变化）；"
+        "additive_scale 同时缩放；none 不处理。",
+    )
+    interpolation: Interpolation = Field(
+        "lanczos4",
+        title="重采样插值",
+        description="lanczos4 最锐利；cubic 较快；linear 最快但略软。",
+    )
+    tile_size: int = Field(
+        0,
+        ge=0,
+        le=2048,
+        title="分块大小",
+        description="合并阶段每块的边长（像素）；0 表示按内存上限与帧数自动选择。",
+    )
+
+
+def _warp_frame(
+    item: tuple[int, str, TransformSpec],
+    *,
+    store: str,
+    camera: CameraSpec | None,
+    width: int,
+    height: int,
+    chunk: int,
+    white_balance: WhiteBalance,
+    interpolation: Interpolation,
+) -> None:
+    """计算进程中执行：解码一帧并重采样到基准帧，写入 zarr 的第 ``index`` 层。"""
+    index, source, spec = item
+    image = load_linear_u16(Path(source), white_balance=white_balance)
+    transform = spec.to_core(camera)
+    arr = zarr.open_array(store, mode="r+")
+    for y0, y1, block in warp_strips(
+        image, transform, width, height, strip=chunk, interpolation=interpolation
+    ):
+        arr[index, y0:y1] = block
+    workers.log("debug", "已重采样", frame=Path(source).name)
+
+
+def _stack_tile(
+    tile: tuple[int, int, int, int],
+    *,
+    store: str,
+    scales: list[list[float]],
+    offsets: list[list[float]],
+    method: StackMethod,
+    kappa: float,
+    result_path: str,
+    coverage_path: str,
+) -> None:
+    """计算进程中执行：合并一块并写入结果文件（memmap，各块互不重叠）。"""
+    y0, y1, x0, x1 = tile
+    raw = np.asarray(zarr.open_array(store, mode="r")[:, y0:y1, x0:x1], dtype=np.uint16)
+    data = raw.astype(np.float32) / np.float32(65535.0)
+    scale = np.asarray(scales, dtype=np.float32)[:, None, None, :]
+    offset = np.asarray(offsets, dtype=np.float32)[:, None, None, :]
+    data = data * scale + offset
+    data[raw == 0] = np.nan
+    result, count = combine(data, method, kappa=kappa)
+    out = np.load(result_path, mmap_mode="r+")
+    out[y0:y1, x0:x1] = result
+    out.flush()
+    cov = np.load(coverage_path, mmap_mode="r+")
+    cov[y0:y1, x0:x1] = count
+    cov.flush()
+
+
+def _tile_size(params: StackParams, ctx: OpContext, n_frames: int) -> int:
+    if params.tile_size:
+        return params.tile_size
+    per_worker = ctx.memory_budget / max(1, ctx.parallelism)
+    side = math.sqrt(per_worker / (n_frames * _TILE_BYTES_PER_SAMPLE))
+    # 上限 512：块多一些，各进程负载更均衡
+    return int(min(512, max(128, side // 64 * 64)))
+
+
+def _normalization(
+    proxies: ProxyFrames, ids: list[str], reference: str, mode: Normalization
+) -> tuple[list[list[float]], list[list[float]]]:
+    """由代理图估计各帧各通道的背景（中值）与离散度（MAD），对齐到基准帧。"""
+    by_id = {p.id: p for p in proxies.frames}
+    stats: dict[str, tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]] = {}
+    for fid in ids:
+        data = np.load(proxies.path(by_id[fid].file)).reshape(-1, 3).astype(np.float64) / 65535.0
+        med = np.median(data, axis=0)
+        mad = np.median(np.abs(data - med), axis=0)
+        stats[fid] = (med, np.maximum(mad, 1e-7))
+    ref_med, ref_mad = stats[reference]
+    scales, offsets = [], []
+    for fid in ids:
+        med, mad = stats[fid]
+        scale = ref_mad / mad if mode == "additive_scale" else np.ones(3)
+        offset = ref_med - med * scale if mode != "none" else np.zeros(3)
+        scales.append(scale.tolist())
+        offsets.append(offset.tolist())
+    return scales, offsets
+
+
+def _downscale(image: npt.NDArray[np.float32], long_edge: int) -> npt.NDArray[np.float32]:
+    h, w = image.shape[:2]
+    s = min(1.0, long_edge / max(h, w))
+    if s >= 1.0:
+        return image
+    size = (max(1, round(w * s)), max(1, round(h * s)))
+    return np.asarray(cv2.resize(image, size, interpolation=cv2.INTER_AREA), dtype=np.float32)
+
+
+def _corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
+    """3×3 九宫格：四角、四边中点与中心的 100% 裁切，检查全画面星点形状。"""
+    h, w = image.shape[:2]
+    c = min(_INSPECT, h // 3, w // 3)
+    rows = []
+    for cy in (0, (h - c) // 2, h - c):
+        cells = []
+        for cx in (0, (w - c) // 2, w - c):
+            cells.append(np.asarray(image[cy : cy + c, cx : cx + c], dtype=np.float32))
+        rows.append(np.concatenate(cells, axis=1))
+    mosaic = np.concatenate(rows, axis=0)
+    out = auto_stretch(mosaic)
+    for k in (1, 2):  # 分隔线
+        out[k * c - 1 : k * c + 1, :] = 90
+        out[:, k * c - 1 : k * c + 1] = 90
+    return out
+
+
+class StackSkyOperator(Operator[StackParams]):
+    id: ClassVar[str] = "stack_sky"
+    version: ClassVar[int] = 1
+    title: ClassVar[str] = "天空堆栈"
+    description: ClassVar[str] = (
+        "把对齐成功的帧按全分辨率重采样到基准帧并逐像素合并，提高信噪比、去除飞机与卫星轨迹。"
+        "按内存上限分块执行。尚未使用天空蒙版，地景会模糊（M3 起天地分别堆栈）。"
+    )
+    params_model = StackParams
+    inputs: ClassVar[Mapping[str, type[Artifact]]] = {
+        "frames": FrameIndex,
+        "proxies": ProxyFrames,
+        "transforms": TransformSet,
+    }
+    outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer, "coverage": ImageLayer}
+
+    def run(
+        self, ctx: OpContext, inputs: Mapping[str, Artifact], params: StackParams
+    ) -> Mapping[str, Artifact]:
+        index = get_input(inputs, "frames", FrameIndex)
+        proxies = get_input(inputs, "proxies", ProxyFrames)
+        transforms = get_input(inputs, "transforms", TransformSet)
+        sources = {f.id: f.source for f in index.frames}
+        usable = [f for f in transforms.usable() if f.id in sources and f.transform is not None]
+        if not usable:
+            raise ValueError("没有可堆栈的帧")
+        n = len(usable)
+        width, height = transforms.width, transforms.height
+        method = resolve_method(params.method, n)
+        tile = _tile_size(params, ctx, n)
+        warp_parallel = max(1, int(ctx.memory_budget // (width * height * _WARP_BYTES_PER_PIXEL)))
+        ctx.log.info(
+            "开始堆栈",
+            frames=n,
+            method=method,
+            size=f"{width}x{height}",
+            tile=tile,
+            decode_parallel=min(warp_parallel, ctx.parallelism),
+        )
+
+        store = ctx.workdir / "_warped.zarr"
+        zarr.create_array(
+            store=str(store),
+            shape=(n, height, width, 3),
+            chunks=(1, tile, tile, 3),
+            dtype="uint16",
+            fill_value=0,
+            compressors=[BloscCodec(cname="zstd", clevel=1, shuffle="bitshuffle")],
+        )
+        try:
+            ctx.map(
+                _warp_frame,
+                [(i, sources[f.id], f.transform) for i, f in enumerate(usable) if f.transform],
+                label="解码与重采样",
+                max_parallel=warp_parallel,
+                store=str(store),
+                camera=transforms.camera,
+                width=width,
+                height=height,
+                chunk=tile,
+                white_balance=proxies.settings.white_balance,
+                interpolation=params.interpolation,
+            )
+            ids = [f.id for f in usable]
+            scales, offsets = _normalization(
+                proxies, ids, transforms.reference, params.normalization
+            )
+            result_path = ctx.workdir / "result.npy"
+            coverage_path = ctx.workdir / "coverage.npy"
+            np.lib.format.open_memmap(
+                result_path, mode="w+", dtype=np.float32, shape=(height, width, 3)
+            ).flush()
+            np.lib.format.open_memmap(
+                coverage_path, mode="w+", dtype=np.uint16, shape=(height, width)
+            ).flush()
+            tiles = [
+                (y, min(height, y + tile), x, min(width, x + tile))
+                for y in range(0, height, tile)
+                for x in range(0, width, tile)
+            ]
+            ctx.map(
+                _stack_tile,
+                tiles,
+                label="合并",
+                store=str(store),
+                scales=scales,
+                offsets=offsets,
+                method=method,
+                kappa=params.kappa,
+                result_path=str(result_path),
+                coverage_path=str(coverage_path),
+            )
+            ref_pos = ids.index(transforms.reference) if transforms.reference in ids else 0
+            gain = self._noise_gain(store, ref_pos, result_path, width, height, scales, offsets)
+        finally:
+            shutil.rmtree(store, ignore_errors=True)
+
+        result = np.load(result_path, mmap_mode="r")
+        ctx.preview("result", auto_stretch(_downscale(np.asarray(result), _PREVIEW_LONG_EDGE)))
+        ctx.preview("corners", _corner_inspector(np.asarray(result)))
+        coverage = np.load(coverage_path, mmap_mode="r")
+        cov_small = _downscale(np.asarray(coverage, dtype=np.float32), _PREVIEW_LONG_EDGE)
+        ctx.preview("coverage", (np.clip(cov_small / n, 0, 1) * 255).astype(np.uint8))
+        ctx.metric("frames_stacked", n)
+        if gain is not None:
+            ctx.metric("snr_gain", gain)
+        ctx.log.info(
+            "堆栈完成", frames=n, method=method, snr_gain=None if gain is None else round(gain, 2)
+        )
+        return {
+            "image": ImageLayer(file="result.npy", width=width, height=height, channels=3),
+            "coverage": ImageLayer(file="coverage.npy", width=width, height=height, channels=1),
+        }
+
+    @staticmethod
+    def _noise_gain(
+        store: Path,
+        ref_pos: int,
+        result_path: Path,
+        width: int,
+        height: int,
+        scales: list[list[float]],
+        offsets: list[list[float]],
+    ) -> float | None:
+        """在画面上部中央取一块，比较基准单帧与堆栈结果的噪声，估计信噪比提升。"""
+        c = min(512, width // 4, height // 4)
+        y0, x0 = height // 6, (width - c) // 2
+        raw = np.asarray(zarr.open_array(str(store), mode="r")[ref_pos, y0 : y0 + c, x0 : x0 + c])
+        if (raw == 0).any():
+            return None
+        single = raw.astype(np.float32) / 65535.0 * np.float32(scales[ref_pos][1])
+        stacked = np.load(result_path, mmap_mode="r")[y0 : y0 + c, x0 : x0 + c]
+        n_single = estimate_noise(single[..., 1] + offsets[ref_pos][1])
+        n_stacked = estimate_noise(np.asarray(stacked[..., 1], dtype=np.float32))
+        return n_single / max(n_stacked, 1e-12)

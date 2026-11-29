@@ -1,0 +1,116 @@
+import { ActionIcon, Badge, Button, Center, Group, Stack, Text, Tooltip } from '@mantine/core';
+import {
+  IconDownload,
+  IconFocusCentered,
+  IconStack2,
+  IconZoomIn,
+  IconZoomOut,
+} from '@tabler/icons-react';
+import { useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { useResults } from '@/api/queries';
+import { withToken } from '@/api/token';
+import { DeepZoomImage, type ViewerApi } from '@/features/viewer/DeepZoomImage';
+import { formatBytes } from '@/lib/format';
+
+interface ResultViewProps {
+  projectId: string;
+}
+
+/** 中央「堆栈结果」视图：全分辨率 DZI 查看 + 导出文件下载。 */
+export default function ResultView({ projectId }: ResultViewProps) {
+  const { t } = useTranslation();
+  const results = useResults(projectId);
+  const apiRef = useRef<ViewerApi | null>(null);
+  const image = results.data?.image;
+  const exports = results.data?.exports ?? [];
+
+  if (!image) {
+    return (
+      <Center h="100%">
+        <Stack align="center" gap="xs">
+          <IconStack2 size={48} stroke={1} color="var(--mantine-color-dimmed)" />
+          <Text c="dimmed" size="sm">
+            {t('result.empty')}
+          </Text>
+        </Stack>
+      </Center>
+    );
+  }
+
+  return (
+    <Stack h="100%" gap={0}>
+      <Group justify="space-between" wrap="nowrap" px="sm" py={6} gap="xs">
+        <Group gap={6} wrap="nowrap">
+          <Text size="sm" fw={600}>
+            {t('result.title')}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {image.width} × {image.height}
+          </Text>
+          {!image.fresh && (
+            <Badge size="xs" color="yellow" variant="light">
+              {t('result.stale')}
+            </Badge>
+          )}
+        </Group>
+        <Group gap={4} wrap="nowrap">
+          <Tooltip label={t('frame.zoomOut')}>
+            <ActionIcon
+              variant="subtle"
+              onClick={() => apiRef.current?.zoomBy(1 / 1.6)}
+              aria-label={t('frame.zoomOut')}
+            >
+              <IconZoomOut size={18} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label={t('frame.zoomIn')}>
+            <ActionIcon
+              variant="subtle"
+              onClick={() => apiRef.current?.zoomBy(1.6)}
+              aria-label={t('frame.zoomIn')}
+            >
+              <IconZoomIn size={18} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label={t('frame.fit')}>
+            <ActionIcon
+              variant="subtle"
+              onClick={() => apiRef.current?.home()}
+              aria-label={t('frame.fit')}
+            >
+              <IconFocusCentered size={18} />
+            </ActionIcon>
+          </Tooltip>
+          {exports.map((file) => (
+            <Button
+              key={file.name}
+              component="a"
+              href={withToken(file.url)}
+              download={file.name}
+              size="compact-sm"
+              variant="default"
+              leftSection={<IconDownload size={14} />}
+              title={`${file.name} · ${formatBytes(file.size)}`}
+            >
+              {file.format === 'jpeg' ? 'JPEG' : 'TIFF 16-bit'}
+            </Button>
+          ))}
+        </Group>
+      </Group>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <DeepZoomImage
+          url={withToken(image.dzi_url)}
+          source="dzi"
+          fullWidth={image.width}
+          apiRef={apiRef}
+          label={t('result.title')}
+        />
+      </div>
+      <Text size="xs" c="dimmed" px="sm" py={4}>
+        {t('result.hint')}
+      </Text>
+    </Stack>
+  );
+}

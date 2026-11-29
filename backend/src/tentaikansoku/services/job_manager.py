@@ -157,10 +157,12 @@ class JobManager:
         *,
         max_workers: int,
         use_processes: bool = True,
+        memory_budget: int = 8 << 30,
     ) -> None:
         self._projects = projects
         self._bus = bus
         self._max_workers = max_workers
+        self._memory_budget = memory_budget
         self._use_processes = use_processes
         self._pool: ProcessPoolExecutor | None = None
         self._log_queue: Any = None
@@ -299,6 +301,8 @@ class JobManager:
                 observer=observer,
                 cancel_event=job.cancel_event,
                 pool=self._pool,
+                parallelism=self._max_workers,
+                memory_budget=self._memory_budget,
             ).run(graph, job.target, job.scale, force=job.force)
             outcome, error = result.status, result.error
         except Exception as exc:  # noqa: BLE001 —— 执行器自身故障也要以失败结束任务

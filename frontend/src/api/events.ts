@@ -40,6 +40,7 @@ export function useProjectEvents(projectId: string | undefined): void {
       if (batch.some(needsFramesRefresh)) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.frames(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.sources(projectId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.results(projectId) });
       }
     };
 

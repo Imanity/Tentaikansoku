@@ -25,6 +25,7 @@ class SyntheticExif:
     exposure: tuple[int, int] = (15, 1)
     f_number: tuple[int, int] = (18, 10)
     focal_length: tuple[int, int] = (14, 1)
+    focal_35mm: int | None = 14
     iso: int = 1600
     datetime_original: str = "2026:08:12 19:44:12"
     subsec: str | None = "250"
@@ -65,6 +66,8 @@ def build_exif(exif: SyntheticExif) -> bytes:
         0x920A: _rational(exif.focal_length),
         0xA434: _ascii(exif.lens),
     }
+    if exif.focal_35mm is not None:
+        sub[0xA405] = (_SHORT, 1, struct.pack("<H", exif.focal_35mm))
     if exif.subsec is not None:
         sub[0x9291] = _ascii(exif.subsec)
     if exif.offset is not None:

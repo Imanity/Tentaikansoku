@@ -77,6 +77,7 @@ const en: Messages = {
     excluded: 'Excluded',
     reference: 'Reference frame',
     recommended: 'Recommended reference',
+    alignFailed: 'Alignment failed',
   },
   frame: {
     exclude: 'Exclude',
@@ -93,6 +94,8 @@ const en: Messages = {
     noFrame: 'Select a frame on the left',
     shortcuts: 'Keys: ← → navigate · X exclude/restore · B reference · S stars',
     starCount: '{{count}} stars',
+    alignReference: 'Alignment reference',
+    alignRms: 'Aligned {{rms}}px ({{matched}} stars)',
   },
   quality: {
     notAnalyzed: 'Per-frame charts appear after quality analysis',
@@ -103,6 +106,8 @@ const en: Messages = {
       eccentricity: 'Eccentricity',
       background: 'Background',
       score: 'Score',
+      align_rms: 'Alignment RMS (px)',
+      align_matched: 'Matched stars',
     },
     flags: {
       few_stars: 'Few stars (cloud / haze / dew)',
@@ -116,8 +121,15 @@ const en: Messages = {
     tabs: {
       frame: 'Frame',
       quality: 'Quality',
+      result: 'Stack result',
       preview: 'Step preview',
     },
+  },
+  result: {
+    title: 'Stack result',
+    empty: 'The full-resolution result appears here after alignment and stacking',
+    stale: 'Parameters or frame selection changed; run again to update',
+    hint: 'Tiles are generated on first view (a few seconds). Display is auto-stretched; the exported TIFF is linear.',
   },
   panel: {
     params: 'Parameters',

@@ -31,6 +31,7 @@ __all__ = [
     "SourceProbe",
     "WhiteBalance",
     "load_linear",
+    "load_linear_u16",
     "load_luminance",
     "probe_source",
     "source_kind",
@@ -86,6 +87,20 @@ def load_linear(
         rgb = decode_raw(path, white_balance=white_balance, half_size=half_size)
         return rgb.astype(np.float32) / np.float32(65535.0)
     return read_raster(path, reduce=2 if half_size else 1)
+
+
+def load_linear_u16(
+    path: Path, *, white_balance: WhiteBalance = "camera"
+) -> npt.NDArray[np.uint16]:
+    """全分辨率线性 RGB，uint16（满量程 65535）。堆栈时用它控制内存（比 float32 省一半）。
+
+    Returns:
+        ``(H, W, 3)`` uint16，显示方向。
+    """
+    if _kind(path) == "raw":
+        return decode_raw(path, white_balance=white_balance)
+    linear = read_raster(path)
+    return (np.clip(linear, 0.0, 1.0) * 65535.0 + 0.5).astype(np.uint16)
 
 
 def load_luminance(path: Path, *, binning: int = 2) -> npt.NDArray[np.float32]:
