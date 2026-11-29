@@ -13,7 +13,9 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.cache import ArtifactCache
+from tentaikansoku.pipeline.frames import SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.registry import OperatorRegistry
@@ -188,7 +190,10 @@ class ProjectService:
     def graph(self, project: OpenProject) -> Graph:
         try:
             return Graph.build(
-                get_template(project.file.template), project.file.params, self._registry
+                get_template(project.file.template),
+                project.file.params,
+                self._registry,
+                project_inputs=project_inputs(project.file),
             )
         except (GraphError, KeyError) as exc:
             raise InvalidRequestError(str(exc), message_key="errors.invalid_pipeline") from exc
@@ -294,6 +299,12 @@ class ProjectService:
         if not path.is_file():
             raise NotFoundError(f"预览不存在：{key}/{name}", message_key="errors.preview_not_found")
         return path
+
+
+def project_inputs(project_file: ProjectFile) -> dict[str, Artifact]:
+    """由 project.json 构造管线的项目输入（``project.<名称>``）。"""
+    sources = SourceList(files=[SourceFile(**e.model_dump()) for e in project_file.sources])
+    return {"sources": sources}
 
 
 def _derive_status(key: str, cached: bool, state: StepStateRow | None) -> StepStatus:

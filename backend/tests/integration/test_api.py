@@ -58,6 +58,10 @@ def test_fs_list(client: TestClient, workspace: Path) -> None:
     ).json()
     names = [e["name"] for e in listing["entries"]]
     assert names == ["sub", "a.CR3"]
+    (workspace / "a.jpg").write_bytes(b"")
+    dirs = client.get("/api/fs/list", params={"path": str(workspace), "dirs_only": True}).json()
+    assert [e["name"] for e in dirs["entries"]] == ["sub"]
+    assert (dirs["photo_count"], dirs["raw_count"]) == (2, 1)
     assert client.get("/api/fs/list", params={"path": str(workspace / "nope")}).status_code == 404
 
 
@@ -65,9 +69,10 @@ def test_fs_list(client: TestClient, workspace: Path) -> None:
 
 
 def test_create_open_and_recent(client: TestClient, workspace: Path) -> None:
-    project = create_project(client, workspace)
-    assert project["template"]["id"] == "demo"
-    assert [s["status"] for s in project["steps"]] == ["idle", "idle"]
+    project = create_project(client, workspace, template=None)
+    assert project["template"]["id"] == "fixed"
+    assert [s["id"] for s in project["steps"]] == ["ingest", "decode", "analyze"]
+    assert [s["status"] for s in project["steps"]] == ["idle", "idle", "idle"]
     assert Path(project["path"]).name == "测试项目.tkproj"
 
     reopened = client.post("/api/projects/open", json={"path": project["path"]}).json()

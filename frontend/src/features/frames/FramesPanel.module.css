@@ -1,0 +1,67 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  /* 容器高度固定且内容溢出时，auto 行会被压到最小尺寸（tile 设了 overflow: hidden，最小尺寸为 0） */
+  grid-auto-rows: max-content;
+  gap: 6px;
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  align-content: start;
+  padding-bottom: var(--mantine-spacing-xs);
+}
+
+.tile {
+  position: relative;
+  border-radius: var(--mantine-radius-sm);
+  overflow: hidden;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background: var(--mantine-color-dark-6);
+}
+
+:global([data-mantine-color-scheme='light']) .tile {
+  background: var(--mantine-color-gray-2);
+}
+
+.tile:hover {
+  outline-color: var(--mantine-color-default-border);
+}
+
+.tile[data-selected] {
+  outline-color: var(--mantine-primary-color-filled);
+}
+
+.tile[data-excluded] .thumb {
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+
+/* 宽高比放在图片上（而非按钮上），行高才能由内容撑开，滚动时不重叠 */
+.thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+
+.index {
+  position: absolute;
+  left: 4px;
+  bottom: 2px;
+  font-size: 10px;
+  color: white;
+  text-shadow: 0 0 3px black;
+  font-variant-numeric: tabular-nums;
+}
+
+.badges {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  display: flex;
+  gap: 2px;
+  color: white;
+  filter: drop-shadow(0 0 2px black);
+}

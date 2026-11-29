@@ -9,8 +9,14 @@ from fastapi.testclient import TestClient
 from tests.conftest import FAST_GENERATE, FAST_STACK
 
 
-def create_project(client: TestClient, workspace: Path, name: str = "测试项目") -> dict[str, Any]:
-    resp = client.post("/api/projects", json={"parent_dir": str(workspace), "name": name})
+def create_project(
+    client: TestClient, workspace: Path, name: str = "测试项目", template: str | None = "demo"
+) -> dict[str, Any]:
+    """新建项目。默认用演示模板（快、无需样例数据）；``template=None`` 表示用服务端默认模板。"""
+    body = {"parent_dir": str(workspace), "name": name}
+    if template is not None:
+        body["template"] = template
+    resp = client.post("/api/projects", json=body)
     assert resp.status_code == 201, resp.text
     project: dict[str, Any] = resp.json()
     return project

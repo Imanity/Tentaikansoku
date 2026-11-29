@@ -114,7 +114,7 @@ function PickerBody({ mode, onPick }: Pick<FilePickerModalProps, 'mode' | 'onPic
           </Text>
         ) : listing.data?.entries.length === 0 ? (
           <Text c="dimmed" size="sm" p="sm">
-            {t('picker.empty')}
+            {(listing.data.photo_count ?? 0) > 0 ? t('picker.noSubfolders') : t('picker.empty')}
           </Text>
         ) : (
           listing.data?.entries.map((entry) => (
@@ -136,7 +136,14 @@ function PickerBody({ mode, onPick }: Pick<FilePickerModalProps, 'mode' | 'onPic
 
       <Group justify="space-between">
         <Text size="xs" c="dimmed">
-          {mode === 'project' ? t('picker.projectHint') : ''}
+          {mode === 'project'
+            ? t('picker.projectHint')
+            : listing.data && (listing.data.photo_count ?? 0) > 0
+              ? t('picker.photoCount', {
+                  count: listing.data.photo_count,
+                  raw: listing.data.raw_count,
+                })
+              : ''}
         </Text>
         {mode === 'directory' ? (
           <Button disabled={!listing.data} onClick={() => listing.data && pick(listing.data.path)}>

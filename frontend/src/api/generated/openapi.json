@@ -795,6 +795,598 @@
         }
       }
     },
+    "/api/projects/{project_id}/sources": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get Sources",
+        "operationId": "getSources",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcesInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Set Sources",
+        "operationId": "setSources",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourcesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcesInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/frames": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "List Frames",
+        "operationId": "listFrames",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/selection": {
+      "put": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Set Selection",
+        "operationId": "setSelection",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSelectionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameSelectionInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/frames/{frame_id}/thumbnail": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get Thumbnail",
+        "operationId": "getFrameThumbnail",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "frame_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$",
+              "title": "Frame Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "description": "产物缓存键",
+              "title": "Key"
+            },
+            "description": "产物缓存键"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/frames/{frame_id}/view": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get View",
+        "operationId": "getFrameView",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "frame_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$",
+              "title": "Frame Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "description": "产物缓存键",
+              "title": "Key"
+            },
+            "description": "产物缓存键"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/frames/{frame_id}/stars": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get Stars",
+        "operationId": "getFrameStars",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "frame_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$",
+              "title": "Frame Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "description": "产物缓存键",
+              "title": "Key"
+            },
+            "description": "产物缓存键"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20000,
+              "minimum": 1,
+              "default": 2000,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StarsInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/jobs": {
       "post": {
         "tags": [
@@ -1126,6 +1718,9 @@
                       },
                       {
                         "$ref": "#/components/schemas/PreviewReadyEvent"
+                      },
+                      {
+                        "$ref": "#/components/schemas/UserInputEvent"
                       }
                     ],
                     "discriminator": {
@@ -1137,7 +1732,8 @@
                         "step.progress": "#/components/schemas/StepProgressEvent",
                         "log": "#/components/schemas/LogEvent",
                         "metric": "#/components/schemas/MetricEvent",
-                        "preview.ready": "#/components/schemas/PreviewReadyEvent"
+                        "preview.ready": "#/components/schemas/PreviewReadyEvent",
+                        "user.input": "#/components/schemas/UserInputEvent"
                       }
                     }
                   },
@@ -1291,7 +1887,7 @@
           "template": {
             "type": "string",
             "title": "Template",
-            "default": "demo"
+            "default": "fixed"
           }
         },
         "type": "object",
@@ -1341,6 +1937,382 @@
           "error"
         ],
         "title": "ErrorResponse"
+      },
+      "FrameEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "raw",
+              "raster"
+            ],
+            "title": "Kind"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/FrameMetadata"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "view_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View Url",
+            "description": "显示用拉伸图（代理分辨率）"
+          },
+          "stars_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stars Url"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrameQualityInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "index",
+          "name",
+          "source",
+          "kind",
+          "width",
+          "height",
+          "metadata"
+        ],
+        "title": "FrameEntry"
+      },
+      "FrameList": {
+        "properties": {
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/FrameEntry"
+            },
+            "type": "array",
+            "title": "Frames"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedSource"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/FrameSelectionInfo"
+          },
+          "recommended_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Reference"
+          },
+          "ingested": {
+            "type": "boolean",
+            "title": "Ingested",
+            "description": "帧列表是否来自当前参数下的导入结果（否则可能已过期或为空）"
+          },
+          "decoded": {
+            "type": "boolean",
+            "title": "Decoded"
+          },
+          "analyzed": {
+            "type": "boolean",
+            "title": "Analyzed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frames",
+          "skipped",
+          "selection",
+          "ingested",
+          "decoded",
+          "analyzed"
+        ],
+        "title": "FrameList"
+      },
+      "FrameMetadata": {
+        "properties": {
+          "make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Make"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "lens": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens"
+          },
+          "focal_length_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focal Length Mm"
+          },
+          "focal_length_35mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focal Length 35Mm"
+          },
+          "f_number": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F Number"
+          },
+          "exposure_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure S"
+          },
+          "iso": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iso"
+          },
+          "captured_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured Local"
+          },
+          "utc_offset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utc Offset"
+          },
+          "captured_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured Utc"
+          }
+        },
+        "type": "object",
+        "title": "FrameMetadata",
+        "description": "拍摄信息（EXIF）。字段含义见 :class:`tentaikansoku.core.io.ImageMetadata`。"
+      },
+      "FrameQualityInfo": {
+        "properties": {
+          "star_count": {
+            "type": "integer",
+            "title": "Star Count"
+          },
+          "fwhm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fwhm",
+            "description": "星点 FWHM 中位数（全分辨率像素）"
+          },
+          "eccentricity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eccentricity"
+          },
+          "background": {
+            "type": "number",
+            "title": "Background"
+          },
+          "noise": {
+            "type": "number",
+            "title": "Noise"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "flags": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "few_stars",
+                "blurry",
+                "trailed",
+                "bright_background"
+              ]
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "star_count",
+          "background",
+          "noise",
+          "score",
+          "flags"
+        ],
+        "title": "FrameQualityInfo"
+      },
+      "FrameSelectionInfo": {
+        "properties": {
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excluded"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "excluded",
+          "reference"
+        ],
+        "title": "FrameSelectionInfo"
       },
       "FsEntry": {
         "properties": {
@@ -1416,6 +2388,18 @@
             },
             "type": "array",
             "title": "Entries"
+          },
+          "photo_count": {
+            "type": "integer",
+            "title": "Photo Count",
+            "description": "本目录中可导入的照片数（不受 dirs_only 影响）",
+            "default": 0
+          },
+          "raw_count": {
+            "type": "integer",
+            "title": "Raw Count",
+            "description": "其中 RAW 的数量",
+            "default": 0
           }
         },
         "type": "object",
@@ -1580,8 +2564,16 @@
             "title": "Project Id"
           },
           "target": {
-            "type": "string",
-            "title": "Target"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target",
+            "description": "目标步骤；None 表示运行全部步骤"
           },
           "scale": {
             "type": "string",
@@ -1725,8 +2717,16 @@
       "JobStartedPayload": {
         "properties": {
           "target": {
-            "type": "string",
-            "title": "Target"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target",
+            "description": "目标步骤；None 表示运行全部步骤"
           },
           "plan": {
             "items": {
@@ -2222,7 +3222,7 @@
               }
             ],
             "title": "Target",
-            "description": "目标步骤；为空表示运行到最后一步"
+            "description": "目标步骤；为空表示运行全部步骤"
           },
           "scale": {
             "type": "string",
@@ -2242,6 +3242,158 @@
         },
         "type": "object",
         "title": "RunRequest"
+      },
+      "SetSelectionRequest": {
+        "properties": {
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excluded",
+            "description": "剔除的帧 ID"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference",
+            "description": "指定的基准帧 ID；为空表示使用推荐值"
+          }
+        },
+        "type": "object",
+        "title": "SetSelectionRequest"
+      },
+      "SetSourcesRequest": {
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths",
+            "description": "文件或文件夹（文件夹不递归）的绝对路径；以此替换源文件列表"
+          },
+          "prefer_raw": {
+            "type": "boolean",
+            "title": "Prefer Raw",
+            "description": "同一文件夹中同名的 RAW 与 JPEG / TIFF 只保留 RAW（RAW+JPG 同时拍摄时）",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "paths"
+        ],
+        "title": "SetSourcesRequest"
+      },
+      "SkippedSource": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "reason"
+        ],
+        "title": "SkippedSource"
+      },
+      "SourceFileInfo": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "name",
+          "size"
+        ],
+        "title": "SourceFileInfo"
+      },
+      "SourcesInfo": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFileInfo"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "total_size": {
+            "type": "integer",
+            "title": "Total Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files",
+          "total_size"
+        ],
+        "title": "SourcesInfo"
+      },
+      "StarsInfo": {
+        "properties": {
+          "x": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "X"
+          },
+          "y": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Y"
+          },
+          "fwhm": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Fwhm"
+          },
+          "flux": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Flux"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "fwhm",
+          "flux"
+        ],
+        "title": "StarsInfo",
+        "description": "一帧的星表（全分辨率坐标，像素中心为整数，按亮度降序）。"
       },
       "StepInfo": {
         "properties": {
@@ -2626,6 +3778,96 @@
           "description"
         ],
         "title": "TemplateInfo"
+      },
+      "UserInputEvent": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "title": "Seq",
+            "description": "项目内单调递增序号，用于断线补发"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ts"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "actor": {
+            "type": "string",
+            "enum": [
+              "user",
+              "auto",
+              "agent"
+            ],
+            "title": "Actor",
+            "default": "auto"
+          },
+          "type": {
+            "type": "string",
+            "const": "user.input",
+            "title": "Type"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/UserInputPayload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "ts",
+          "project_id",
+          "type",
+          "payload"
+        ],
+        "title": "UserInputEvent"
+      },
+      "UserInputPayload": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sources",
+              "selection"
+            ],
+            "title": "Kind"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "UserInputPayload",
+        "description": "用户修改了结构化输入（源文件、帧选择等），用于审计与刷新界面。"
       },
       "ValidationError": {
         "properties": {

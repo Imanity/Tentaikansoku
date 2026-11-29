@@ -19,7 +19,7 @@ class OpenProjectRequest(BaseModel):
 
 
 class RunRequest(BaseModel):
-    target: str | None = Field(None, description="目标步骤；为空表示运行到最后一步")
+    target: str | None = Field(None, description="目标步骤；为空表示运行全部步骤")
     scale: Scale = "full"
     force: bool = Field(False, description="目标步骤即使命中缓存也重新计算")
 
@@ -33,3 +33,17 @@ class SystemInfo(BaseModel):
 
 class Health(BaseModel):
     status: str = "ok"
+
+
+class SetSourcesRequest(BaseModel):
+    paths: list[str] = Field(
+        description="文件或文件夹（文件夹不递归）的绝对路径；以此替换源文件列表"
+    )
+    prefer_raw: bool = Field(
+        True, description="同一文件夹中同名的 RAW 与 JPEG / TIFF 只保留 RAW（RAW+JPG 同时拍摄时）"
+    )
+
+
+class SetSelectionRequest(BaseModel):
+    excluded: list[str] = Field(default_factory=list, description="剔除的帧 ID")
+    reference: str | None = Field(None, description="指定的基准帧 ID；为空表示使用推荐值")

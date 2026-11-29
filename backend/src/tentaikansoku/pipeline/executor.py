@@ -49,8 +49,13 @@ class Executor:
         self._pool = pool
         self._loaded: dict[str, dict[str, Artifact]] = {}
 
-    def run(self, graph: Graph, target: str, scale: Scale, *, force: bool = False) -> RunResult:
-        """运行到 ``target``。``force`` 为 True 时目标步骤即使命中缓存也重新计算。"""
+    def run(
+        self, graph: Graph, target: str | None, scale: Scale, *, force: bool = False
+    ) -> RunResult:
+        """运行到 ``target``（``None`` 表示全部步骤）。
+
+        ``force`` 为 True 时目标步骤即使命中缓存也重新计算（``target`` 为 ``None`` 时无效）。
+        """
         plan = graph.plan(target)
         keys = graph.cache_keys(scale)
         for step in plan:
@@ -61,7 +66,7 @@ class Executor:
             if self._cancel.is_set():
                 self._mark_cancelled(plan[i:], keys)
                 return RunResult("cancelled")
-            if self._cache.has(key) and not (force and step == target):
+            if self._cache.has(key) and not (force and target is not None and step == target):
                 self._observer.on_step_status(step, "cached", cache_key=key)
                 continue
 
@@ -69,7 +74,7 @@ class Executor:
             started = time.perf_counter()
             self._observer.on_step_status(step, "running", cache_key=key)
             try:
-                self._run_step(node, key, keys, scale)
+                self._run_step(graph, node, key, keys, scale)
             except Cancelled:
                 self._mark_cancelled(plan[i:], keys)
                 return RunResult("cancelled")
@@ -89,9 +94,14 @@ class Executor:
             )
         return RunResult("done")
 
-    def _run_step(self, node: GraphNode, key: str, keys: Mapping[str, str], scale: Scale) -> None:
+    def _run_step(
+        self, graph: Graph, node: GraphNode, key: str, keys: Mapping[str, str], scale: Scale
+    ) -> None:
         inputs = {
-            name: self._outputs_of(keys[ref.step])[ref.output] for name, ref in node.inputs.items()
+            name: graph.project_inputs[ref.output]
+            if ref.is_project
+            else self._outputs_of(keys[ref.step])[ref.output]
+            for name, ref in node.inputs.items()
         }
         previews_dir = self._previews_root / key
         shutil.rmtree(previews_dir, ignore_errors=True)

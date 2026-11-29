@@ -44,6 +44,11 @@ def compute_cache_key(
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()[:KEY_LENGTH]
 
 
+def content_hash(value: Any) -> str:
+    """任意可 JSON 序列化值的内容哈希（与缓存键同长度）。"""
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()[:KEY_LENGTH]
+
+
 def output_ref(key: str, output: str) -> str:
     """上游输出产物的引用字符串，参与下游缓存键计算。"""
     return f"{key}/{output}"

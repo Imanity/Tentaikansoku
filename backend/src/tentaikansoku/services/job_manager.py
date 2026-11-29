@@ -50,7 +50,7 @@ def _now() -> datetime:
 class Job:
     id: str
     project_id: str
-    target: str
+    target: str | None
     scale: Scale
     force: bool
     plan: list[str]
@@ -220,17 +220,16 @@ class JobManager:
     def submit(self, project_id: str, *, target: str | None, scale: Scale, force: bool) -> Job:
         project = self._projects.get(project_id)
         graph = self._projects.graph(project)
-        resolved = target or graph.last_step
         try:
-            plan = graph.plan(resolved)
+            plan = graph.plan(target)
         except GraphError as exc:
             raise InvalidRequestError(
-                str(exc), message_key="errors.unknown_step", params={"step": resolved}
+                str(exc), message_key="errors.unknown_step", params={"step": target}
             ) from exc
         job = Job(
             id=uuid.uuid4().hex,
             project_id=project_id,
-            target=resolved,
+            target=target,
             scale=scale,
             force=force,
             plan=plan,

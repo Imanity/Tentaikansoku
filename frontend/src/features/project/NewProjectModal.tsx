@@ -64,11 +64,15 @@ export function NewProjectModal({ opened, onClose }: NewProjectModalProps) {
             </Button>
           </Group>
           {target && (
-            <Text size="xs" c="dimmed" ff="monospace">
+            <Text size="xs" c="dimmed" ff="monospace" style={{ wordBreak: 'break-all' }}>
               {t('newProject.hint', { path: target })}
             </Text>
           )}
-          {create.isError && <Alert color="red">{errorMessage(t, create.error)}</Alert>}
+          {create.isError && (
+            <Alert color="red" style={{ wordBreak: 'break-all' }}>
+              {errorMessage(t, create.error)}
+            </Alert>
+          )}
           <Group justify="flex-end">
             <Button onClick={submit} disabled={!target} loading={create.isPending}>
               {t('newProject.create')}

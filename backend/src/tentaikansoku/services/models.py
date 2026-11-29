@@ -7,6 +7,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from tentaikansoku.core.io import SourceKind
+from tentaikansoku.core.quality import QualityFlag
+from tentaikansoku.pipeline.frames import FrameMetadata, SkippedSource
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.operator import Scale
 from tentaikansoku.services.events import JobStatus
@@ -52,7 +55,7 @@ class StepInfo(BaseModel):
 class JobInfo(BaseModel):
     id: str
     project_id: str
-    target: str
+    target: str | None = Field(description="目标步骤；None 表示运行全部步骤")
     scale: Scale
     force: bool
     status: JobStatus
@@ -84,3 +87,65 @@ class RecentProject(BaseModel):
     name: str
     opened_at: datetime
     exists: bool
+
+
+# ---------------------------------------------------------------- 源文件与帧（M1）
+class SourceFileInfo(BaseModel):
+    path: str
+    name: str
+    size: int
+
+
+class SourcesInfo(BaseModel):
+    files: list[SourceFileInfo]
+    total_size: int
+
+
+class FrameQualityInfo(BaseModel):
+    star_count: int
+    fwhm: float | None = Field(None, description="星点 FWHM 中位数（全分辨率像素）")
+    eccentricity: float | None = None
+    background: float
+    noise: float
+    score: float
+    flags: list[QualityFlag]
+
+
+class FrameEntry(BaseModel):
+    id: str
+    index: int
+    name: str
+    source: str
+    kind: SourceKind
+    width: int
+    height: int
+    metadata: FrameMetadata
+    thumbnail_url: str | None = None
+    view_url: str | None = Field(None, description="显示用拉伸图（代理分辨率）")
+    stars_url: str | None = None
+    quality: FrameQualityInfo | None = None
+    excluded: bool = False
+
+
+class FrameSelectionInfo(BaseModel):
+    excluded: list[str]
+    reference: str | None
+
+
+class FrameList(BaseModel):
+    frames: list[FrameEntry]
+    skipped: list[SkippedSource]
+    selection: FrameSelectionInfo
+    recommended_reference: str | None = None
+    ingested: bool = Field(description="帧列表是否来自当前参数下的导入结果（否则可能已过期或为空）")
+    decoded: bool
+    analyzed: bool
+
+
+class StarsInfo(BaseModel):
+    """一帧的星表（全分辨率坐标，像素中心为整数，按亮度降序）。"""
+
+    x: list[float]
+    y: list[float]
+    fwhm: list[float]
+    flux: list[float]

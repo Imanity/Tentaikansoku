@@ -96,7 +96,8 @@ export function reduceEvents(state: EventData, events: readonly ProjectEvent[]):
         }
         break;
       case 'metric':
-        if (step) {
+        // 逐帧指标（带 frame_id）由帧列表 / 质量图表展示，这里只保留步骤级指标
+        if (step && !ev.payload.frame_id) {
           metrics = {
             ...metrics,
             [step]: { ...metrics[step], [ev.payload.name]: ev.payload.value },
@@ -134,11 +135,19 @@ export function reduceEvents(state: EventData, events: readonly ProjectEvent[]):
 
 /** 需要刷新项目概要的事件（步骤终态、任务起止）。 */
 export function needsSummaryRefresh(ev: ProjectEvent): boolean {
-  if (ev.type === 'job.started' || ev.type === 'job.finished') return true;
+  if (ev.type === 'job.started' || ev.type === 'job.finished' || ev.type === 'user.input') {
+    return true;
+  }
   if (ev.type === 'step.status') {
     return ['done', 'cached', 'failed', 'cancelled'].includes(ev.payload.status);
   }
   return false;
+}
+
+/** 需要刷新帧列表的事件：步骤产出新结果、用户修改源文件或帧选择。 */
+export function needsFramesRefresh(ev: ProjectEvent): boolean {
+  if (ev.type === 'user.input' || ev.type === 'job.finished') return true;
+  return ev.type === 'step.status' && ['done', 'cached'].includes(ev.payload.status);
 }
 
 interface EventStore extends EventData {

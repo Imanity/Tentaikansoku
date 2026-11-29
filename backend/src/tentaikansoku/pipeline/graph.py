@@ -2,6 +2,10 @@
 
 模板按顺序列出步骤，每个步骤只能引用**排在它之前**的步骤的输出，
 因此模板顺序天然就是一个拓扑序，不会出现环。
+
+除上游步骤外，步骤还可以引用**项目输入**（``project.<名称>``，如 ``project.sources``）：
+它们是用户提供的结构化数据（源文件列表、人工选择等），以内存中的产物对象传入，
+其内容哈希参与缓存键，内容变化即令下游失效。
 """
 
 from __future__ import annotations
@@ -12,9 +16,13 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from tentaikansoku.pipeline.cache import compute_cache_key, output_ref
+from tentaikansoku.pipeline.artifacts import Artifact
+from tentaikansoku.pipeline.cache import compute_cache_key, content_hash, output_ref
 from tentaikansoku.pipeline.operator import Scale
 from tentaikansoku.pipeline.registry import OperatorClass, OperatorRegistry, UnknownOperatorError
+
+PROJECT_REF = "project"
+"""输入引用中表示「项目输入」的伪步骤 ID。"""
 
 
 class GraphError(ValueError):
@@ -43,6 +51,10 @@ class InputRef:
     step: str
     output: str
 
+    @property
+    def is_project(self) -> bool:
+        return self.step == PROJECT_REF
+
 
 @dataclass(frozen=True)
 class GraphNode:
@@ -55,10 +67,17 @@ class GraphNode:
 class Graph:
     """项目实例化后的 DAG：模板 + 参数覆盖。"""
 
-    def __init__(self, template: PipelineTemplate, nodes: dict[str, GraphNode], order: list[str]):
+    def __init__(
+        self,
+        template: PipelineTemplate,
+        nodes: dict[str, GraphNode],
+        order: list[str],
+        project_inputs: Mapping[str, Artifact],
+    ):
         self.template = template
         self.nodes = nodes
         self.order = order
+        self.project_inputs = dict(project_inputs)
 
     @classmethod
     def build(
@@ -66,7 +85,9 @@ class Graph:
         template: PipelineTemplate,
         overrides: Mapping[str, Mapping[str, Any]],
         registry: OperatorRegistry,
+        project_inputs: Mapping[str, Artifact] | None = None,
     ) -> Graph:
+        provided = dict(project_inputs or {})
         nodes: dict[str, GraphNode] = {}
         order: list[str] = []
         for spec in template.steps:
@@ -86,6 +107,10 @@ class Graph:
             refs: dict[str, InputRef] = {}
             for name, raw_ref in spec.inputs.items():
                 ref = _parse_ref(spec.id, raw_ref)
+                if ref.is_project:
+                    _check_project_input(spec.id, name, ref, provided, op.inputs[name])
+                    refs[name] = ref
+                    continue
                 upstream = nodes.get(ref.step)
                 if upstream is None:
                     raise GraphError(f"步骤 {spec.id} 引用了尚未定义的步骤 {ref.step}")
@@ -105,10 +130,12 @@ class Graph:
                 raise GraphError(f"步骤 {spec.id} 参数不合法：{exc}") from exc
             nodes[spec.id] = GraphNode(id=spec.id, operator=op, params=params, inputs=refs)
             order.append(spec.id)
-        return cls(template, nodes, order)
+        return cls(template, nodes, order, provided)
 
-    def plan(self, target: str) -> list[str]:
-        """运行到 ``target`` 需要执行的步骤（含祖先），按拓扑序排列。"""
+    def plan(self, target: str | None = None) -> list[str]:
+        """运行到 ``target`` 需要执行的步骤（含祖先），按拓扑序排列；``None`` 表示全部步骤。"""
+        if target is None:
+            return list(self.order)
         if target not in self.nodes:
             raise GraphError(f"未知步骤：{target}")
         needed: set[str] = set()
@@ -118,7 +145,7 @@ class Graph:
             if step in needed:
                 continue
             needed.add(step)
-            stack.extend(ref.step for ref in self.nodes[step].inputs.values())
+            stack.extend(ref.step for ref in self.nodes[step].inputs.values() if not ref.is_project)
         return [s for s in self.order if s in needed]
 
     def upstream(self, step: str) -> list[str]:
@@ -129,6 +156,10 @@ class Graph:
     def cache_keys(self, scale: Scale) -> dict[str, str]:
         """静态计算全部步骤的缓存键（不需要运行）。"""
         keys: dict[str, str] = {}
+        project_refs = {
+            name: f"{PROJECT_REF}/{name}/{content_hash(art.model_dump(mode='json'))}"
+            for name, art in self.project_inputs.items()
+        }
         for step in self.order:
             node = self.nodes[step]
             keys[step] = compute_cache_key(
@@ -136,7 +167,9 @@ class Graph:
                 op_version=node.operator.version,
                 params=node.params.model_dump(mode="json"),
                 inputs={
-                    name: output_ref(keys[ref.step], ref.output)
+                    name: project_refs[ref.output]
+                    if ref.is_project
+                    else output_ref(keys[ref.step], ref.output)
                     for name, ref in node.inputs.items()
                 },
                 scale=scale,
@@ -146,6 +179,23 @@ class Graph:
     @property
     def last_step(self) -> str:
         return self.order[-1]
+
+
+def _check_project_input(
+    step_id: str,
+    name: str,
+    ref: InputRef,
+    provided: Mapping[str, Artifact],
+    expected: type[Artifact],
+) -> None:
+    art = provided.get(ref.output)
+    if art is None:
+        raise GraphError(f"步骤 {step_id} 引用了未提供的项目输入 {ref.output}")
+    if not isinstance(art, expected):
+        raise GraphError(
+            f"步骤 {step_id} 输入 {name} 需要 {expected.__name__}，"
+            f"项目输入 {ref.output} 是 {type(art).__name__}"
+        )
 
 
 def _parse_ref(step_id: str, raw: str) -> InputRef:

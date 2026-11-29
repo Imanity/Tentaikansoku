@@ -54,14 +54,19 @@ Tentaikansoku/
 ├── backend/                   # Python 处理引擎 + API（uv 项目）
 │   ├── pyproject.toml         # 依赖与 ruff / mypy / pytest / import-linter 配置
 │   ├── src/tentaikansoku/
-│   │   ├── core/              # 纯算法：numpy 进 numpy 出（M1 起逐步加入 io/ stars/ align/ …）
+│   │   ├── core/              # 纯算法：numpy 进 numpy 出
+│   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像、EXIF、方向、帧指纹、JPEG 编码
+│   │   │   ├── stars/         # 星点检测（sep）；M2 加匹配
+│   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
+│   │   │   └── display.py  stats.py  errors.py
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers
-│   │   │   ├── operators/     # 各算子（M0 仅 demo.py）
+│   │   │   ├── frames.py      # 帧相关产物：SourceList（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis
+│   │   │   ├── operators/     # 各算子：ingest / decode / analyze；demo（演示模板）
 │   │   │   └── templates.py   # 场景模板
-│   │   ├── services/          # 项目服务、任务管理、事件总线与事件模型、文件浏览
+│   │   ├── services/          # 项目服务、帧服务（源文件 / 帧列表 / 选择）、任务管理、事件总线与事件模型、文件浏览
 │   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目
 │   │   ├── api/               # FastAPI 应用工厂、安全中间件、路由、错误映射
-│   │   ├── testing/           # 合成星场生成器等测试 / 演示工具（core 不得依赖）
+│   │   ├── testing/           # 合成星场生成器、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
 │   │   ├── config.py  logs.py  cli.py
 │   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
@@ -70,7 +75,7 @@ Tentaikansoku/
 │   └── src/
 │       ├── app/               # 入口组件、路由、主题
 │       ├── api/               # generated/（禁止手改）、client、queries（TanStack Query）、events（WebSocket）、token
-│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/（M1 起加 frames/ review/ …）
+│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/（M3 起加 review/ …）
 │       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约）
 │       ├── lib/  i18n/  test/
 └── scripts/dev.ps1            # 一键启动前后端（开发模式）
@@ -123,7 +128,7 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 | 坐标 | 像素中心为整数坐标，原点左上，书写顺序 `(x, y)`（与 OpenCV 一致）；**numpy 索引是 `[y, x]`**，注意别搞反 |
 | 几何变换 | 统一用 `TransformSpec` 序列化（见 algorithms.md §6.5），不要在模块间传裸矩阵 |
 | 时间 | 内部 UTC ISO 8601；EXIF 本地时间保留原值，时区可得时记录 |
-| ID | 帧 ID = 源文件内容哈希前 16 位十六进制；产物 ID = 缓存键 |
+| ID | 帧 ID = 源文件**采样**内容哈希（BLAKE2b：大小 ‖ 首尾各 1 MiB ‖ 中间 4 段 64 KiB）前 16 位十六进制，与路径无关；产物 ID = 缓存键 |
 | 单位 | 角度内部用弧度；面向用户显示用度；焦距用 mm 并区分「实际」与「35mm 等效」 |
 
 ## 7. 代码风格
@@ -145,6 +150,8 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 - 交给 `ctx.map()` 的工作函数必须是**模块级函数**，参数与返回值可 pickle，大数组经文件传递。
 - 工作函数**不得修改传入的 kwargs**：串行模式下所有条目共享同一个 kwargs 对象（M0 曾因 `dict.pop` 踩坑）。
 - 工作函数内用 `pipeline.workers.log()` 记日志；算子主体内用 `ctx.log`。
+- 用户提供的结构化数据（源文件、剔除 / 基准帧、笔刷……）作为**项目输入**接入：模板中写 `inputs={"x": "project.<名称>"}`，由 `services.project_service.project_inputs()` 从 project.json 构造产物对象。**不要**塞进算子参数。
+- 单帧坏文件不应让整步失败：捕获 `core.errors` 中的领域异常，记录为跳过并写日志（参见 `ingest`）。
 
 **API 专项**
 - 服务层抛 `services.errors` 中的异常（带 `message_key`），由 API 层统一映射为 HTTP 状态码与错误体；新增 `message_key` 时同步前端 `i18n/locales/*`。
@@ -158,13 +165,16 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 - 访问后端只通过 `api/queries.ts` 的 hooks 与 `api/client.ts`；`<img>`、下载链接、WebSocket 需用 `withToken()` 附加令牌。
 - 依赖版本较新（React 19、Mantine 9、React Router 8），写组件前先核对 `node_modules` 中的类型定义，不要凭旧版本记忆（例：Mantine 9 的 `Collapse` 用 `expanded` 而非 `in`）。
 - TypeScript 固定在 5.9.x：typescript-eslint 与 openapi-typescript 尚不支持 TS 7（原生实现）。
+- eslint 的 React Compiler 规则禁止在渲染期间读写 `ref.current`：事件监听 / 第三方库回调里要用最新的 props 时，用 `useEffectEvent`（参见 `useFrameShortcuts`、`QualityChart`）。
+- 生成类型使用 `--default-non-nullable false`：后端带默认值的响应字段在 TS 中是可选的（如 `photo_count?`），读取时用 `?? 默认值`。
+- 体积大的第三方库（OpenSeadragon、ECharts）放在 `React.lazy` 加载的组件里，不进主包。
 
 ## 8. 测试要求
 
 - `core/` 的每个算法都要有基于**合成数据**的单元测试，断言**精度指标**（如对齐 RMS ≤ 0.3px、分割 IoU ≥ 0.95），不要逐像素比对。
-- 真实样例数据**不进仓库**；集成测试通过环境变量 `TKS_SAMPLE_DATA` 定位，缺失时 `pytest.skip`。
+- 真实样例数据**不进仓库**；集成测试通过环境变量 `TKS_SAMPLE_DATA` 定位，缺失时 `pytest.skip`（见 `tests/integration/test_sample_data.py`，每个文件夹只取 2 张）。调试时只挑几张样张，不要把整个大目录交给导入。
 - 修 bug 先写能复现的测试。
-- 合成数据生成器在 `tentaikansoku.testing.synthetic`，带真值；新算法优先扩展它而不是依赖真实照片。
+- 合成数据生成器在 `tentaikansoku.testing.synthetic`，带真值；新算法优先扩展它而不是依赖真实照片。需要「文件」时用 `tentaikansoku.testing.files.write_synthetic_jpeg`（可附 EXIF）。
 - API / WebSocket 集成测试用 `tests/conftest.py` 的 `client` 夹具（串行模式、带令牌）；需要真实进程池的放进 `test_process_pool.py`。
 - 前端：关键交互用 Vitest + Testing Library，渲染用 `src/test/render.tsx`（`MantineProvider env="test"` 关闭过渡）；端到端（Playwright）在 M3 引入。
 - 提交前本地跑通 lint + typecheck + test。
