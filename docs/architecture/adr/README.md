@@ -10,6 +10,7 @@
 | [0004](0004-job-execution-events.md) | 任务执行：进程内调度 + 进程池 + 事件总线 / WebSocket | 已采纳 | 2026-11-29 |
 | [0005](0005-raw-decode-metadata.md) | RAW 解码与元数据：rawpy（LibRaw）+ exifread | 已采纳 | 2026-11-29 |
 | [0006](0006-frame-storage.md) | 帧数据存储：不缓存全分辨率解码帧，代理图 .npy，分块中间结果 zarr | 已采纳 | 2026-11-29 |
+| [0007](0007-alignment-model.md) | 广角对齐模型：三维旋转 + 全序列联合估计焦距与径向畸变 | 已采纳 | 2026-11-30 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 

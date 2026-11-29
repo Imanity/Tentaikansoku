@@ -13,6 +13,8 @@ export interface ViewerApi {
 interface DeepZoomImageProps {
   /** 图像 URL（已附加令牌）。切换时保持当前缩放与位置，便于逐帧闪烁比较。 */
   url: string;
+  /** image：单张图片（客户端建金字塔）；dzi：服务端 DZI 瓦片（全分辨率大图）。 */
+  source?: 'image' | 'dzi';
   /** 全分辨率宽度：星表坐标是全分辨率的，显示图是代理分辨率。 */
   fullWidth: number;
   stars?: StarsInfo | undefined;
@@ -29,7 +31,14 @@ interface OverlayTransform {
 }
 
 /** OpenSeadragon 大图查看（缩放 / 平移）+ 星点 SVG 叠加层。 */
-export function DeepZoomImage({ url, fullWidth, stars, apiRef, label }: DeepZoomImageProps) {
+export function DeepZoomImage({
+  url,
+  source = 'image',
+  fullWidth,
+  stars,
+  apiRef,
+  label,
+}: DeepZoomImageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<OpenSeadragon.Viewer | null>(null);
   const [transform, setTransform] = useState<OverlayTransform | null>(null);
@@ -77,7 +86,8 @@ export function DeepZoomImage({ url, fullWidth, stars, apiRef, label }: DeepZoom
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer) return;
-    const tileSource = { type: 'image', url, buildPyramid: true };
+    // DZI 的查询参数（令牌）会被 OpenSeadragon 附加到每个瓦片请求上
+    const tileSource = source === 'dzi' ? url : { type: 'image', url, buildPyramid: true };
     // 推迟到下一帧再打开：开发模式 StrictMode 会立即卸载重挂，避免向已销毁的查看器发起加载
     const handle = requestAnimationFrame(() => {
       if (viewer.world.getItemCount() === 0) {
@@ -88,7 +98,7 @@ export function DeepZoomImage({ url, fullWidth, stars, apiRef, label }: DeepZoom
       }
     });
     return () => cancelAnimationFrame(handle);
-  }, [url]);
+  }, [url, source]);
 
   const scaleToView = transform ? transform.width / fullWidth : 0;
   const circles = useMemo(() => {

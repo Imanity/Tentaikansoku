@@ -1,10 +1,12 @@
-"""合成星场数据生成器（v0）。
+"""合成星场数据生成器。
 
-为算法单元测试、性能基准与演示提供**带真值**的数据：随机星场 + 绕某点的整体旋转
-+ 背景梯度 + 噪声。坐标约定：像素中心为整数，``(x, y)`` 顺序。
+为算法单元测试、性能基准与演示提供**带真值**的数据。坐标约定：像素中心为整数，``(x, y)`` 顺序。
 
-后续版本将加入镜头畸变、极轴旋转、地景、流星 / 飞机 / 卫星
-（见 docs/design/algorithms.md §14）。
+- v0：平面随机星场 + 绕某点的整体旋转 + 背景梯度 + 噪声（:func:`sequence_frame`）。
+- v1（M2）：天球星场 + 绕极轴的周日旋转 + 广角相机（焦距、径向畸变）+ 静止地景与地平线
+  （:class:`SkySpec` / :func:`sky_frame`），真值为每帧的三维旋转。
+
+后续加入流星 / 飞机 / 卫星、大气折射（见 docs/design/algorithms.md §14）。
 """
 
 from __future__ import annotations
@@ -17,6 +19,8 @@ from typing import Any
 import cv2
 import numpy as np
 import numpy.typing as npt
+
+from tentaikansoku.core.align.camera import CameraModel, rotation_matrix
 
 Float64Array = npt.NDArray[np.float64]
 Float32Array = npt.NDArray[np.float32]
@@ -145,8 +149,28 @@ def render_frame(
     因此渲染后星点质心与真值位置一致。
     """
     x, y = (field.x, field.y) if transform is None else apply_affine(transform, field.x, field.y)
-    inside = (x >= 0) & (x < width - 1) & (y >= 0) & (y < height - 1)
-    x, y, flux = x[inside], y[inside], field.flux[inside]
+    return render_points(x, y, field.flux, width, height, options=options, rng=rng)
+
+
+def render_points(
+    x: Float64Array,
+    y: Float64Array,
+    flux: Float64Array,
+    width: int,
+    height: int,
+    *,
+    options: RenderOptions = RenderOptions(),
+    rng: np.random.Generator | None = None,
+    ground: Float64Array | None = None,
+) -> Float32Array:
+    """把给定像素位置的点光源渲染成 ``(H, W)`` float32 线性图像。
+
+    Args:
+        ground: 可选的地景图（``(H, W)``，NaN 表示天空）。地景像素覆盖星点与天空背景。
+    """
+    inside = np.isfinite(x) & np.isfinite(y)
+    inside &= (x >= 0) & (x < width - 1) & (y >= 0) & (y < height - 1)
+    x, y, flux = x[inside], y[inside], flux[inside]
 
     img: Float64Array = np.zeros((height, width), dtype=np.float64)
     x0 = np.floor(x).astype(np.intp)
@@ -163,6 +187,8 @@ def render_frame(
     # 背景：底部（靠近地平线）更亮的线性梯度
     ramp = np.linspace(0.0, 1.0, height, dtype=np.float64)[:, None]
     img += options.background + options.gradient * ramp
+    if ground is not None:
+        img = np.where(np.isnan(ground), img, ground)
 
     if not options.noiseless:
         rng = rng if rng is not None else np.random.default_rng()
@@ -191,3 +217,129 @@ def starfield_of(spec: SequenceSpec) -> StarField:
     return random_starfield(
         spec.width, spec.height, spec.n_stars, rng=np.random.default_rng(spec.seed)
     )
+
+
+# ---------------------------------------------------------------- v1：天球 + 广角相机 + 地景
+
+SIDEREAL_RATE = 2.0 * math.pi / 86164.0905
+"""地球自转角速度（弧度 / 秒，恒星日）。"""
+
+
+@dataclass(frozen=True)
+class SkySpec:
+    """固定机位星空序列：天球星点绕极轴旋转，经广角相机（含径向畸变）成像。
+
+    世界坐标系为 (东, 北, 天顶)；相机朝向方位角 ``azimuth_deg``（北起向东）、高度角
+    ``altitude_deg``；北天极高度角等于纬度 ``latitude_deg``。
+    """
+
+    width: int
+    height: int
+    focal_35mm: float = 14.0
+    k1: float = 0.0
+    k2: float = 0.0
+    latitude_deg: float = 35.0
+    azimuth_deg: float = 20.0
+    altitude_deg: float = 25.0
+    interval_s: float = 30.0
+    n_stars: int = 2000
+    horizon: bool = True
+    seed: int = 0
+    render: RenderOptions = RenderOptions(gradient=0.0)
+
+    @property
+    def camera(self) -> CameraModel:
+        return CameraModel.from_focal_35mm(
+            self.width, self.height, self.focal_35mm, k1=self.k1, k2=self.k2
+        )
+
+    def world_to_camera(self) -> Float64Array:
+        """世界 → 相机的旋转矩阵（行向量依次为相机 x 右、y 下、z 前）。"""
+        a, e = math.radians(self.azimuth_deg), math.radians(self.altitude_deg)
+        forward = np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)])
+        right = np.array([math.cos(a), -math.sin(a), 0.0])
+        up = np.cross(right, forward)
+        return np.stack([right, -up, forward])
+
+    @property
+    def pole(self) -> Float64Array:
+        lat = math.radians(self.latitude_deg)
+        return np.array([0.0, math.cos(lat), math.sin(lat)])
+
+
+@dataclass(frozen=True)
+class SkyFrameTruth:
+    index: int
+    rotation: Float64Array
+    """真值 ``R``：``v_ref = R · v``（本帧相机方向 → 基准帧相机方向）。"""
+
+
+def _sky_stars(spec: SkySpec) -> tuple[Float64Array, Float64Array]:
+    """世界坐标系中的星点方向 ``(N, 3)`` 与通量：在相机视场附近的天区均匀撒点。"""
+    rng = np.random.default_rng(spec.seed)
+    cam = spec.camera
+    m = spec.world_to_camera()
+    half_fov = math.atan(math.hypot(spec.width, spec.height) / 2.0 / cam.focal_px)
+    cone = math.cos(min(half_fov * 1.6, math.pi * 0.49))
+    dirs: list[Float64Array] = []
+    while sum(len(d) for d in dirs) < spec.n_stars:
+        v = rng.standard_normal((spec.n_stars * 4, 3))
+        v /= np.linalg.norm(v, axis=1, keepdims=True)
+        dirs.append(v[(v @ m.T)[:, 2] > cone])
+    world = np.concatenate(dirs)[: spec.n_stars]
+    a = 1.0 - 1.8
+    u = rng.random(spec.n_stars)
+    flux = (2.0**a + u * (40.0**a - 2.0**a)) ** (1.0 / a)
+    return world, flux
+
+
+def _ground(spec: SkySpec) -> Float64Array:
+    """静止地景：地平线（随方位起伏）以下为暗纹理，天空为 NaN。"""
+    cam = spec.camera
+    ys, xs = np.mgrid[0 : spec.height, 0 : spec.width]
+    rays = cam.pixel_to_ray(xs.ravel(), ys.ravel()) @ spec.world_to_camera()
+    alt = np.degrees(np.arcsin(np.clip(rays[:, 2], -1.0, 1.0)))
+    az = np.arctan2(rays[:, 0], rays[:, 1])
+    rng = np.random.default_rng(spec.seed + 1)
+    phases = rng.uniform(0, 2 * math.pi, 3)
+    skyline = (
+        2.0
+        + 1.5 * np.sin(3 * az + phases[0])
+        + 0.8 * np.sin(7 * az + phases[1])
+        + 0.4 * np.sin(17 * az + phases[2])
+    )
+    below = (alt < skyline).reshape(spec.height, spec.width)
+    texture = 0.02 + 0.01 * rng.random((spec.height, spec.width))
+    return np.where(below, texture, np.nan)
+
+
+def _camera_rotation(spec: SkySpec, index: int) -> Float64Array:
+    """第 ``index`` 帧时，参考时刻的相机方向 → 该帧相机方向的旋转（周日运动）。"""
+    m = spec.world_to_camera()
+    # 星点绕北天极逆时针转（北半球朝北看），对应世界坐标系中绕极轴的负角度旋转
+    spin = rotation_matrix(spec.pole, -SIDEREAL_RATE * spec.interval_s * index)
+    return m @ spin @ m.T
+
+
+def sky_truth(spec: SkySpec, index: int, *, reference: int = 0) -> SkyFrameTruth:
+    """第 ``index`` 帧相对 ``reference`` 帧的真值旋转（不渲染图像）。"""
+    rotation = _camera_rotation(spec, reference) @ _camera_rotation(spec, index).T
+    return SkyFrameTruth(index=index, rotation=rotation)
+
+
+def sky_frame(
+    index: int, spec: SkySpec, *, reference: int = 0
+) -> tuple[Float32Array, SkyFrameTruth]:
+    """生成第 ``index`` 帧（拍摄时刻 ``index × interval_s``）及其相对 ``reference`` 帧的真值。
+
+    地平线以下的星被地景覆盖；地景在各帧中静止不动。
+    """
+    world, flux = _sky_stars(spec)
+    cam_dirs = world @ spec.world_to_camera().T @ _camera_rotation(spec, index).T
+    x, y = spec.camera.ray_to_pixel(cam_dirs)
+    ground = _ground(spec) if spec.horizon else None
+    rng = np.random.default_rng([spec.seed, index + 1])
+    image = render_points(
+        x, y, flux, spec.width, spec.height, options=spec.render, rng=rng, ground=ground
+    )
+    return image, sky_truth(spec, index, reference=reference)

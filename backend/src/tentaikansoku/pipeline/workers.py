@@ -5,11 +5,12 @@
 - 进程池模式：日志经 ``multiprocessing`` 队列回到服务进程，由 JobManager 按任务分发；
 - 串行模式（测试或单核）：日志经上下文变量中的 sink 直接回调。
 
-本模块会在计算进程中导入，只能依赖标准库。
+本模块会在计算进程中导入，模块级只依赖标准库（第三方库在函数内延迟导入）。
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -33,9 +34,20 @@ _sink: ContextVar[LogSink | None] = ContextVar("tks_log_sink", default=None)
 
 
 def init_worker(queue: Any) -> None:
-    """进程池初始化函数：保存日志队列。"""
+    """进程池初始化函数：保存日志队列，并把各库的内部线程数限制为 1。
+
+    并行已在进程层面展开（每核一个进程）；若每个进程里 OpenCV / OpenMP / blosc 再各开一组线程，
+    CPU 会被过度订阅，实测堆栈反而慢一倍。
+    """
     global _queue  # 进程级单例，仅在初始化时设置一次
     _queue = queue
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ[var] = "1"
+    import cv2
+    import numcodecs.blosc
+
+    cv2.setNumThreads(1)
+    numcodecs.blosc.set_nthreads(1)
 
 
 def run_task[R](

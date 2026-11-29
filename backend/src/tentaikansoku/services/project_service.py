@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from tentaikansoku.pipeline.alignment import FrameSelectionInput
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.cache import ArtifactCache
 from tentaikansoku.pipeline.frames import SourceFile, SourceList
@@ -304,7 +305,10 @@ class ProjectService:
 def project_inputs(project_file: ProjectFile) -> dict[str, Artifact]:
     """由 project.json 构造管线的项目输入（``project.<名称>``）。"""
     sources = SourceList(files=[SourceFile(**e.model_dump()) for e in project_file.sources])
-    return {"sources": sources}
+    selection = FrameSelectionInput(
+        excluded=list(project_file.selection.excluded), reference=project_file.selection.reference
+    )
+    return {"sources": sources, "selection": selection}
 
 
 def _derive_status(key: str, cached: bool, state: StepStateRow | None) -> StepStatus:

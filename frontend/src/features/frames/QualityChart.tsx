@@ -14,7 +14,15 @@ import { effectiveReference, flagLabels } from './frameModel';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, MarkLineComponent, CanvasRenderer]);
 
-const METRICS = ['star_count', 'fwhm', 'eccentricity', 'background', 'score'] as const;
+const METRICS = [
+  'star_count',
+  'fwhm',
+  'eccentricity',
+  'background',
+  'score',
+  'align_rms',
+  'align_matched',
+] as const;
 type Metric = (typeof METRICS)[number];
 const METRIC_KEY = 'tks.quality.metric';
 
@@ -25,10 +33,11 @@ interface QualityChartProps {
 }
 
 function metricValue(frame: FrameEntry, metric: Metric): number | null {
+  if (metric === 'align_rms') return frame.alignment?.rms_px ?? null;
+  if (metric === 'align_matched') return frame.alignment ? frame.alignment.matched : null;
   const q = frame.quality;
   if (!q) return null;
-  const value = q[metric];
-  return value ?? null;
+  return q[metric] ?? null;
 }
 
 /** 中央「质量曲线」视图：逐帧指标折线，可疑帧橙色、剔除帧灰色、基准帧星形；点击定位帧。 */
@@ -115,11 +124,13 @@ export default function QualityChart({ list, selected, onSelect }: QualityChartP
               itemStyle: {
                 color: f.excluded
                   ? '#868e96'
-                  : reference?.id === f.id
-                    ? '#fcc419'
-                    : f.quality?.flags.length
-                      ? '#ff922b'
-                      : '#4dabf7',
+                  : f.alignment?.status === 'failed'
+                    ? '#fa5252'
+                    : reference?.id === f.id
+                      ? '#fcc419'
+                      : f.quality?.flags.length
+                        ? '#ff922b'
+                        : '#4dabf7',
               },
             })),
             lineStyle: { color: '#4dabf7', width: 1.5 },

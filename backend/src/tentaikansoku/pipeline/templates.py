@@ -7,11 +7,30 @@ from tentaikansoku.pipeline.graph import PipelineTemplate, StepSpec
 FIXED = PipelineTemplate(
     id="fixed",
     title="固定机位",
-    description="三脚架固定拍摄的星空 / 星野序列。当前包含导入、解码与质量分析（M1）。",
+    description="三脚架固定拍摄的星空 / 星野序列：导入、质量分析、星点对齐、天空堆栈与导出（M2）。",
     steps=[
         StepSpec(id="ingest", operator="ingest", inputs={"sources": "project.sources"}),
         StepSpec(id="decode", operator="decode", inputs={"frames": "ingest.frames"}),
         StepSpec(id="analyze", operator="analyze", inputs={"frames": "ingest.frames"}),
+        StepSpec(
+            id="align",
+            operator="align",
+            inputs={
+                "frames": "ingest.frames",
+                "analysis": "analyze.analysis",
+                "selection": "project.selection",
+            },
+        ),
+        StepSpec(
+            id="stack",
+            operator="stack_sky",
+            inputs={
+                "frames": "ingest.frames",
+                "proxies": "decode.proxies",
+                "transforms": "align.transforms",
+            },
+        ),
+        StepSpec(id="export", operator="export", inputs={"image": "stack.image"}),
     ],
 )
 

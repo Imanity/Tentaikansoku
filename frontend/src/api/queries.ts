@@ -15,6 +15,7 @@ export const queryKeys = {
   sources: (projectId: string) => ['sources', projectId] as const,
   frames: (projectId: string) => ['frames', projectId] as const,
   stars: (url: string) => ['stars', url] as const,
+  results: (projectId: string) => ['results', projectId] as const,
 };
 
 // ---------------------------------------------------------------- 查询
@@ -96,6 +97,19 @@ export function useFrames(projectId: string, enabled = true) {
     queryFn: () =>
       unwrap(
         api.GET('/api/projects/{project_id}/frames', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    enabled,
+  });
+}
+
+export function useResults(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.results(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/results', {
           params: { path: { project_id: projectId } },
         }),
       ),

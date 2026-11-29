@@ -13,6 +13,7 @@ import {
   IconZoomOut,
 } from '@tabler/icons-react';
 import { useRef } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import { useStars } from '@/api/queries';
@@ -94,6 +95,7 @@ export default function FrameViewer({
             ))}
           </Group>
           <Text size="xs" c="dimmed" truncate>
+            {alignmentText(t, frame)}
             {facts.join(' · ')}
             {quality &&
               ` · ${t('frame.starCount', { count: quality.star_count })}` +
@@ -208,4 +210,15 @@ export default function FrameViewer({
       </Text>
     </Stack>
   );
+}
+
+function alignmentText(t: TFunction, frame: FrameEntry): string {
+  const a = frame.alignment;
+  if (!a) return '';
+  if (a.status === 'reference') return `${t('frame.alignReference')} · `;
+  if (a.status === 'failed') return `${t('frames.alignFailed')}（${a.reason ?? ''}） · `;
+  if (a.status === 'ok' && a.rms_px != null) {
+    return `${t('frame.alignRms', { rms: formatNumber(a.rms_px), matched: a.matched })} · `;
+  }
+  return '';
 }

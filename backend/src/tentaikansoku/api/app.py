@@ -12,16 +12,27 @@ from fastapi import FastAPI
 
 from tentaikansoku import __version__
 from tentaikansoku.api.errors import install_error_handlers
-from tentaikansoku.api.routers import events, frames, fs, jobs, operators, projects, system
+from tentaikansoku.api.routers import (
+    events,
+    frames,
+    fs,
+    jobs,
+    operators,
+    projects,
+    results,
+    system,
+)
 from tentaikansoku.api.security import LocalOnlyMiddleware
 from tentaikansoku.api.state import AppState
 from tentaikansoku.config import HOST, Settings
 from tentaikansoku.logs import configure_logging
 from tentaikansoku.pipeline.registry import build_default_registry
+from tentaikansoku.services.artifact_reader import ArtifactReader
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.frame_service import FrameService
 from tentaikansoku.services.job_manager import JobManager
 from tentaikansoku.services.project_service import ProjectService
+from tentaikansoku.services.result_service import ResultService
 from tentaikansoku.storage.recent import RecentProjects
 
 _log = structlog.get_logger(__name__)
@@ -53,14 +64,17 @@ def create_app(
         bus,
         max_workers=settings.resolved_workers(),
         use_processes=use_processes,
+        memory_budget=int(settings.memory_limit_gb * (1 << 30)),
     )
+    reader = ArtifactReader(project_service)
     state = AppState(
         settings=settings,
         token=token,
         bus=bus,
         projects=project_service,
         jobs=job_manager,
-        frames=FrameService(project_service, bus),
+        frames=FrameService(reader, bus),
+        results=ResultService(reader),
     )
 
     @asynccontextmanager
@@ -86,7 +100,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.tks = state
-    for module in (system, fs, operators, projects, frames, jobs, events):
+    for module in (system, fs, operators, projects, frames, results, jobs, events):
         app.include_router(module.router, prefix="/api")
     install_error_handlers(app)
 

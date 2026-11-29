@@ -24,6 +24,9 @@ export type FrameQualityInfo = Schemas['FrameQualityInfo'];
 export type QualityFlag = FrameQualityInfo['flags'][number];
 export type FrameSelectionInfo = Schemas['FrameSelectionInfo'];
 export type StarsInfo = Schemas['StarsInfo'];
+export type FrameAlignmentInfo = Schemas['FrameAlignmentInfo'];
+export type ResultsInfo = Schemas['ResultsInfo'];
+export type ExportFileInfo = Schemas['ExportFileInfo'];
 
 export type ProjectEvent =
   | Schemas['JobStartedEvent']

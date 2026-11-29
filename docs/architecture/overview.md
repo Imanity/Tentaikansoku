@@ -51,7 +51,7 @@
 |---|---|
 | `Operator[P]` | 处理单元。类属性：`id`、`version`、`Params`（Pydantic 模型）、`inputs` / `outputs`（产物类型声明）。方法：`run(ctx, inputs, params) -> outputs` |
 | `Artifact` | 有类型的产物：`FrameIndex`、`ProxyFrames`、`FrameAnalysis`（M1）、`SkyMask`、`TransformSet`、`MeteorCandidates`、`ImageLayer`、`Panorama`… 元数据写入缓存目录的 `manifest.json`，数据文件放在同一产物目录 |
-| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（M1 已有 `project.sources`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
+| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.selection`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
 | `PipelineTemplate` | 场景模板（fixed / tracking / panorama / startrail）：定义步骤节点与连线 |
 | `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 项目输入。`plan(None)` 表示运行全部步骤（「运行」按钮的默认行为；同级分支如 decode 与 analyze 都会执行） |
 | `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入引用（上游 key/输出名，或 project/名称/内容哈希）, 分辨率级别)` |
@@ -115,7 +115,7 @@ class AlignOperator(Operator[AlignParams]):
 │   ├── artifacts/<key>/   # 内容寻址产物（manifest.json 最后写入，作为完成标志）
 │   ├── artifacts/.tmp/    # 运行中的工作目录，成功后整体改名为 <key>
 │   ├── previews/<key>/    # 按缓存键存放的预览 PNG
-│   └── tiles/             # 全分辨率 DZI 瓦片（预留，尚未实现）
+│   └── tiles/<key>_<输出>/ # 全分辨率 DZI 瓦片（首次查看时生成）
 └── exports/            # 默认导出位置
 ```
 
@@ -196,15 +196,16 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 | GET | `/projects/{pid}/frames` | 帧列表（M1）：导入信息 + 缩略图 / 显示图 / 星表 URL + 质量指标 + 选择状态 + 推荐基准帧。当前参数下无结果时退回上次结果并标 `ingested=false` |
 | PUT | `/projects/{pid}/selection` | 剔除列表与基准帧（`{excluded, reference}`），作为用户输入持久化并发布 `user.input` 事件 |
 | GET | `/projects/{pid}/frames/{fid}/thumbnail`、`/view`、`/stars?key=&limit=` | 缩略图 / 显示图（JPEG，按产物缓存键长期缓存）、星表（全分辨率坐标） |
+| GET | `/projects/{pid}/results` | 结果（M2）：堆栈结果图（尺寸、DZI 地址、是否过期）与导出文件列表 |
+| GET | `/projects/{pid}/images/{key}/{output}.dzi`、`…/{output}_files/{level}/{col}_{row}.jpg` | 全分辨率 DZI（自动拉伸显示）。首次请求时按条带生成全部瓦片，存于 `cache/tiles/` |
+| GET | `/projects/{pid}/exports/{key}/{name}` | 下载导出文件 |
 
 规划中：
 
 | 方法 | 路径 | 说明 | 里程碑 |
 |---|---|---|---|
-| GET | `/projects/{pid}/images/{aid}.dzi` 及瓦片 | 全分辨率 DZI 瓦片（懒生成并缓存） | M1 收尾 / M2 |
 | GET | `/projects/{pid}/images/{aid}/histogram`、`/pixel` | 直方图、像素探针 | M1 收尾 / P1 |
 | GET / PUT | `/projects/{pid}/inputs/{kind}` | 用户输入（蒙版笔刷、流星审核、面板分组…） | M3 |
-| POST | `/projects/{pid}/exports` | 导出 | M2 |
 | GET | `/presets`、`/settings` | 预设与全局设置 | M3 |
 
 约定：JSON 字段 `snake_case`；错误统一 `{ "error": { "code", "message_key", "params", "detail" } }`，前端按 `message_key` 翻译。
@@ -226,7 +227,7 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 
 - 线性数据不能直接显示 → 服务端生成显示图时应用 STF 类自动拉伸。M1：`decode` 为每帧输出代理分辨率（长边 2048）的拉伸 JPEG，步骤预览为 PNG。
 - 前端用 OpenSeadragon 查看单张显示图（`type: image`，客户端建金字塔），切换帧时保持视口，便于逐帧闪烁比较；放大时关闭插值以看清星点像素。
-- 更大的图（全分辨率结果、全景）走 DZI 金字塔瓦片，懒生成、按产物 key 缓存（尚未实现）。
+- 更大的图（全分辨率结果，M6 起全景）走 DZI 金字塔瓦片：拉伸参数取自缩小图，按条带应用到全图后切成 256 px 瓦片，按产物缓存键存放、长期缓存。
 - 叠加层以 JSON 坐标下发（星表为全分辨率坐标），前端按显示图比例换算后用 SVG 绘制，随视口变换，可独立开关（快捷键 S）。
 
 ## 9. AI 集成
@@ -255,10 +256,10 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 
 ## 11. 性能与内存
 
-- 处理一律 `float32`；缓存 `uint16`；warp 结果不整帧缓存（按块计算）。
-- 分块堆栈与分块拼接，块大小由内存上限反推（NFR-03）。
-- OpenCV（多线程、SIMD）承担大部分重计算；沿帧轴的统计（sigma 裁剪）用 numba 实现。
-- 逐帧任务进程池并行，并行度 = min(配置值, CPU 核数, 内存上限 / 单帧占用)。
+- 处理一律 `float32`；缓存 `uint16`；重采样结果只在堆栈步骤内暂存（临时 zarr），不进入缓存。
+- 内存上限 `TKS_MEMORY_LIMIT_GB`（默认 8）经 `ctx.memory_budget` 传给算子，用于反推分块大小（NFR-03）；`ctx.map(..., max_parallel=k)` 限制同时在途的大任务数（如全分辨率解码）。
+- 计算进程内的 OpenCV / OpenMP / blosc 线程数设为 1，由进程池提供并行，避免过度订阅。
+- 沿帧轴的统计（σ 裁剪）现用 numpy 向量化（排序取中值）；需要时再引入 numba。
 - GPU（CuPy / OpenCV CUDA）为 P2：届时在 core 中引入数组后端抽象，现阶段不做过度设计。
 
 ## 12. 测试策略

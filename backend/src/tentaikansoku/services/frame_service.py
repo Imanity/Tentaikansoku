@@ -4,21 +4,19 @@ from __future__ import annotations
 
 import os
 import re
-import threading
-from collections import OrderedDict
-from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
 
 from tentaikansoku.core.io import source_kind
-from tentaikansoku.pipeline.artifacts import Artifact
+from tentaikansoku.pipeline.alignment import TransformSet
 from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, ProxyFrames
-from tentaikansoku.pipeline.graph import Graph
+from tentaikansoku.services.artifact_reader import ArtifactReader
 from tentaikansoku.services.errors import InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.events import UserInputPayload
 from tentaikansoku.services.models import (
+    FrameAlignmentInfo,
     FrameEntry,
     FrameList,
     FrameQualityInfo,
@@ -27,21 +25,17 @@ from tentaikansoku.services.models import (
     SourcesInfo,
     StarsInfo,
 )
-from tentaikansoku.services.project_service import OpenProject, ProjectService
-from tentaikansoku.storage.db import StepStateRow
+from tentaikansoku.services.project_service import OpenProject
 from tentaikansoku.storage.project_file import FrameSelection, SourceEntry
 
 MAX_SOURCES = 10_000
 FRAME_ID = re.compile(r"^[0-9a-f]{16}$")
-_ARTIFACT_LRU = 16
 
 
 class FrameService:
-    def __init__(self, projects: ProjectService, bus: EventBus) -> None:
-        self._projects = projects
+    def __init__(self, reader: ArtifactReader, bus: EventBus) -> None:
+        self._reader = reader
         self._bus = bus
-        self._loaded: OrderedDict[tuple[str, str], dict[str, Artifact]] = OrderedDict()
-        self._lock = threading.Lock()
 
     # ---------------------------------------------------------------- 源文件
     def sources(self, project: OpenProject) -> SourcesInfo:
@@ -136,18 +130,13 @@ class FrameService:
 
     # ---------------------------------------------------------------- 帧列表
     def frames(self, project: OpenProject) -> FrameList:
-        graph = self._projects.graph(project)
-        keys = graph.cache_keys("full")
-        states = project.db.step_states()
-        index, ingest_key, ingested = self._resolve(
-            project, graph, keys, states, "ingest", "frames"
-        )
-        proxies, decode_key, decoded = self._resolve(
-            project, graph, keys, states, "decode", "proxies"
-        )
-        analysis, analyze_key, analyzed = self._resolve(
-            project, graph, keys, states, "analyze", "analysis"
-        )
+        snap = self._reader.snapshot(project)
+        ingest = snap.resolve("ingest", "frames")
+        decode = snap.resolve("decode", "proxies")
+        analyze = snap.resolve("analyze", "analysis")
+        align = snap.resolve("align", "transforms")
+        index, proxies, analysis = ingest.artifact, decode.artifact, analyze.artifact
+        transforms = align.artifact
         selection = project.file.selection
         result = FrameList(
             frames=[],
@@ -155,9 +144,10 @@ class FrameService:
             selection=FrameSelectionInfo(
                 excluded=list(selection.excluded), reference=selection.reference
             ),
-            ingested=ingested,
-            decoded=decoded,
-            analyzed=analyzed,
+            ingested=ingest.fresh,
+            decoded=decode.fresh,
+            analyzed=analyze.fresh,
+            aligned=align.fresh,
         )
         if not isinstance(index, FrameIndex):
             return result
@@ -167,9 +157,13 @@ class FrameService:
         qualities = (
             {q.id: q for q in analysis.frames} if isinstance(analysis, FrameAnalysis) else {}
         )
+        alignments = (
+            {a.id: a for a in transforms.frames} if isinstance(transforms, TransformSet) else {}
+        )
         excluded = set(selection.excluded)
         for frame in index.frames:
             quality = qualities.get(frame.id)
+            aligned = alignments.get(frame.id)
             result.frames.append(
                 FrameEntry(
                     id=frame.id,
@@ -180,13 +174,13 @@ class FrameService:
                     width=frame.width,
                     height=frame.height,
                     metadata=frame.metadata,
-                    thumbnail_url=f"{base}/{frame.id}/thumbnail?key={ingest_key}"
+                    thumbnail_url=f"{base}/{frame.id}/thumbnail?key={ingest.key}"
                     if frame.thumbnail
                     else None,
-                    view_url=f"{base}/{frame.id}/view?key={decode_key}"
+                    view_url=f"{base}/{frame.id}/view?key={decode.key}"
                     if frame.id in views
                     else None,
-                    stars_url=f"{base}/{frame.id}/stars?key={analyze_key}"
+                    stars_url=f"{base}/{frame.id}/stars?key={analyze.key}"
                     if quality is not None and quality.stars
                     else None,
                     quality=FrameQualityInfo(
@@ -200,12 +194,22 @@ class FrameService:
                     )
                     if quality is not None
                     else None,
+                    alignment=FrameAlignmentInfo(
+                        status=aligned.status,
+                        matched=aligned.matched,
+                        rms_px=aligned.rms_px,
+                        reason=aligned.reason,
+                    )
+                    if aligned is not None
+                    else None,
                     excluded=frame.id in excluded,
                 )
             )
         result.skipped = list(index.skipped)
         if isinstance(analysis, FrameAnalysis):
             result.recommended_reference = analysis.recommended_reference
+        if isinstance(transforms, TransformSet):
+            result.aligned_reference = transforms.reference
         return result
 
     # ---------------------------------------------------------------- 文件
@@ -232,46 +236,6 @@ class FrameService:
                 f"文件不存在：{key}/{rel}", message_key="errors.frame_file_not_found"
             )
         return path
-
-    # ---------------------------------------------------------------- 产物解析
-    def _resolve(
-        self,
-        project: OpenProject,
-        graph: Graph,
-        keys: Mapping[str, str],
-        states: Mapping[str, StepStateRow],
-        operator_id: str,
-        output: str,
-    ) -> tuple[Artifact | None, str | None, bool]:
-        """找到模板中使用 ``operator_id`` 的步骤的产物。
-
-        当前参数下的缓存存在时返回它（``fresh=True``）；否则退回该步骤最近一次运行的产物
-        （``fresh=False``，界面据此提示「已过期」）。
-        """
-        step = next((s for s in graph.order if graph.nodes[s].operator.id == operator_id), None)
-        if step is None:
-            return None, None, False
-        key, fresh = keys[step], True
-        if not project.cache.has(key):
-            state = states.get(step)
-            if state is None or not project.cache.has(state.last_key):
-                return None, None, False
-            key, fresh = state.last_key, False
-        return self._load(project, key).get(output), key, fresh
-
-    def _load(self, project: OpenProject, key: str) -> dict[str, Artifact]:
-        cache_id = (project.id, key)
-        with self._lock:
-            hit = self._loaded.get(cache_id)
-            if hit is not None:
-                self._loaded.move_to_end(cache_id)
-                return hit
-        outputs = project.cache.load(key)  # 同一键的产物不可变，可安全缓存
-        with self._lock:
-            self._loaded[cache_id] = outputs
-            while len(self._loaded) > _ARTIFACT_LRU:
-                self._loaded.popitem(last=False)
-        return outputs
 
 
 def _prefer_raw(files: list[Path]) -> list[Path]:

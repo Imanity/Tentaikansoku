@@ -13,7 +13,7 @@ from typing import Literal
 
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.cache import ArtifactCache
-from tentaikansoku.pipeline.context import StepContext
+from tentaikansoku.pipeline.context import DEFAULT_MEMORY_BUDGET, StepContext
 from tentaikansoku.pipeline.graph import Graph, GraphNode
 from tentaikansoku.pipeline.observer import ExecutionObserver
 from tentaikansoku.pipeline.operator import Cancelled, Scale
@@ -40,6 +40,8 @@ class Executor:
         observer: ExecutionObserver,
         cancel_event: threading.Event,
         pool: PoolExecutor | None = None,
+        parallelism: int = 1,
+        memory_budget: int = DEFAULT_MEMORY_BUDGET,
     ) -> None:
         self._job_id = job_id
         self._cache = cache
@@ -47,6 +49,8 @@ class Executor:
         self._observer = observer
         self._cancel = cancel_event
         self._pool = pool
+        self._parallelism = parallelism
+        self._memory_budget = memory_budget
         self._loaded: dict[str, dict[str, Artifact]] = {}
 
     def run(
@@ -116,6 +120,8 @@ class Executor:
             observer=self._observer,
             cancel_event=self._cancel,
             pool=self._pool,
+            parallelism=self._parallelism,
+            memory_budget=self._memory_budget,
         )
         try:
             outputs = node.operator().run(ctx, inputs, node.params)

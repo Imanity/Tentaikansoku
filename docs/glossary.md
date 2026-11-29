@@ -41,6 +41,9 @@
 | 帧 ID | frame id | 源文件采样内容哈希的前 16 位十六进制，与路径无关 |
 | 可疑帧 / 异常标记 | quality flag | `few_stars` / `blurry` / `trailed` / `bright_background`，只提示，是否剔除由用户决定 |
 | 推荐基准帧 | recommended reference | 质量分析自动给出的基准帧；用户指定的基准帧优先 |
+| 联合优化 | joint refinement | 对齐时全序列共享焦距与畸变、每帧一个旋转，一起最小化重投影误差（ADR-0007） |
+| 静止源 | static source | 不随天球转动的检测源（地景亮斑），对齐时剔除 |
+| 九宫格检查图 | corner inspector | 四角、四边中点与中心的 100% 裁切拼图，用来检查全画面星点形状 |
 | 梯度 / 光污染去除 | gradient removal | 去除天空背景的低频亮度变化 |
 | 缩星 | star reduction | 减小星点尺寸与亮度，突出银河结构 |
 | 去星图 | starless | 去掉星点后的图像 |

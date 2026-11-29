@@ -21,6 +21,7 @@ from tentaikansoku.pipeline.operator import Cancelled, LogLevel, Scale
 _PREVIEW_NAME = re.compile(r"^[a-z0-9_\-]+$")
 _PROGRESS_INTERVAL_S = 0.1
 _MAP_POLL_S = 0.2
+DEFAULT_MEMORY_BUDGET = 8 << 30
 _LOG_LEVELS: frozenset[str] = frozenset(get_args(LogLevel))
 
 
@@ -77,6 +78,8 @@ class StepContext:
         observer: ExecutionObserver,
         cancel_event: threading.Event,
         pool: Executor | None,
+        parallelism: int = 1,
+        memory_budget: int = DEFAULT_MEMORY_BUDGET,
     ) -> None:
         self._job_id = job_id
         self._step_id = step_id
@@ -87,6 +90,8 @@ class StepContext:
         self._observer = observer
         self._cancel = cancel_event
         self._pool = pool
+        self._parallelism = max(1, parallelism) if pool is not None else 1
+        self._memory_budget = memory_budget
         self._log = _ObserverLogger(observer, step_id)
         self._last_progress_at = 0.0
         self._progress_started: dict[str, float] = {}
@@ -107,6 +112,14 @@ class StepContext:
     @property
     def log(self) -> _ObserverLogger:
         return self._log
+
+    @property
+    def parallelism(self) -> int:
+        return self._parallelism
+
+    @property
+    def memory_budget(self) -> int:
+        return self._memory_budget
 
     # ---- 上报 ----
     def progress(self, current: int, total: int, message: str = "") -> None:
@@ -143,7 +156,13 @@ class StepContext:
 
     # ---- 并行 ----
     def map[T, R](
-        self, fn: Callable[..., R], items: Sequence[T], *, label: str, **kwargs: Any
+        self,
+        fn: Callable[..., R],
+        items: Sequence[T],
+        *,
+        label: str,
+        max_parallel: int | None = None,
+        **kwargs: Any,
     ) -> list[R]:
         total = len(items)
         if total == 0:
@@ -151,7 +170,8 @@ class StepContext:
         self.progress(0, total, label)
         if self._pool is None:
             return self._map_serial(fn, items, label, kwargs)
-        return self._map_pool(self._pool, fn, items, label, kwargs)
+        limit = total if max_parallel is None else max(1, max_parallel)
+        return self._map_pool(self._pool, fn, items, label, kwargs, limit)
 
     def _serial_sink(self, record: workers.WorkerLogRecord) -> None:
         self._observer.on_log(self._step_id, _as_level(record.level), record.msg, record.data)
@@ -177,15 +197,27 @@ class StepContext:
         items: Sequence[T],
         label: str,
         kwargs: dict[str, Any],
+        limit: int,
     ) -> list[R]:
+        """在进程池中执行；同时在途的任务不超过 ``limit``（控制内存峰值）。"""
         total = len(items)
-        index_of: dict[Future[R], int] = {
-            pool.submit(workers.run_task, fn, self._job_id, self._step_id, item, kwargs): i
-            for i, item in enumerate(items)
-        }
+        index_of: dict[Future[R], int] = {}
+        pending: set[Future[R]] = set()
+        next_item = 0
+
+        def submit_more() -> None:
+            nonlocal next_item
+            while next_item < total and len(pending) < limit:
+                fut = pool.submit(
+                    workers.run_task, fn, self._job_id, self._step_id, items[next_item], kwargs
+                )
+                index_of[fut] = next_item
+                pending.add(fut)
+                next_item += 1
+
         results: dict[int, R] = {}
-        pending: set[Future[R]] = set(index_of)
         try:
+            submit_more()
             while pending:
                 done, pending = wait(pending, timeout=_MAP_POLL_S, return_when=FIRST_COMPLETED)
                 for fut in done:
@@ -193,6 +225,7 @@ class StepContext:
                 if done:
                     self.progress(len(results), total, label)
                 self.check_cancelled()
+                submit_more()
         except BaseException:
             for fut in pending:
                 fut.cancel()

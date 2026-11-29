@@ -105,6 +105,28 @@ def test_import_analyze_and_select(client: TestClient, workspace: Path) -> None:
     assert bad.status_code == 400
     assert bad.json()["error"]["message_key"] == "errors.reference_excluded"
 
+    # M2：对齐、堆栈与导出
+    aligned = {f["alignment"]["status"] for f in data["frames"] if f["alignment"]}
+    assert aligned <= {"reference", "ok", "excluded"}
+    assert data["aligned_reference"] in {f["id"] for f in frames}
+
+    results = client.get(f"/api/projects/{pid}/results").json()
+    image = results["image"]
+    assert (image["width"], image["height"]) == (480, 320)
+    xml = client.get(image["dzi_url"])
+    assert xml.status_code == 200
+    assert 'Width="480"' in xml.text
+    tile_url = image["dzi_url"].replace("image.dzi", "image_files/0/0_0.jpg")
+    assert client.get(tile_url).headers["content-type"] == "image/jpeg"
+    top_tile = image["dzi_url"].replace("image.dzi", "image_files/9/0_0.jpg")
+    assert client.get(top_tile).status_code == 200
+    names = sorted(f["name"] for f in results["exports"])
+    assert names == ["result.jpg", "result_linear_16bit.tif"]
+    for f in results["exports"]:
+        resp = client.get(f["url"])
+        assert resp.status_code == 200
+        assert len(resp.content) == f["size"]
+
     events = client.get(f"/api/projects/{pid}/events").json()
     inputs = [e for e in events if e["type"] == "user.input"]
     assert [e["payload"]["kind"] for e in inputs] == ["sources", "selection"]
@@ -120,11 +142,7 @@ def test_changing_sources_marks_steps_stale(client: TestClient, workspace: Path)
 
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(p) for p in paths]})
     summary = client.get(f"/api/projects/{pid}").json()
-    assert {s["id"]: s["status"] for s in summary["steps"]} == {
-        "ingest": "stale",
-        "decode": "stale",
-        "analyze": "stale",
-    }
+    assert {s["status"] for s in summary["steps"]} == {"stale"}
     stale = _frames(client, pid)  # 仍展示上次的结果，并标记为过期
     assert stale["ingested"] is False
     assert len(stale["frames"]) == 2
