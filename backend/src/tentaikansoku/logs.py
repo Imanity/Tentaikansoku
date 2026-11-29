@@ -12,8 +12,21 @@ import sys
 import structlog
 
 
+def ensure_safe_stdio() -> None:
+    """让 stdout / stderr 遇到无法编码的字符时转义而不是抛异常。
+
+    Windows 控制台可能是 cp1252 / GBK 等非 UTF-8 编码，打印中文会触发
+    UnicodeEncodeError 并中断程序。
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="backslashreplace")
+
+
 def configure_logging(level: str = "INFO") -> None:
     """配置 structlog 与标准库 logging，输出到 stderr。"""
+    ensure_safe_stdio()
     numeric = logging.getLevelNamesMapping().get(level.upper(), logging.INFO)
     logging.basicConfig(level=numeric, stream=sys.stderr, format="%(message)s")
     structlog.configure(

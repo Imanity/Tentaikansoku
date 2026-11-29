@@ -74,6 +74,11 @@
 
 ## 工作日志
 
+### 2026-11-29（三）CI 首次运行修复
+
+- PR #1 的 CI：Linux 后端与前端通过；Windows 后端失败——Runner 控制台为 cp1252，import-linter 打印中文契约名时 `UnicodeEncodeError`。本地以 `PYTHONIOENCODING=cp1252` 复现，同时发现 `tks export-openapi` 也会因打印中文而崩溃。
+- 修复：契约名改为 ASCII（中文说明移到注释）；新增 `logs.ensure_safe_stdio()`（stdout/stderr 遇到无法编码字符时转义），在 `cli.main` 与 `configure_logging` 中调用；CI 设置 `PYTHONUTF8=1`；新增回归测试；AGENTS.md 补充约定。
+
 ### 2026-11-29（二）M0 工程骨架
 
 - **后端**（`backend/`）：

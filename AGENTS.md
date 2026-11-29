@@ -98,6 +98,7 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 环境备注（Windows）：
 - 若 `uv` 不在 PATH，可用 `%APPDATA%\Python\Python312\Scripts\uv.exe` 或 `python -m uv`；`dev.ps1` 与 `gen-api.mjs` 已自动兜底。
 - 控制台是 GBK 代码页时，Python 输出的中文会显示乱码，数据本身是 UTF-8；需要时设置 `PYTHONIOENCODING=utf-8`。
+- 控制台可能不是 UTF-8（GitHub Actions 的 Windows 是 cp1252）：会被**第三方工具打印**的名字（如 import-linter 契约名）一律用 ASCII；我们自己的入口（`cli.main`、`configure_logging`）已调用 `ensure_safe_stdio()`，打印中文不会崩溃。
 - 开发服务的环境变量：`TKS_PORT`、`TKS_TOKEN`、`TKS_DEV`、`TKS_DATA_DIR`、`TKS_MAX_WORKERS`、`TKS_LOG_LEVEL`（见 `config.py`）。
 
 ## 5. 架构铁律（要违反，先写 ADR 并获得用户同意）

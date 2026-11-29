@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from tentaikansoku.config import HOST
+from tentaikansoku.logs import ensure_safe_stdio
 
 
 def _serve(args: argparse.Namespace) -> None:
@@ -44,6 +45,7 @@ def _export_openapi(args: argparse.Namespace) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    ensure_safe_stdio()
     parser = argparse.ArgumentParser(prog="tks", description="Tentaikansoku 处理引擎")
     sub = parser.add_subparsers(dest="command", required=True)
 

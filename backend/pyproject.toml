@@ -80,8 +80,10 @@ markers = [
 root_package = "tentaikansoku"
 include_external_packages = true
 
+# 契约名保持 ASCII：import-linter 会把名字打印到控制台，非 UTF-8 控制台下中文会导致崩溃
 [[tool.importlinter.contracts]]
-name = "分层：api → services → pipeline → storage → core"
+# 分层：api → services → pipeline → storage → core
+name = "layers: api > services > pipeline > storage > core"
 type = "layers"
 layers = [
     "tentaikansoku.api",
@@ -92,7 +94,8 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "core 不依赖配置、测试工具与任何上层"
+# core 不依赖配置、测试工具与任何上层
+name = "core is independent of config, testing tools and upper layers"
 type = "forbidden"
 source_modules = ["tentaikansoku.core"]
 forbidden_modules = [

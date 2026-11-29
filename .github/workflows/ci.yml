@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  # 让 Python 工具（pytest 报告等）在 Windows 控制台下也以 UTF-8 输出
+  PYTHONUTF8: '1'
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
