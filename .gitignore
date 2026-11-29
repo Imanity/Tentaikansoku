@@ -1,0 +1,50 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.import_linter_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# ---- Node / 前端 ----
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+.vite/
+
+# ---- 项目数据（绝不入库）----
+*.tkproj/
+samples/
+*.cr2
+*.cr3
+*.nef
+*.nrw
+*.arw
+*.sr2
+*.raf
+*.orf
+*.rw2
+*.pef
+*.dng
+*.fits
+*.fit
+
+# ---- 模型权重 ----
+*.onnx
+
+# ---- 环境与本地配置 ----
+.env
+.env.*
+.claude/settings.local.json
+
+# ---- 系统与编辑器 ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

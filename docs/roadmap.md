@@ -38,27 +38,28 @@ M0 工程骨架 ─▶ M1 导入与浏览 ─▶ M2 对齐与天空堆栈 ─▶
 
 **目标**：两端可一键启动；跑一个示例任务，UI 上能实时看到步骤状态、进度、日志，可取消，可命中缓存。
 
-- [ ] 仓库：`.gitignore`、`.editorconfig`、`.gitattributes`（行尾）
-- [ ] backend：uv 项目、包结构（`core/ pipeline/ services/ storage/ api/`）、配置加载、structlog
-- [ ] backend 工具链：ruff、mypy（core/pipeline strict）、pytest、import-linter 分层规则
-- [ ] frontend：Vite + React + TS（strict）、Mantine 深色主题、路由、i18n、ESLint/Prettier/Vitest
-- [ ] OpenAPI 导出脚本 + `pnpm gen:api`（openapi-typescript + openapi-fetch）
-- [ ] 管线框架最小实现：`Operator`、`Registry`、`Graph`、`ArtifactCache`、`Executor`、`OpContext`；示例算子 `demo_sleep`
-- [ ] `JobManager` + 进程池 + `EventBus` + WebSocket（含 `since` 补发）
-- [ ] 存储：项目目录布局、`project.json`、SQLite 模型、新建 / 打开 / 最近项目
-- [ ] 安全：仅监听 127.0.0.1、会话令牌、Host 校验、CORS
-- [ ] 前端骨架：起始页、项目页布局（顶栏 / 三栏 / 底部抽屉）、管线状态条、进度条、日志面板（过滤 / 搜索）
-- [ ] `SchemaForm`：按 JSON Schema + `x-ui` 渲染参数表单
-- [ ] 合成星场数据生成器 v0（星场 + 旋转 + 噪声，带真值）
-- [ ] `scripts/dev.ps1` 一键启动
-- [ ] CI：GitHub Actions（Windows + Linux）跑 lint / typecheck / test / API 类型是否最新
-- [ ] 更新 AGENTS.md 中的命令与目录为实际情况
+- [x] 仓库：`.gitignore`、`.editorconfig`、`.gitattributes`（行尾）
+- [x] backend：uv 项目、包结构（`core/ pipeline/ services/ storage/ api/`）、配置加载、structlog
+- [x] backend 工具链：ruff、mypy（全量 strict）、pytest、import-linter 分层规则
+- [x] frontend：Vite + React + TS（strict）、Mantine 深色主题、路由、i18n、ESLint/Prettier/Vitest
+- [x] OpenAPI 导出脚本 + `pnpm gen:api`（openapi-typescript + openapi-fetch）
+- [x] 管线框架最小实现：`Operator`、`Registry`、`Graph`、`ArtifactCache`、`Executor`、`StepContext`；演示算子 `demo_generate` / `demo_stack`
+- [x] `JobManager` + 进程池 + `EventBus` + WebSocket（含 `since` 补发）
+- [x] 存储：项目目录布局、`project.json`、SQLite 模型、新建 / 打开 / 最近项目
+- [x] 安全：仅监听 127.0.0.1、会话令牌、Host 校验、Origin 校验
+- [x] 前端骨架：起始页、项目页布局（顶栏 / 三栏 / 底部抽屉）、管线状态条、进度条、日志面板（过滤 / 搜索 / 导出）
+- [x] `SchemaForm`：按 JSON Schema + `x-ui` 渲染参数表单
+- [x] 合成星场数据生成器 v0（星场 + 旋转 + 噪声，带真值）
+- [x] `scripts/dev.ps1` 一键启动（含 `-NoBrowser`）
+- [ ] CI：GitHub Actions（Windows + Linux）跑 lint / typecheck / test / API 类型是否最新 —— 工作流已编写，**待推送后首次运行验证**
+- [x] 更新 AGENTS.md 中的命令与目录为实际情况
 
-**验收**
-- `./scripts/dev.ps1` 启动后浏览器打开即可用。
-- 新建项目 → 运行示例任务 → 步骤状态、进度、日志实时更新；取消在 1 秒内生效；同参数重跑显示「缓存命中」。
-- 刷新页面 / 断开重连后日志完整无重复。
-- CI 全绿。
+**验收**（2026-11-29 实测）
+- [x] `./scripts/dev.ps1` 启动后前后端可用，经 Vite 代理访问 API 正常。
+- [x] 新建项目 → 运行示例任务 → 步骤状态、进度（含剩余时间）、日志实时更新；同参数重跑「缓存命中」；改参数只重算下游。
+- [x] 取消：单测与 API 测试覆盖；浏览器实测中取消请求到达后约 1 秒内任务结束。
+- [x] 刷新页面后日志完整回放、无重复（WebSocket `since` 补发有单测与集成测试）。
+- [ ] CI 全绿（待首次运行）。
 
 ## M1 导入与浏览
 
@@ -182,3 +183,4 @@ M0 工程骨架 ─▶ M1 导入与浏览 ─▶ M2 对齐与天空堆栈 ─▶
 | 日期 | 变更 |
 |---|---|
 | 2026-11-29 | 初版 |
+| 2026-11-29 | M0 完成（CI 待首次运行）；演示算子由 `demo_sleep` 改为 `demo_generate` / `demo_stack`，以便同时验证预览与指标 |

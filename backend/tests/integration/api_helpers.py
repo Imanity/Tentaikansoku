@@ -1,0 +1,40 @@
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from tests.conftest import FAST_GENERATE, FAST_STACK
+
+
+def create_project(client: TestClient, workspace: Path, name: str = "测试项目") -> dict[str, Any]:
+    resp = client.post("/api/projects", json={"parent_dir": str(workspace), "name": name})
+    assert resp.status_code == 201, resp.text
+    project: dict[str, Any] = resp.json()
+    return project
+
+
+def make_fast(client: TestClient, project_id: str) -> None:
+    for step, values in (("generate", FAST_GENERATE), ("stack", FAST_STACK)):
+        resp = client.put(f"/api/projects/{project_id}/steps/{step}/params", json=values)
+        assert resp.status_code == 200, resp.text
+
+
+def wait_job(
+    client: TestClient, project_id: str, job_id: str, timeout: float = 30
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        job: dict[str, Any] = client.get(f"/api/projects/{project_id}/jobs/{job_id}").json()
+        if job["finished_at"] is not None:
+            return job
+        time.sleep(0.02)
+    raise AssertionError(f"任务 {job_id} 超时未结束")
+
+
+def run_and_wait(client: TestClient, project_id: str, **body: Any) -> dict[str, Any]:
+    resp = client.post(f"/api/projects/{project_id}/jobs", json=body)
+    assert resp.status_code == 202, resp.text
+    return wait_job(client, project_id, resp.json()["id"])

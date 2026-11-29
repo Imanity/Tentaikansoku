@@ -1,0 +1,116 @@
+import type { ProjectEvent } from '@/api/types';
+
+import { emptyEventData, MAX_LOGS, needsSummaryRefresh, reduceEvents } from './eventStore';
+
+const base = { ts: '2026-11-29T12:00:00Z', project_id: 'p', actor: 'auto' as const };
+
+function log(seq: number, msg = `m${seq}`): ProjectEvent {
+  return {
+    ...base,
+    seq,
+    type: 'log',
+    step: 'stack',
+    job_id: 'j',
+    payload: { level: 'info', msg, data: { n: seq } },
+  };
+}
+
+describe('reduceEvents', () => {
+  it('ignores duplicate and out-of-order events by seq', () => {
+    const s1 = reduceEvents(emptyEventData('p'), [log(1), log(2)]);
+    const s2 = reduceEvents(s1, [log(2), log(1), log(3)]);
+    expect(s2.logs.map((l) => l.seq)).toEqual([1, 2, 3]);
+    expect(s2.lastSeq).toBe(3);
+  });
+
+  it('tracks live step status during a job and clears it when the job finishes', () => {
+    const events: ProjectEvent[] = [
+      {
+        ...base,
+        seq: 1,
+        type: 'job.started',
+        job_id: 'j',
+        payload: { target: 'stack', plan: ['generate', 'stack'], scale: 'full' },
+      },
+      {
+        ...base,
+        seq: 2,
+        type: 'step.status',
+        step: 'generate',
+        job_id: 'j',
+        payload: { status: 'running', cache_key: 'k' },
+      },
+      {
+        ...base,
+        seq: 3,
+        type: 'step.progress',
+        step: 'generate',
+        job_id: 'j',
+        payload: { current: 2, total: 4, message: '生成', eta_s: 1.5 },
+      },
+    ];
+    const running = reduceEvents(emptyEventData('p'), events);
+    expect(running.activeJob).toEqual({ id: 'j', plan: ['generate', 'stack'] });
+    expect(running.liveStatus).toEqual({ generate: 'running' });
+    expect(running.progress.generate).toEqual({ current: 2, total: 4, message: '生成', etaS: 1.5 });
+
+    const finished = reduceEvents(running, [
+      {
+        ...base,
+        seq: 4,
+        type: 'job.finished',
+        job_id: 'j',
+        payload: { status: 'done', duration_s: 3 },
+      },
+    ]);
+    expect(finished.activeJob).toBeNull();
+    expect(finished.liveStatus).toEqual({});
+  });
+
+  it('keeps the latest metric and preview per step', () => {
+    const state = reduceEvents(emptyEventData('p'), [
+      { ...base, seq: 1, type: 'metric', step: 'stack', payload: { name: 'snr_gain', value: 2 } },
+      { ...base, seq: 2, type: 'metric', step: 'stack', payload: { name: 'snr_gain', value: 3.5 } },
+      {
+        ...base,
+        seq: 3,
+        type: 'preview.ready',
+        step: 'stack',
+        payload: { name: 'result', cache_key: 'k', url: '/a.png' },
+      },
+    ]);
+    expect(state.metrics.stack).toEqual({ snr_gain: 3.5 });
+    expect(state.previews.stack?.result).toEqual({ name: 'result', url: '/a.png', seq: 3 });
+  });
+
+  it('caps the log buffer', () => {
+    const many = Array.from({ length: MAX_LOGS + 10 }, (_, i) => log(i + 1));
+    const state = reduceEvents(emptyEventData('p'), many);
+    expect(state.logs).toHaveLength(MAX_LOGS);
+    expect(state.logs[0]?.seq).toBe(11);
+  });
+});
+
+describe('needsSummaryRefresh', () => {
+  it('refreshes on job boundaries and terminal step statuses only', () => {
+    expect(needsSummaryRefresh(log(1))).toBe(false);
+    expect(
+      needsSummaryRefresh({
+        ...base,
+        seq: 1,
+        type: 'step.status',
+        step: 's',
+        payload: { status: 'running', cache_key: 'k' },
+      }),
+    ).toBe(false);
+    expect(
+      needsSummaryRefresh({
+        ...base,
+        seq: 1,
+        type: 'step.status',
+        step: 's',
+        payload: { status: 'done', cache_key: 'k' },
+      }),
+    ).toBe(true);
+  });
+});

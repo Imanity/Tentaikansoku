@@ -1,0 +1,53 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.toolbar {
+  padding: 4px 0 6px;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-body);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 68px 64px 96px 1fr;
+  gap: 8px;
+  padding: 1px 8px;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.row:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.time,
+.step {
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.level {
+  font-family: inherit;
+  font-weight: 600;
+}
+
+.msg {
+  word-break: break-word;
+}
+
+.data {
+  color: var(--mantine-color-dimmed);
+}

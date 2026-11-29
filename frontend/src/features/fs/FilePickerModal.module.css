@@ -1,0 +1,14 @@
+.list {
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.entry {
+  display: block;
+  width: 100%;
+  padding: 6px var(--mantine-spacing-sm);
+}
+
+.entry:hover {
+  background: var(--mantine-color-default-hover);
+}

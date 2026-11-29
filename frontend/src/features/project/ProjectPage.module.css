@@ -1,0 +1,55 @@
+/* 布局见 docs/design/product.md §3：顶栏 / 左栏 帧列表 / 中央 主视图 / 右栏 参数 / 底部 管线与日志 */
+.shell {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 320px;
+  grid-template-rows: 52px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'header header header'
+    'left center right'
+    'bottom bottom bottom';
+  height: 100vh;
+  background: var(--mantine-color-body);
+}
+
+.header {
+  grid-area: header;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.left {
+  grid-area: left;
+  border-right: 1px solid var(--mantine-color-default-border);
+  padding: var(--mantine-spacing-sm);
+  overflow: auto;
+}
+
+.center {
+  grid-area: center;
+  min-height: 0;
+  background: var(--mantine-color-dark-8);
+}
+
+:global([data-mantine-color-scheme='light']) .center {
+  background: var(--mantine-color-gray-1);
+}
+
+.right {
+  grid-area: right;
+  border-left: 1px solid var(--mantine-color-default-border);
+  padding: var(--mantine-spacing-sm);
+  overflow: auto;
+}
+
+.bottom {
+  grid-area: bottom;
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.logs {
+  height: 240px;
+  min-height: 0;
+}

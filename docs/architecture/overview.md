@@ -109,14 +109,19 @@ class AlignOperator(Operator[AlignParams]):
 ```
 银河0815.tkproj/
 ├── project.json        # 格式版本、源文件引用（绝对路径 + 大小 + mtime + 哈希）、模板、参数覆盖 —— 人可读、可 diff
-├── project.db          # SQLite：帧元数据、指标、产物索引、用户输入、任务记录、事件日志
+├── project.db          # SQLite（标准库 sqlite3，WAL）：事件日志、步骤状态、任务记录；M1 起加帧元数据与指标
 ├── inputs/             # 用户输入的大体积部分（如蒙版笔刷位图）—— 权威数据，非缓存
 ├── cache/
-│   ├── artifacts/<key>/   # 内容寻址产物（可整体删除，仅影响速度）
-│   └── tiles/             # DZI 瓦片
-├── exports/            # 默认导出位置
-└── logs/               # 每个任务一份 JSON Lines 日志
+│   ├── artifacts/<key>/   # 内容寻址产物（manifest.json 最后写入，作为完成标志）
+│   ├── artifacts/.tmp/    # 运行中的工作目录，成功后整体改名为 <key>
+│   ├── previews/<key>/    # 按缓存键存放的预览 PNG
+│   └── tiles/             # DZI 瓦片（M1）
+└── exports/            # 默认导出位置
 ```
+
+日志不单独落文件：日志是事件的一种，存于 `project.db` 的 `events` 表，可通过 `/logs/export` 导出为 JSON Lines。
+
+步骤状态推导（无需额外存储）：当前参数的缓存键在缓存中存在 → `done`；`step_state` 记录了同键的失败 / 取消 → `failed` / `cancelled`；曾运行过但键已变 → `stale`；否则 `idle`。任务进行中以实时状态覆盖。
 
 - 源文件**只引用不复制**；打开项目时校验大小 / mtime，变化则提示。
 - `cache/` 可安全清空；`project.json` + `project.db` + `inputs/` 足以完整复现。
@@ -153,42 +158,51 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 
 | type | payload 要点 |
 |---|---|
-| `job.started` / `job.finished` / `job.failed` / `job.cancelled` | 目标节点、耗时、错误摘要 |
+| `job.started` | 目标步骤、执行计划、分辨率级别 |
+| `job.finished` | `status`（done / failed / cancelled）、耗时、错误摘要。服务端保证该事件发布后任务才对外显示为结束 |
 | `step.status` | `status`、`cache_hit`、`duration_s` |
 | `step.progress` | `current`、`total`、`eta_s`、`message` |
 | `log` | `level`、`msg`、`frame_id?`、`data{}` |
 | `metric` | `name`、`value`、`frame_id?` |
 | `preview.ready` | `kind`、`artifact_id`、`url` |
-| `review.required` | `step`、`reason`、`confidence` |
+| `review.required`（M3） | `step`、`reason`、`confidence` |
 
-事件 schema 定义为 Pydantic 模型并纳入 OpenAPI，前端类型自动生成。
+事件 schema 定义为 Pydantic 判别联合（`services/events.py`）并纳入 OpenAPI，前端类型自动生成。前端以 `seq` 去重，批量归约进 `eventStore`。
 
 ## 6. API 概要
 
 前缀 `/api`。REST 负责命令与查询，WebSocket 负责推送。
 
+已实现（M0）：
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/fs/list?path=` | 本地文件浏览（目录、按扩展名过滤） |
-| GET / POST | `/projects` | 最近项目 / 新建项目 |
-| POST | `/projects/open` | 按路径打开项目 |
-| GET | `/projects/{pid}` | 项目概要（模板、步骤状态、统计） |
-| POST | `/projects/{pid}/sources` | 添加源文件 / 文件夹 |
-| GET | `/projects/{pid}/frames` | 帧列表（元数据、指标、标记） |
-| PATCH | `/projects/{pid}/frames/{fid}` | 剔除 / 恢复、设为基准等 |
-| GET | `/operators` | 全部算子的参数 JSON Schema（前端表单与 AI 工具共用） |
-| GET / PUT | `/projects/{pid}/steps/{step}/params` | 读取 / 修改步骤参数 |
-| GET / PUT | `/projects/{pid}/inputs/{kind}` | 用户输入（蒙版笔刷、流星审核、面板分组…） |
-| POST | `/projects/{pid}/jobs` | 运行到目标步骤（`{target, scale}`） |
-| DELETE | `/projects/{pid}/jobs/{jid}` | 取消任务 |
-| GET | `/projects/{pid}/artifacts/{aid}` | 产物元数据与指标 |
-| GET | `/projects/{pid}/images/{aid}/preview?max=&stretch=` | 预览图（WebP，服务端显示拉伸） |
-| GET | `/projects/{pid}/images/{aid}.dzi` 及 `_files/{level}/{col}_{row}.webp` | DZI 瓦片（懒生成并缓存） |
-| GET | `/projects/{pid}/images/{aid}/histogram` | 直方图 |
-| GET | `/projects/{pid}/images/{aid}/pixel?x=&y=` | 像素探针（P1） |
-| POST | `/projects/{pid}/exports` | 导出 |
-| GET | `/presets`、`/settings` 等 | 预设与全局设置 |
-| WS | `/projects/{pid}/events?since=` | 事件流 |
+| GET | `/system/health` | 存活检查（免令牌） |
+| GET | `/system/info` | 版本、开发模式、计算进程数、数据目录 |
+| GET | `/fs/roots`、`/fs/list?path=&dirs_only=&extensions=` | 本地文件浏览（只读） |
+| GET | `/projects/recent` | 最近项目 |
+| POST | `/projects`、`/projects/open` | 新建 / 按路径打开项目，返回项目概要 |
+| GET | `/projects/{pid}` | 项目概要（模板、步骤状态、预览、活动任务、最新 `seq`） |
+| GET | `/operators`、`/templates` | 全部算子的参数 JSON Schema（前端表单与 AI 工具共用）、场景模板 |
+| GET / PUT | `/projects/{pid}/steps/{step}/params` | 读取 / 替换步骤参数（只持久化与默认值不同的项） |
+| POST | `/projects/{pid}/jobs` | 运行到目标步骤（`{target, scale, force}`），每项目同时一个任务（冲突返回 409） |
+| GET / DELETE | `/projects/{pid}/jobs/{jid}` | 查询 / 请求取消任务 |
+| GET | `/projects/{pid}/events?since=&limit=&job_id=` | 事件历史 |
+| GET | `/projects/{pid}/logs/export?job_id=` | 日志导出（JSON Lines） |
+| GET | `/projects/{pid}/previews/{key}/{name}.png` | 预览图（按缓存键，可长期缓存） |
+| WS | `/projects/{pid}/ws?since=&token=` | 事件流：先补发 `since` 之后的历史，再实时推送；令牌无效关闭码 4403，项目未打开 4404 |
+
+规划中：
+
+| 方法 | 路径 | 说明 | 里程碑 |
+|---|---|---|---|
+| POST | `/projects/{pid}/sources` | 添加源文件 / 文件夹 | M1 |
+| GET / PATCH | `/projects/{pid}/frames[/{fid}]` | 帧列表；剔除 / 恢复、设为基准 | M1 |
+| GET | `/projects/{pid}/images/{aid}.dzi` 及瓦片 | DZI 瓦片（懒生成并缓存） | M1 |
+| GET | `/projects/{pid}/images/{aid}/histogram`、`/pixel` | 直方图、像素探针 | M1 / P1 |
+| GET / PUT | `/projects/{pid}/inputs/{kind}` | 用户输入（蒙版笔刷、流星审核、面板分组…） | M3 |
+| POST | `/projects/{pid}/exports` | 导出 | M2 |
+| GET | `/presets`、`/settings` | 预设与全局设置 | M3 |
 
 约定：JSON 字段 `snake_case`；错误统一 `{ "error": { "code", "message_key", "params", "detail" } }`，前端按 `message_key` 翻译。
 
@@ -231,7 +245,8 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 
 1. 只监听 `127.0.0.1`。
 2. 启动时生成随机会话令牌，启动器以 URL 参数传给前端，之后存于 `sessionStorage`，所有 REST / WS 请求携带；缺失或错误即拒绝。
-3. 校验 `Host` 头只允许 `127.0.0.1:<port>` / `localhost:<port>`；CORS 仅允许本应用来源（开发模式额外允许 Vite 端口）。
+3. 校验 `Host` 头只允许 `127.0.0.1:<port>` / `localhost:<port>`；请求带 `Origin` 头时只允许本应用来源（开发模式额外允许 Vite 端口）。不开启 CORS：开发时经 Vite 代理同源访问，发布时由后端直接提供前端。
+   实现见 `api/security.py`（纯 ASGI 中间件，HTTP 与 WebSocket 共用）。
 4. 文件浏览 API 只读；写操作仅限项目目录与用户选定的导出目录。
 
 ## 11. 性能与内存
