@@ -1,0 +1,173 @@
+# AGENTS.md — AI 协作说明
+
+本文件写给在本仓库工作的 **AI 编码代理**（Claude Code、Codex 等），也适用于新加入的开发者。
+`CLAUDE.md` 通过 `@AGENTS.md` 引用本文件；如需修改协作规则，只改这里。
+
+---
+
+## 0. 沟通语言
+
+- **与用户的一切交流使用中文**：回答、提问、计划、进度汇报、总结、确认请求。
+- 文档以中文为主（技术名词可保留英文）；代码标识符用英文（见 §7）。
+- 提交信息：`type(scope)` 前缀保持英文（Conventional Commits），描述用中文。
+
+## 1. 项目一句话
+
+**Tentaikansoku（天体観測）**：本地运行的**广域星野 / 星空风光照片处理工具**。
+Python 后端（处理引擎 + HTTP/WebSocket API）+ React Web UI，前后端分离。
+核心流程：RAW 导入 → 质量分析 → 天地分离 → 星点对齐 → 流星识别 → 天空/地景分别堆栈 → 缩星等后处理 → 合成与流星贴回 → 导出；另支持全景拼接。
+
+## 2. 每次会话的起手式（必读顺序）
+
+1. `docs/progress.md` —— 当前状态、下一步、待决策问题、最近工作日志
+2. `docs/roadmap.md` —— 当前里程碑的任务清单与验收标准
+3. 按任务性质再读：
+   - 架构 / 模块边界 / API → `docs/architecture/overview.md` 与 `docs/architecture/adr/`
+   - 算法 / 处理步骤 → `docs/design/algorithms.md`
+   - 界面 / 交互 → `docs/design/product.md`
+   - 需求与优先级 → `docs/requirements.md`（每个任务都应能对应到需求 ID，如 `STK-02`）
+   - 术语 → `docs/glossary.md`
+4. 开工前确认：要做的事是否在当前里程碑内？是否触及「架构铁律」？是否有待决策项会影响它？
+
+## 3. 仓库地图
+
+> 标注 `[Mx]` 的目录尚未创建，将在对应里程碑建立。建立后请删除标注。
+
+```
+Tentaikansoku/
+├── AGENTS.md                  # 本文件
+├── CLAUDE.md                  # 引用 AGENTS.md
+├── README.md                  # 面向人的简介
+├── docs/                      # 全部文档，索引见 docs/README.md
+│   ├── requirements.md        # 需求规格（带需求 ID 与优先级）
+│   ├── roadmap.md             # 里程碑与验收标准
+│   ├── progress.md            # 进度、待决策、工作日志 ← 每次收尾必更新
+│   ├── glossary.md            # 术语表
+│   ├── design/
+│   │   ├── product.md         # 产品与交互设计
+│   │   └── algorithms.md      # 处理管线与算法设计
+│   └── architecture/
+│       ├── overview.md        # 系统架构
+│       └── adr/               # 架构决策记录
+├── backend/                   # [M0] Python 处理引擎 + API
+│   ├── pyproject.toml
+│   ├── src/tentaikansoku/
+│   │   ├── core/              # 纯算法：numpy 进 numpy 出（io/ stars/ align/ segment/ meteor/ stack/ compose/ enhance/ panorama/）
+│   │   ├── pipeline/          # 算子框架（Operator/Registry/Graph/Cache/Executor）+ operators/
+│   │   ├── services/          # 项目、任务调度、事件总线、预览与瓦片、文件浏览
+│   │   ├── storage/           # 项目目录布局、SQLite 模型
+│   │   ├── api/               # FastAPI 路由、DTO、WebSocket
+│   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
+│   │   └── config.py
+│   └── tests/                 # unit/（镜像 core 结构）integration/ synthetic/（合成星场生成器）
+├── frontend/                  # [M0] React + TypeScript Web UI
+│   └── src/
+│       ├── app/               # 入口、路由、Provider、主题
+│       ├── api/               # generated/（OpenAPI 生成，禁止手改）+ client + ws
+│       ├── features/          # 按业务切片：project/ import/ frames/ viewer/ review/ pipeline/ logs/ export/ panorama/
+│       ├── components/        # 无业务的通用组件
+│       ├── stores/            # zustand 客户端状态
+│       ├── lib/  hooks/  i18n/
+└── scripts/                   # [M0] 开发与构建脚本（dev.ps1 等）
+```
+
+## 4. 常用命令
+
+> 规划值，M0 落地后以实际为准并更新本节。
+
+```powershell
+# 一键启动前后端（开发模式）
+./scripts/dev.ps1
+
+# 后端（backend/ 下）
+uv sync                        # 安装依赖
+uv run tks serve --reload      # API: http://127.0.0.1:8765
+uv run pytest                  # 测试
+uv run ruff check . ; uv run ruff format . ; uv run mypy src
+
+# 前端（frontend/ 下）
+pnpm install
+pnpm dev                       # UI: http://127.0.0.1:5173（/api 代理到 8765）
+pnpm gen:api                   # 从后端 OpenAPI 生成 TS 类型
+pnpm test ; pnpm lint ; pnpm typecheck
+```
+
+## 5. 架构铁律（要违反，先写 ADR 并获得用户同意）
+
+1. **分层单向依赖**：`api → services → pipeline → core`；`storage` 是供 `services` / `pipeline` 使用的持久化层。`core` 不得 import FastAPI、数据库、项目目录、全局配置；只接收参数与数组，返回结果。完整规则见 architecture/overview.md §2，由 import-linter 强制。
+2. **一切处理能力都是 Operator**：有 `id`、`version`、Pydantic 参数模型、声明式输入/输出产物类型。UI 与 AI 走同一套 API，**不允许“只有前端能做”的业务逻辑**。
+3. **原片只读**：任何情况下不修改、不移动、不删除用户源文件。产物只写入项目目录。
+4. **改了算子的计算行为就 bump `Operator.version`**，让旧缓存自动失效。纯重构不改结果则不 bump。
+5. **长任务只在 JobManager 中执行**，必须上报进度、定期调用 `ctx.check_cancelled()`，日志走 `ctx.log`，不 `print`。
+6. **前端 API 类型只从 OpenAPI 生成**；`frontend/src/api/generated/` 禁止手写手改。后端改了 schema → 重新 `pnpm gen:api`。
+7. **不假设序列能整体载入内存**：大于单帧的数据一律分块（tile）/ memmap 处理；遵守配置的内存上限。
+8. **交互预览走代理分辨率**，全分辨率只用于最终渲染。
+9. **API 只绑定 127.0.0.1**，并校验会话令牌与 Host 头（见 architecture/overview.md §10）。
+
+## 6. 数据约定
+
+| 对象 | 约定 |
+|---|---|
+| 图像数组 | `numpy.float32`，形状 `(H, W, 3)` RGB 或 `(H, W)` 单通道；**线性光**，通常在 `[0, 1]`，处理中允许 >1，导出前裁剪 |
+| 缓存中的帧 | `uint16` 线性（无损承载 14bit RAW），分块存储 |
+| 蒙版 | `float32 (H, W)`，`1.0 = 天空`，`0.0 = 地景`，中间值为过渡带 |
+| 坐标 | 像素中心为整数坐标，原点左上，书写顺序 `(x, y)`（与 OpenCV 一致）；**numpy 索引是 `[y, x]`**，注意别搞反 |
+| 几何变换 | 统一用 `TransformSpec` 序列化（见 algorithms.md §6.5），不要在模块间传裸矩阵 |
+| 时间 | 内部 UTC ISO 8601；EXIF 本地时间保留原值，时区可得时记录 |
+| ID | 帧 ID = 源文件内容哈希前 16 位十六进制；产物 ID = 缓存键 |
+| 单位 | 角度内部用弧度；面向用户显示用度；焦距用 mm 并区分「实际」与「35mm 等效」 |
+
+## 7. 代码风格
+
+**通用**
+- 标识符一律英文；注释、docstring、文档可用中文。面向用户的文案走 i18n，不在代码里写死。
+- 小函数、单一职责；先写清楚再写快。性能优化需有基准数据支撑。
+- 不留注释掉的代码、不留无主 TODO（TODO 需写明原因与对应需求/里程碑，如 `# TODO(M5, POST-03): ...`）。
+
+**Python（3.12）**
+- `ruff` 负责 lint 与格式化（行宽 100）；`mypy` 对 `core/` 与 `pipeline/` 启用 strict。
+- 全量类型注解；公共函数写 Google 风格 docstring，注明数组形状与 dtype（如 `image: (H, W, 3) float32 linear`）。
+- 数据结构优先 `dataclass(frozen=True)` / Pydantic v2 模型；不用裸 dict 跨模块传递结构化数据。
+- 日志用 `structlog`，结构化字段（`step=`, `frame_id=`）而非拼接字符串。
+- 异常：`core` 抛领域异常（`tentaikansoku.core.errors`），由 pipeline 层转为步骤失败事件。
+
+**TypeScript / React**
+- `strict: true`，禁止 `any`（确需时 `unknown` + 收窄）。ESLint + Prettier。
+- 函数组件 + hooks；服务端状态用 TanStack Query，客户端 UI 状态用 zustand，不混用。
+- 按 `features/` 切片组织；跨 feature 复用的才放 `components/`。
+- 组件只做展示与交互，处理逻辑一律调用后端。
+
+## 8. 测试要求
+
+- `core/` 的每个算法都要有基于**合成数据**的单元测试，断言**精度指标**（如对齐 RMS ≤ 0.3px、分割 IoU ≥ 0.95），不要逐像素比对。
+- 真实样例数据**不进仓库**；集成测试通过环境变量 `TKS_SAMPLE_DATA` 定位，缺失时 `pytest.skip`。
+- 修 bug 先写能复现的测试。
+- 前端：关键交互用 Vitest + Testing Library；端到端（Playwright）在 M3 后引入。
+- 提交前本地跑通 lint + typecheck + test。
+
+## 9. 文档维护规则（重要）
+
+- **每次任务收尾**更新 `docs/progress.md`：做了什么、当前状态、下一步、新发现的问题/风险。
+- 完成里程碑任务 → 在 `docs/roadmap.md` 勾选。
+- 改变架构或技术选型 → 新增 ADR（`docs/architecture/adr/NNNN-标题.md`），不要静默修改 overview。
+- 改变处理行为或算法 → 同步 `docs/design/algorithms.md`；改变交互 → 同步 `docs/design/product.md`。
+- 新增 / 调整需求 → 改 `docs/requirements.md` 并在其变更记录里登记；需求 ID 不复用。
+- 新术语 → `docs/glossary.md`。
+- **文档与代码同一个提交**，保证任何一个提交点都是自洽的。
+- 本文件中的命令、目录与实际不符时，立即修正本文件。
+
+## 10. Git 约定
+
+- Conventional Commits，带范围，描述用中文：`feat(backend): 新增对齐算子`、`fix(frontend): ...`、`docs: ...`、`test(core): ...`、`chore: ...`。
+- 主分支 `main`；功能分支 `feat/<topic>`、`fix/<topic>`。
+- 不提交：样例 RAW、项目缓存、模型权重、`.env`、任何本地路径配置。
+- 仅在用户要求时提交 / 推送。
+
+## 11. 为 AI 介入预留（写代码时始终记得）
+
+未来 AI 会作为「参数顾问」与「流程代理」介入（见 architecture/overview.md §9）。为此：
+
+- 每个算子参数都写 `description`（会直接成为 AI 工具说明与 UI 提示）。
+- 算子通过 `ctx.metric()` 输出机器可读指标，通过 `ctx.preview()` 输出预览图——AI 靠它们“看见”结果。
+- 用户的人工操作（蒙版笔刷、流星审核、指定基准帧）都作为**结构化用户输入**持久化，而不是只存在于前端状态。
+- 事件与日志中保留 `actor` 字段（`user` / `auto` / `agent`），便于审计。

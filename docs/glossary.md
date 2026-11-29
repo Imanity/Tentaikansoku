@@ -1,0 +1,58 @@
+# 术语表
+
+| 中文 | English / 代码名 | 说明 |
+|---|---|---|
+| 星野 / 广域星野 | wide-field astrophotography | 用广角至中焦镜头拍摄的大范围星空 |
+| 星空风光 | nightscape / astro-landscape | 星空与地面景物同框的摄影题材 |
+| 地景 | foreground / ground | 画面中的地面景物（山、树、建筑） |
+| 天地分离 | sky segmentation | 区分天空与地景，产出天空蒙版 |
+| 蒙版 / 软蒙版 | mask / soft mask | `float32` 图，1 = 天空，0 = 地景，中间值为过渡 |
+| 地平线 | horizon / skyline | 天空与地景的分界线 |
+| 帧 | frame | 序列中的单张照片 |
+| 序列 | sequence | 同一机位连续拍摄的一组帧 |
+| 面板 | panel | 全景中的一个机位；可包含多帧 |
+| 基准帧 | reference frame | 对齐的目标坐标系所在帧 |
+| 星点对齐 | star alignment / registration | 估计各帧相对基准帧的几何变换并重采样 |
+| 变换模型 | transform model | `similarity` / `homography` / `rotation3d` 等，序列化为 `TransformSpec` |
+| 三维旋转模型 | `rotation3d` | 固定机位下天球绕极轴旋转，方向向量间为 SO(3) 旋转 |
+| 残差网格 | residual grid | 全局模型之后用于修正大气折射等局部偏差的平滑位移场 |
+| 极轴 / 天极 | celestial pole | 天球周日旋转的轴 / 轴与天球交点 |
+| 大气折射 | atmospheric refraction | 低高度角处星光被大气弯折，使星点位置上移 |
+| 堆栈 / 叠加 | stacking / integration | 合并多帧以提高信噪比 |
+| 归一化 | normalization | 合并前统一各帧背景与尺度 |
+| 拒绝 / 裁剪 | rejection / clipping | 合并时剔除异常像素值（飞机、卫星、热像素） |
+| Kappa-Sigma 裁剪 | `kappa_sigma` | 迭代剔除偏离中值超过 κσ 的像素值 |
+| Winsorized Sigma 裁剪 | `winsorized_sigma` | 将异常值替换为边界值后再估计 σ，更稳健 |
+| 覆盖次数图 | coverage map | 每个像素实际参与合并的帧数 |
+| 信噪比 | SNR | Signal-to-noise ratio |
+| 半高全宽 | FWHM | 星点轮廓的半峰全宽，衡量锐度 / 视宁度 |
+| 离心率 | eccentricity | 星点椭圆程度，衡量拖线 |
+| 校准帧 | calibration frames | 暗场 dark、平场 flat、偏置 bias |
+| 主校准帧 | master dark / flat / bias | 多张校准帧合并后的结果 |
+| 热像素 | hot pixel | 传感器上异常亮的像素 |
+| 暗角 | vignetting | 画面四周变暗 |
+| 去马赛克 | demosaicing | 由 Bayer / X-Trans CFA 原始数据重建 RGB |
+| CFA | color filter array | 传感器上的彩色滤镜阵列 |
+| 线性数据 | linear data | 像素值与光强成正比、未经 gamma / 拉伸的数据 |
+| 拉伸 | stretch | 把线性数据映射为适合显示的非线性亮度 |
+| 显示拉伸 | display stretch / STF | 仅用于显示、不改变数据的自动拉伸 |
+| 代理图 | proxy | 用于快速分析与预览的降分辨率图 |
+| 梯度 / 光污染去除 | gradient removal | 去除天空背景的低频亮度变化 |
+| 缩星 | star reduction | 减小星点尺寸与亮度，突出银河结构 |
+| 去星图 | starless | 去掉星点后的图像 |
+| 流星贴回 | meteor paste-back | 将各帧中的流星合成到最终图像上 |
+| 瞬态目标 | transient | 只在个别帧出现的目标：流星、飞机、卫星 |
+| 星轨 | star trails | 不对齐、取最大值叠加得到的星点轨迹 |
+| 跟踪 / 赤道仪 | tracking / equatorial mount | 随天球转动以抵消周日运动的拍摄方式 |
+| 全景拼接 | panorama stitching | 多面板合成为大视场图像 |
+| 投影 | projection | 球面（等距柱状）、柱面、直线、立体（小行星）、墨卡托等 |
+| 接缝 | seam | 相邻面板重叠区内的拼接分界 |
+| 多频段融合 | multi-band blending | 在拉普拉斯金字塔各层分别融合，隐藏接缝 |
+| 光束法平差 | bundle adjustment | 联合优化所有相机参数以最小化重投影误差 |
+| 算子 | Operator | 管线中的处理单元（见 ADR-0003） |
+| 产物 | Artifact | 算子的有类型输出，按内容寻址缓存 |
+| 用户输入 | UserInput | 人工操作的结构化记录（笔刷、审核、指定基准帧等） |
+| 场景模板 | PipelineTemplate | fixed / tracking / panorama / startrail |
+| 预设 | preset | 模板 + 跨步骤参数覆盖 |
+| 审核检查点 | review checkpoint | 低置信度时请求用户确认的暂停点（`needs_review`） |
+| DZI | Deep Zoom Image | 大图金字塔瓦片格式，供 OpenSeadragon 使用 |

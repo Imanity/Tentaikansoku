@@ -1,0 +1,271 @@
+# 系统架构
+
+> v0.1 · 2026-11-29。决策理由见 [adr/](adr/)。算法细节见 [design/algorithms.md](../design/algorithms.md)。
+
+## 1. 总览
+
+```
+┌──────────────────────── 浏览器：React SPA ────────────────────────┐
+│ features/*  ──  TanStack Query  ──  API client（OpenAPI 生成类型）   │
+│      └──────── WebSocket 事件流（状态 / 进度 / 日志 / 预览就绪）      │
+└──────────────▲──────────────────────────────▲─────────────────────┘
+        REST: JSON / 图像 / 瓦片          WS: /api/projects/{id}/events
+┌──────────────┴──────────────────────────────┴─────────────────────┐
+│ Python 后端（单进程服务 + 进程池），仅监听 127.0.0.1                  │
+│                                                                    │
+│  api/       FastAPI 路由、DTO、WebSocket、鉴权中间件                  │
+│     ↓                                                              │
+│  services/  ProjectService · JobManager · EventBus · PreviewService  │
+│             FsService（文件浏览）· PresetService                      │
+│     ↓                                                              │
+│  pipeline/  Operator · Registry · Graph · ArtifactCache · Executor   │
+│             operators/（各算子：薄封装 core）                          │
+│     ↓                                                              │
+│  core/      纯算法：io · stars · align · segment · meteor · stack    │
+│             compose · enhance · panorama                            │
+│                                                                    │
+│  storage/   项目目录布局 · SQLite（元数据 / 指标 / 任务 / 事件）       │
+│  ai/        [M7] ModelRegistry（ONNX）· Agent 工具层（MCP）           │
+└──────────────────────────────┬─────────────────────────────────────┘
+                               │ ProcessPoolExecutor（逐帧 / 分块计算）
+                     Worker 进程：只 import core + pipeline
+```
+
+## 2. 分层与依赖规则
+
+| 层 | 职责 | 可以依赖 | 禁止 |
+|---|---|---|---|
+| `core` | 纯算法，numpy 进 numpy 出；`core/io` 负责文件读写 | numpy、opencv、rawpy、sep、scipy 等第三方库 | 任何内部上层模块、FastAPI、数据库、全局配置 |
+| `pipeline` | 算子框架与算子实现；缓存、调度、执行上下文 | `core`、`storage`（产物读写） | `api`、`services` |
+| `services` | 用例编排：项目、任务、事件、预览 | `pipeline`、`storage`、`core`（只读工具） | `api` |
+| `api` | HTTP/WS 协议适配：校验、DTO 转换、错误映射 | `services` | 直接调用 `core` / `pipeline` 做计算 |
+| `ai` | 模型推理适配、Agent 工具 | `services`（Agent 工具）、`core`（模型算子） | 绕过 services 修改项目状态 |
+
+用 `import-linter` 在 CI 中强制这些规则（M0 配置）。
+
+## 3. 管线引擎
+
+### 3.1 核心抽象
+
+| 抽象 | 说明 |
+|---|---|
+| `Operator[P]` | 处理单元。类属性：`id`、`version`、`Params`（Pydantic 模型）、`inputs` / `outputs`（产物类型声明）。方法：`run(ctx, inputs, params) -> outputs` |
+| `Artifact` | 有类型的产物：`FrameSet`、`DecodedFrames`、`FrameAnalysis`、`SkyMask`、`TransformSet`、`MeteorCandidates`、`ImageLayer`、`Panorama`… 元数据存 SQLite，数据存项目缓存目录 |
+| `UserInput` | 人工输入：蒙版笔刷、流星审核结果、基准帧指定、剔除列表、面板分组。持久化、带版本，作为算子输入参与缓存键 |
+| `PipelineTemplate` | 场景模板（fixed / tracking / panorama / startrail）：定义步骤节点与连线 |
+| `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 用户输入 |
+| `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入产物 key 列表, 用户输入版本, 分辨率级别)` |
+| `Executor` | 按拓扑序执行到目标节点；命中缓存即跳过；推送状态事件 |
+| `OpContext` | 算子运行时能力：`log`、`progress()`、`metric()`、`preview()`、`check_cancelled()`、`map()`（进程池并行）、`artifacts`（读写）、`scale`（代理 / 全分辨率） |
+
+### 3.2 算子示意
+
+```python
+class AlignParams(BaseModel):
+    model: Literal["auto", "similarity", "homography", "rotation3d"] = Field(
+        "auto",
+        description="变换模型。auto 按 35mm 等效焦距选择：广角用 rotation3d。",
+        json_schema_extra={"x-ui": {"basic": True, "widget": "select"}},
+    )
+    max_stars: int = Field(500, ge=50, le=5000, description="每帧参与匹配的最亮星点数。")
+
+
+class AlignOperator(Operator[AlignParams]):
+    id = "align"
+    version = 1                        # 改变计算结果时 +1
+    inputs = {"frames": DecodedFrames, "analysis": FrameAnalysis, "mask": SkyMask}
+    outputs = {"transforms": TransformSet}
+
+    def run(self, ctx: OpContext, inputs: Inputs, params: AlignParams) -> Outputs:
+        ref = inputs["analysis"].reference_frame_id
+        results = ctx.map(align_one_frame, inputs["frames"].ids, ref=ref, params=params,
+                          label="对齐")          # 进程池并行，自动上报进度、检查取消
+        for r in results:
+            ctx.metric("rms_px", r.rms_px, frame_id=r.frame_id)
+        ctx.preview("vectors", render_vector_field(results))
+        return {"transforms": TransformSet.from_results(results)}
+```
+
+`align_one_frame` 位于 `core/align/`，是不依赖框架的纯函数。
+
+### 3.3 失效与重算
+
+- 改参数 / 改用户输入 → 该节点缓存键变化 → 它及所有下游节点状态置为 `stale`。
+- 执行到目标节点时只重算 `stale` 的部分；未变的上游直接命中缓存（`cached`）。
+- 算子 `version` 变化 → 全部相关缓存自然失效。
+
+### 3.4 代理与全分辨率
+
+`OpContext.scale ∈ {proxy, full}`，参与缓存键。交互预览在 `proxy` 级跑一遍下游链路（≤ 1 秒目标），用户确认或导出时在 `full` 级后台渲染。
+
+### 3.5 步骤状态
+
+`idle → queued → running → done | cached | needs_review | failed | cancelled`，参数变动后 `→ stale`。
+
+## 4. 项目与存储
+
+### 4.1 项目目录
+
+```
+银河0815.tkproj/
+├── project.json        # 格式版本、源文件引用（绝对路径 + 大小 + mtime + 哈希）、模板、参数覆盖 —— 人可读、可 diff
+├── project.db          # SQLite：帧元数据、指标、产物索引、用户输入、任务记录、事件日志
+├── inputs/             # 用户输入的大体积部分（如蒙版笔刷位图）—— 权威数据，非缓存
+├── cache/
+│   ├── artifacts/<key>/   # 内容寻址产物（可整体删除，仅影响速度）
+│   └── tiles/             # DZI 瓦片
+├── exports/            # 默认导出位置
+└── logs/               # 每个任务一份 JSON Lines 日志
+```
+
+- 源文件**只引用不复制**；打开项目时校验大小 / mtime，变化则提示。
+- `cache/` 可安全清空；`project.json` + `project.db` + `inputs/` 足以完整复现。
+- `project.json` 带 `format_version`，加载时按版本迁移。
+
+### 4.2 全局配置
+
+用户配置目录（Windows：`%APPDATA%/Tentaikansoku/`）：`settings.json`（内存上限、并行度、默认缓存位置、语言、主题）、最近项目列表、自定义预设、（M7）模型缓存。
+
+## 5. 任务执行与事件
+
+```
+API 请求 "运行到 X"
+   └─▶ JobManager.submit(project, target)        # 每项目同时只有一个活动任务
+         └─▶ 调度线程：Executor 按拓扑序执行
+               ├─ 算子内 ctx.map() → ProcessPoolExecutor（大数组经磁盘 / memmap 传递，不 pickle）
+               ├─ Worker 日志/进度 → multiprocessing.Queue → EventBus
+               └─ 状态变化 → EventBus
+EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
+          └─▶ 订阅该项目的 WebSocket 连接
+```
+
+- **取消**：`DELETE /jobs/{id}` 设置取消标志；`ctx.check_cancelled()` 与 `ctx.map()` 响应，未开始的子任务丢弃。
+- **断线重连**：客户端带上最后收到的 `seq` 重新订阅，服务端先补发再推送实时事件。
+- **崩溃恢复**（P1）：已写入缓存的产物有完整性标记，重启后直接复用。
+
+### 5.1 事件模型
+
+```jsonc
+{ "seq": 1042, "ts": "2026-11-29T13:03:11Z", "project_id": "…", "job_id": "…",
+  "type": "step.progress", "step": "align", "actor": "auto",
+  "payload": { "current": 17, "total": 40, "eta_s": 80, "message": "对齐 17/40" } }
+```
+
+| type | payload 要点 |
+|---|---|
+| `job.started` / `job.finished` / `job.failed` / `job.cancelled` | 目标节点、耗时、错误摘要 |
+| `step.status` | `status`、`cache_hit`、`duration_s` |
+| `step.progress` | `current`、`total`、`eta_s`、`message` |
+| `log` | `level`、`msg`、`frame_id?`、`data{}` |
+| `metric` | `name`、`value`、`frame_id?` |
+| `preview.ready` | `kind`、`artifact_id`、`url` |
+| `review.required` | `step`、`reason`、`confidence` |
+
+事件 schema 定义为 Pydantic 模型并纳入 OpenAPI，前端类型自动生成。
+
+## 6. API 概要
+
+前缀 `/api`。REST 负责命令与查询，WebSocket 负责推送。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/fs/list?path=` | 本地文件浏览（目录、按扩展名过滤） |
+| GET / POST | `/projects` | 最近项目 / 新建项目 |
+| POST | `/projects/open` | 按路径打开项目 |
+| GET | `/projects/{pid}` | 项目概要（模板、步骤状态、统计） |
+| POST | `/projects/{pid}/sources` | 添加源文件 / 文件夹 |
+| GET | `/projects/{pid}/frames` | 帧列表（元数据、指标、标记） |
+| PATCH | `/projects/{pid}/frames/{fid}` | 剔除 / 恢复、设为基准等 |
+| GET | `/operators` | 全部算子的参数 JSON Schema（前端表单与 AI 工具共用） |
+| GET / PUT | `/projects/{pid}/steps/{step}/params` | 读取 / 修改步骤参数 |
+| GET / PUT | `/projects/{pid}/inputs/{kind}` | 用户输入（蒙版笔刷、流星审核、面板分组…） |
+| POST | `/projects/{pid}/jobs` | 运行到目标步骤（`{target, scale}`） |
+| DELETE | `/projects/{pid}/jobs/{jid}` | 取消任务 |
+| GET | `/projects/{pid}/artifacts/{aid}` | 产物元数据与指标 |
+| GET | `/projects/{pid}/images/{aid}/preview?max=&stretch=` | 预览图（WebP，服务端显示拉伸） |
+| GET | `/projects/{pid}/images/{aid}.dzi` 及 `_files/{level}/{col}_{row}.webp` | DZI 瓦片（懒生成并缓存） |
+| GET | `/projects/{pid}/images/{aid}/histogram` | 直方图 |
+| GET | `/projects/{pid}/images/{aid}/pixel?x=&y=` | 像素探针（P1） |
+| POST | `/projects/{pid}/exports` | 导出 |
+| GET | `/presets`、`/settings` 等 | 预设与全局设置 |
+| WS | `/projects/{pid}/events?since=` | 事件流 |
+
+约定：JSON 字段 `snake_case`；错误统一 `{ "error": { "code", "message_key", "params", "detail" } }`，前端按 `message_key` 翻译。
+
+## 7. 前端架构
+
+- **技术**：React + TypeScript（strict）+ Vite；Mantine（组件与深色主题）；TanStack Query（服务端状态）；zustand（UI 状态、日志环形缓冲、实时进度）；OpenSeadragon（大图）+ Canvas 叠加层（蒙版笔刷、矢量、框）；ECharts（指标图表）；react-i18next。
+- **API 类型**：`pnpm gen:api` 由后端导出的 `openapi.json` 生成 `src/api/generated/`（openapi-typescript + openapi-fetch）。
+- **数据流**：
+  ```
+  REST ──TanStack Query──▶ 组件
+  WS 事件 ──▶ eventStore(zustand)：日志、进度、步骤状态
+          └─▶ 收到 step.status / preview.ready 时 invalidate 相应 Query
+  ```
+- **参数表单**：通用 `SchemaForm` 组件按 JSON Schema + `x-ui` 渲染（见 product.md §5），新增算子参数无需改前端。
+- **目录**：见 AGENTS.md §3。`features/*` 内部自含组件、hooks、查询；跨 feature 只通过公开导出交互。
+
+## 8. 预览与大图
+
+- 线性数据不能直接显示 → 服务端生成预览时应用显示拉伸（STF 类自动拉伸，可选模式），输出 8-bit WebP。
+- 小于约 4K 的图直接给单张预览；更大的图（全分辨率结果、全景）走 DZI 金字塔瓦片，懒生成、按产物 key 缓存。
+- 叠加层（星点、矢量、流星框）以 JSON 坐标下发，由前端 Canvas 绘制，可独立开关。
+
+## 9. AI 集成
+
+为未来 AI 介入，从 M0 起就遵守的约束（AI-01）：所有能力经 API 可达、参数有 schema 与描述、产物带指标与预览、用户输入结构化、事件带 `actor`。
+
+在此基础上分三层接入（M7）：
+
+| 层 | 形态 | 实现要点 |
+|---|---|---|
+| L1 模型算子 | AI 作为某个算子的一种方法（分割、流星分类、去星） | `ai/models`：ModelRegistry（名称、版本、下载地址、sha256、输入规格），ONNX Runtime 推理；算子参数 `method: classical \| ai`，经典方法始终可回退 |
+| L2 顾问 | 读取项目摘要 / 指标 / 日志 / 预览，给出诊断与参数建议 | 建议以参数 patch 形式返回，用户确认后经正常 API 应用 |
+| L3 代理 | 通过工具驱动完整流程 | `ai/agent`：由 Operator Registry 的 JSON Schema 自动生成工具定义，加上项目查询工具（概要、指标、预览、日志）；以 MCP 服务对外，或由应用内助手调用 LLM API |
+
+**护栏**：Agent 只能经 services 层操作；不能删除源文件或项目；审核检查点仍需人确认（可配置）；所有操作记 `actor=agent` 可审计、可撤销。云端 LLM 默认关闭，图像外发需用户逐次或全局明确同意（NFR-07）。
+
+## 10. 安全
+
+本地 Web 服务的主要威胁是**用户浏览器里的其他网页**调用 `localhost` API（CSRF、DNS rebinding）读取本地文件。措施：
+
+1. 只监听 `127.0.0.1`。
+2. 启动时生成随机会话令牌，启动器以 URL 参数传给前端，之后存于 `sessionStorage`，所有 REST / WS 请求携带；缺失或错误即拒绝。
+3. 校验 `Host` 头只允许 `127.0.0.1:<port>` / `localhost:<port>`；CORS 仅允许本应用来源（开发模式额外允许 Vite 端口）。
+4. 文件浏览 API 只读；写操作仅限项目目录与用户选定的导出目录。
+
+## 11. 性能与内存
+
+- 处理一律 `float32`；缓存 `uint16`；warp 结果不整帧缓存（按块计算）。
+- 分块堆栈与分块拼接，块大小由内存上限反推（NFR-03）。
+- OpenCV（多线程、SIMD）承担大部分重计算；沿帧轴的统计（sigma 裁剪）用 numba 实现。
+- 逐帧任务进程池并行，并行度 = min(配置值, CPU 核数, 内存上限 / 单帧占用)。
+- GPU（CuPy / OpenCV CUDA）为 P2：届时在 core 中引入数组后端抽象，现阶段不做过度设计。
+
+## 12. 测试策略
+
+| 层 | 方式 |
+|---|---|
+| core | 合成数据单元测试（带真值，断言精度指标）；性能基准（pytest-benchmark） |
+| pipeline | 用小尺寸合成数据跑完整模板：缓存命中、失效传播、取消、失败处理 |
+| services / api | FastAPI TestClient；WebSocket 事件序列与断线补发 |
+| 回归 | 真实样例数据（`TKS_SAMPLE_DATA`，仓库外）跑全流程，比较关键指标而非像素 |
+| frontend | Vitest + Testing Library；M3 起 Playwright 端到端（对接合成数据后端） |
+
+CI（GitHub Actions，Windows + Linux）：ruff、mypy、import-linter、pytest（不含真实样例）、eslint、tsc、vitest、OpenAPI 类型是否最新。
+
+## 13. 运行与发布
+
+- **开发**：`scripts/dev.ps1` 同时启动 `uvicorn --reload`（8765）与 Vite（5173，`/api` 代理到 8765），打开浏览器。
+- **发布**（M8）：前端构建产物由 FastAPI 以静态文件提供；启动器拉起后端并打开浏览器（带会话令牌）；PyInstaller 打包 + Windows 安装程序。是否套桌面壳（Tauri）在 M8 评估（见 progress.md D1）。
+
+## 14. 扩展点
+
+| 想做的事 | 怎么扩展 |
+|---|---|
+| 新处理步骤 | `core/` 写纯函数 → `pipeline/operators/` 写算子并注册 → 加入模板 → 前端表单自动出现 |
+| 新文件格式 | `core/io/` 新增 reader，注册扩展名 |
+| 新对齐模型 | `core/align/models.py` 新增模型并扩展 `TransformSpec` 联合类型 |
+| 新拼接投影 / 融合 | `core/panorama/` 中注册 |
+| AI 方法 | `ai/models` 注册模型 → 在对应算子参数中增加 `method` 选项 |
+| 新预设 | 预设定义文件（数据，不是代码） |
