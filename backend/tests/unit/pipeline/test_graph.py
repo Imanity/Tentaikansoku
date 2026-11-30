@@ -88,9 +88,19 @@ def test_invalid_params_rejected(registry: OperatorRegistry) -> None:
 
 def test_fixed_template_plans(registry: OperatorRegistry) -> None:
     graph = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW"))
-    assert graph.plan(None) == ["ingest", "decode", "analyze", "align", "stack", "export"]
+    assert graph.plan(None) == [
+        "ingest",
+        "decode",
+        "analyze",
+        "segment",
+        "align",
+        "stack",
+        "ground",
+        "compose",
+        "export",
+    ]
     assert graph.plan("analyze") == ["ingest", "analyze"]  # decode 与 analyze 互不依赖
-    assert graph.plan("align") == ["ingest", "analyze", "align"]
+    assert graph.plan("align") == ["ingest", "decode", "analyze", "segment", "align"]
     assert graph.upstream("ingest") == []
 
 
@@ -109,7 +119,8 @@ def test_selection_only_invalidates_alignment_and_later(registry: OperatorRegist
     inputs = _sources("a.ARW")
     inputs["selection"] = FrameSelectionInput(excluded=["0123456789abcdef"])
     changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
-    assert [s for s in base if base[s] != changed[s]] == ["align", "stack", "export"]
+    changed_steps = [s for s in base if base[s] != changed[s]]
+    assert changed_steps == ["align", "stack", "ground", "compose", "export"]
 
 
 def test_project_input_errors(registry: OperatorRegistry) -> None:

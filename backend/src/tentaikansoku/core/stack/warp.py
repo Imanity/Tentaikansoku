@@ -68,6 +68,8 @@ def warp_strips(
     *,
     strip: int = 256,
     interpolation: str = "lanczos4",
+    source_mask: Float32Array | None = None,
+    mask_threshold: float = 0.5,
 ) -> Iterator[tuple[int, int, npt.NDArray[np.uint16]]]:
     """按水平条带把 ``image`` 重采样到基准帧坐标。
 
@@ -77,6 +79,8 @@ def warp_strips(
         width, height: 基准帧尺寸（输出尺寸）。
         strip: 每个条带的行数。
         interpolation: ``lanczos4`` / ``cubic`` / ``linear``。
+        source_mask: 可选的天空蒙版（当前帧的相机坐标系，任意分辨率，1 = 天空）；
+            源位置的蒙版值低于 ``mask_threshold`` 的样本记为无效（地景不进入天空堆栈）。
 
     Yields:
         ``(y0, y1, block)``：``block`` 为 ``(y1-y0, width, C)`` uint16；**0 表示无效**
@@ -99,6 +103,12 @@ def warp_strips(
             & (mx <= src_w - 1 - _BORDER_MARGIN)
             & (my <= src_h - 1 - _BORDER_MARGIN)
         )
+        if source_mask is not None:
+            mh, mw = source_mask.shape
+            sx = ((mx + 0.5) * (mw / src_w) - 0.5).astype(np.float32)
+            sy = ((my + 0.5) * (mh / src_h) - 0.5).astype(np.float32)
+            m = cv2.remap(source_mask, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            valid &= m >= mask_threshold
         block = np.maximum(block, 1)
         block[~valid] = 0
         yield y0, y1, block.astype(np.uint16, copy=False)

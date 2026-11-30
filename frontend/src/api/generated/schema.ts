@@ -301,6 +301,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/mask/overlay.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Mask Overlay
+         * @description 天空蒙版叠加图（地景着色的 RGBA PNG，代理分辨率）。
+         */
+        get: operations["getMaskOverlay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/frames/{frame_id}/stars": {
         parameters: {
             query?: never;
@@ -590,6 +610,16 @@ export interface components {
              * @description 对齐实际使用的基准帧
              */
             aligned_reference?: string | null;
+            /**
+             * Mask Overlay Url
+             * @description 天空蒙版叠加图（代理分辨率 RGBA PNG，地景着色）；与帧显示图同尺寸
+             */
+            mask_overlay_url?: string | null;
+            /**
+             * Mask Fresh
+             * @default false
+             */
+            mask_fresh?: boolean;
         };
         /**
          * FrameMetadata
@@ -1034,6 +1064,12 @@ export interface components {
         };
         /** ResultImage */
         ResultImage: {
+            /**
+             * Layer
+             * @description compose 合成结果 / sky 天空堆栈 / ground 地景堆栈
+             * @enum {string}
+             */
+            layer: "compose" | "sky" | "ground";
             /** Key */
             key: string;
             /** Width */
@@ -1050,7 +1086,13 @@ export interface components {
         };
         /** ResultsInfo */
         ResultsInfo: {
+            /** @description 最终结果：有合成结果时为合成，否则为天空堆栈 */
             image?: components["schemas"]["ResultImage"] | null;
+            /**
+             * Layers
+             * @description 可单独查看的各层
+             */
+            layers?: components["schemas"]["ResultImage"][];
             /** Exports */
             exports?: components["schemas"]["ExportFileInfo"][];
             /**
@@ -2288,6 +2330,67 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": unknown;
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMaskOverlay: {
+        parameters: {
+            query: {
+                /** @description 产物缓存键 */
+                key: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
                 };
             };
             /** @description 请求不合法 */

@@ -64,6 +64,7 @@ def stretch_params(
     *,
     target_background: float = 0.25,
     shadows_clip: float = -2.8,
+    ignore_zero: bool = False,
 ) -> StretchParams:
     """由亮度的中值与 MAD 估计背景，计算 STF 类自动拉伸参数。
 
@@ -74,6 +75,7 @@ def stretch_params(
         image: ``(H, W)`` 或 ``(H, W, 3)`` float32 线性数据，通常在 [0, 1]。
         target_background: 背景映射到的目标亮度（0–1）。
         shadows_clip: 阴影裁剪点相对中值的 σ 倍数（负数）。
+        ignore_zero: 统计时忽略恰为 0 的像素（无数据区，如只覆盖地平线以下的地景层）。
     """
     if image.ndim not in (2, 3):
         raise InvalidInputError(f"auto_stretch 需要 2 维或 3 维图像，得到 {image.ndim} 维")
@@ -81,6 +83,8 @@ def stretch_params(
     step = max(1, int(np.sqrt(h * w / _MAX_SAMPLES)))
     sample = np.asarray(image[::step, ::step], dtype=np.float32)
     lum = sample if sample.ndim == 2 else sample.mean(axis=2)
+    if ignore_zero and (lum > 0).any():
+        lum = lum[lum > 0]
     median = float(np.median(lum))
     sigma = float(np.median(np.abs(lum - median))) * _MAD_TO_SIGMA
 

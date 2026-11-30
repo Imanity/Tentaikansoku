@@ -71,7 +71,17 @@ def test_fs_list(client: TestClient, workspace: Path) -> None:
 def test_create_open_and_recent(client: TestClient, workspace: Path) -> None:
     project = create_project(client, workspace, template=None)
     assert project["template"]["id"] == "fixed"
-    steps = ["ingest", "decode", "analyze", "align", "stack", "export"]
+    steps = [
+        "ingest",
+        "decode",
+        "analyze",
+        "segment",
+        "align",
+        "stack",
+        "ground",
+        "compose",
+        "export",
+    ]
     assert [s["id"] for s in project["steps"]] == steps
     assert {s["status"] for s in project["steps"]} == {"idle"}
     assert Path(project["path"]).name == "测试项目.tkproj"

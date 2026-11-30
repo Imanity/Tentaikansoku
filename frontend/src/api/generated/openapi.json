@@ -1281,6 +1281,87 @@
         }
       }
     },
+    "/api/projects/{project_id}/mask/overlay.png": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get Mask Overlay",
+        "description": "天空蒙版叠加图（地景着色的 RGBA PNG，代理分辨率）。",
+        "operationId": "getMaskOverlay",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "description": "产物缓存键",
+              "title": "Key"
+            },
+            "description": "产物缓存键"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/frames/{frame_id}/stars": {
       "get": {
         "tags": [
@@ -2545,6 +2626,23 @@
             ],
             "title": "Aligned Reference",
             "description": "对齐实际使用的基准帧"
+          },
+          "mask_overlay_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mask Overlay Url",
+            "description": "天空蒙版叠加图（代理分辨率 RGBA PNG，地景着色）；与帧显示图同尺寸"
+          },
+          "mask_fresh": {
+            "type": "boolean",
+            "title": "Mask Fresh",
+            "default": false
           }
         },
         "type": "object",
@@ -3677,6 +3775,16 @@
       },
       "ResultImage": {
         "properties": {
+          "layer": {
+            "type": "string",
+            "enum": [
+              "compose",
+              "sky",
+              "ground"
+            ],
+            "title": "Layer",
+            "description": "compose 合成结果 / sky 天空堆栈 / ground 地景堆栈"
+          },
           "key": {
             "type": "string",
             "title": "Key"
@@ -3701,6 +3809,7 @@
         },
         "type": "object",
         "required": [
+          "layer",
           "key",
           "width",
           "height",
@@ -3719,7 +3828,16 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "最终结果：有合成结果时为合成，否则为天空堆栈"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/ResultImage"
+            },
+            "type": "array",
+            "title": "Layers",
+            "description": "可单独查看的各层"
           },
           "exports": {
             "items": {

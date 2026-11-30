@@ -41,6 +41,7 @@ const ResultView = lazy(() => import('@/features/results/ResultView'));
 
 type CenterView = 'frame' | 'quality' | 'result' | 'preview';
 const SHOW_STARS_KEY = 'tks.viewer.showStars';
+const SHOW_MASK_KEY = 'tks.viewer.showMask';
 
 export function ProjectPage() {
   const { projectId = '' } = useParams();
@@ -62,6 +63,7 @@ export function ProjectPage() {
   const [frameId, setFrameId] = useState<string | null>(null);
   const [view, setView] = useState<CenterView | null>(null);
   const [showStars, setShowStars] = useState(() => readLocal(SHOW_STARS_KEY) === 'true');
+  const [showMask, setShowMask] = useState(() => readLocal(SHOW_MASK_KEY) === 'true');
 
   // 帧检查状态（hooks 必须在下方提前返回之前调用）
   const frameList = frames.data;
@@ -80,12 +82,17 @@ export function ProjectPage() {
     writeLocal(SHOW_STARS_KEY, String(!showStars));
     setShowStars(!showStars);
   };
+  const toggleMask = () => {
+    writeLocal(SHOW_MASK_KEY, String(!showMask));
+    setShowMask(!showMask);
+  };
   const updateSelection = useFrameShortcuts({
     projectId,
     list: frameList,
     frame: currentFrame,
     onNavigate: stepFrame,
     onToggleStars: toggleStars,
+    onToggleMask: toggleMask,
     enabled: hasFrames && centerView !== 'preview',
   });
 
@@ -186,6 +193,8 @@ export function ProjectPage() {
                 onNavigate={stepFrame}
                 showStars={showStars}
                 onToggleStars={toggleStars}
+                showMask={showMask}
+                onToggleMask={toggleMask}
                 onSelectionChange={updateSelection}
               />
             ) : centerView === 'quality' && frameList ? (

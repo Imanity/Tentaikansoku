@@ -7,11 +7,17 @@ from tentaikansoku.pipeline.graph import PipelineTemplate, StepSpec
 FIXED = PipelineTemplate(
     id="fixed",
     title="固定机位",
-    description="三脚架固定拍摄的星空 / 星野序列：导入、质量分析、星点对齐、天空堆栈与导出（M2）。",
+    description="三脚架固定拍摄的星空风光序列：导入、质量分析、天地分离、星点对齐、"
+    "天空与地景分别堆栈、合成与导出。",
     steps=[
         StepSpec(id="ingest", operator="ingest", inputs={"sources": "project.sources"}),
         StepSpec(id="decode", operator="decode", inputs={"frames": "ingest.frames"}),
         StepSpec(id="analyze", operator="analyze", inputs={"frames": "ingest.frames"}),
+        StepSpec(
+            id="segment",
+            operator="segment",
+            inputs={"frames": "ingest.frames", "proxies": "decode.proxies"},
+        ),
         StepSpec(
             id="align",
             operator="align",
@@ -19,6 +25,7 @@ FIXED = PipelineTemplate(
                 "frames": "ingest.frames",
                 "analysis": "analyze.analysis",
                 "selection": "project.selection",
+                "mask": "segment.mask",
             },
         ),
         StepSpec(
@@ -28,9 +35,33 @@ FIXED = PipelineTemplate(
                 "frames": "ingest.frames",
                 "proxies": "decode.proxies",
                 "transforms": "align.transforms",
+                "mask": "segment.mask",
             },
         ),
-        StepSpec(id="export", operator="export", inputs={"image": "stack.image"}),
+        StepSpec(
+            id="ground",
+            operator="stack_ground",
+            inputs={
+                "frames": "ingest.frames",
+                "proxies": "decode.proxies",
+                "mask": "segment.mask",
+                "selection": "project.selection",
+            },
+        ),
+        StepSpec(
+            id="compose",
+            operator="compose",
+            inputs={
+                "sky": "stack.image",
+                "sky_coverage": "stack.coverage",
+                "ground": "ground.image",
+                "mask": "segment.mask",
+                "transforms": "align.transforms",
+                "frames": "ingest.frames",
+                "proxies": "decode.proxies",
+            },
+        ),
+        StepSpec(id="export", operator="export", inputs={"image": "compose.image"}),
     ],
 )
 

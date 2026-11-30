@@ -34,6 +34,7 @@ from tentaikansoku.pipeline.alignment import CameraSpec, TransformSet, Transform
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
 from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames, WhiteBalance
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.segmentation import SkyMask
 
 Normalization = Literal["none", "additive", "additive_scale"]
 Interpolation = Literal["lanczos4", "cubic", "linear"]
@@ -92,20 +93,33 @@ def _warp_frame(
     chunk: int,
     white_balance: WhiteBalance,
     interpolation: Interpolation,
+    mask_path: str | None = None,
 ) -> None:
-    """计算进程中执行：解码一帧并重采样到基准帧，写入 zarr 的第 ``index`` 层。"""
+    """计算进程中执行：解码一帧并重采样到基准帧，写入 zarr 的第 ``index`` 层。
+
+    给出 ``mask_path`` 时，源位置落在地景上的样本记为无效（不进入天空堆栈）。
+    """
     index, source, spec = item
     image = load_linear_u16(Path(source), white_balance=white_balance)
     transform = spec.to_core(camera)
+    mask = None
+    if mask_path is not None:
+        mask = np.load(mask_path).astype(np.float32) / 255.0
     arr = zarr.open_array(store, mode="r+")
     for y0, y1, block in warp_strips(
-        image, transform, width, height, strip=chunk, interpolation=interpolation
+        image,
+        transform,
+        width,
+        height,
+        strip=chunk,
+        interpolation=interpolation,
+        source_mask=mask,
     ):
         arr[index, y0:y1] = block
     workers.log("debug", "已重采样", frame=Path(source).name)
 
 
-def _stack_tile(
+def stack_tile(
     tile: tuple[int, int, int, int],
     *,
     store: str,
@@ -115,8 +129,12 @@ def _stack_tile(
     kappa: float,
     result_path: str,
     coverage_path: str,
+    row_offset: int = 0,
 ) -> None:
-    """计算进程中执行：合并一块并写入结果文件（memmap，各块互不重叠）。"""
+    """计算进程中执行：合并一块并写入结果文件（memmap，各块互不重叠）。
+
+    ``tile`` 是 zarr 中的坐标；写入结果时行号加 ``row_offset``（地景堆栈只存地景以下的行）。
+    """
     y0, y1, x0, x1 = tile
     raw = np.asarray(zarr.open_array(store, mode="r")[:, y0:y1, x0:x1], dtype=np.uint16)
     data = raw.astype(np.float32) / np.float32(65535.0)
@@ -126,30 +144,41 @@ def _stack_tile(
     data[raw == 0] = np.nan
     result, count = combine(data, method, kappa=kappa)
     out = np.load(result_path, mmap_mode="r+")
-    out[y0:y1, x0:x1] = result
+    out[y0 + row_offset : y1 + row_offset, x0:x1] = result
     out.flush()
     cov = np.load(coverage_path, mmap_mode="r+")
-    cov[y0:y1, x0:x1] = count
+    cov[y0 + row_offset : y1 + row_offset, x0:x1] = count
     cov.flush()
 
 
-def _tile_size(params: StackParams, ctx: OpContext, n_frames: int) -> int:
-    if params.tile_size:
-        return params.tile_size
+def choose_tile_size(requested: int, ctx: OpContext, n_frames: int) -> int:
+    """合并阶段的块边长：``requested`` 非 0 时直接使用，否则按内存上限与帧数反推。"""
+    if requested:
+        return requested
     per_worker = ctx.memory_budget / max(1, ctx.parallelism)
     side = math.sqrt(per_worker / (n_frames * _TILE_BYTES_PER_SAMPLE))
     # 上限 512：块多一些，各进程负载更均衡
     return int(min(512, max(128, side // 64 * 64)))
 
 
-def _normalization(
-    proxies: ProxyFrames, ids: list[str], reference: str, mode: Normalization
+def normalization_terms(
+    proxies: ProxyFrames,
+    ids: list[str],
+    reference: str,
+    mode: Normalization,
+    region: npt.NDArray[np.bool_] | None = None,
 ) -> tuple[list[list[float]], list[list[float]]]:
-    """由代理图估计各帧各通道的背景（中值）与离散度（MAD），对齐到基准帧。"""
+    """由代理图估计各帧各通道的背景（中值）与离散度（MAD），对齐到基准帧。
+
+    ``region`` 为代理分辨率的布尔图，只在其中统计（天空堆栈用天空、地景堆栈用地景）。
+    """
     by_id = {p.id: p for p in proxies.frames}
     stats: dict[str, tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]] = {}
     for fid in ids:
-        data = np.load(proxies.path(by_id[fid].file)).reshape(-1, 3).astype(np.float64) / 65535.0
+        pixels = np.load(proxies.path(by_id[fid].file))
+        if region is not None and region.shape == pixels.shape[:2] and region.any():
+            pixels = pixels[region]
+        data = pixels.reshape(-1, 3).astype(np.float64) / 65535.0
         med = np.median(data, axis=0)
         mad = np.median(np.abs(data - med), axis=0)
         stats[fid] = (med, np.maximum(mad, 1e-7))
@@ -164,7 +193,7 @@ def _normalization(
     return scales, offsets
 
 
-def _downscale(image: npt.NDArray[np.float32], long_edge: int) -> npt.NDArray[np.float32]:
+def downscale(image: npt.NDArray[np.float32], long_edge: int) -> npt.NDArray[np.float32]:
     h, w = image.shape[:2]
     s = min(1.0, long_edge / max(h, w))
     if s >= 1.0:
@@ -173,7 +202,7 @@ def _downscale(image: npt.NDArray[np.float32], long_edge: int) -> npt.NDArray[np
     return np.asarray(cv2.resize(image, size, interpolation=cv2.INTER_AREA), dtype=np.float32)
 
 
-def _corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
+def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
     """3×3 九宫格：四角、四边中点与中心的 100% 裁切，检查全画面星点形状。"""
     h, w = image.shape[:2]
     c = min(_INSPECT, h // 3, w // 3)
@@ -193,7 +222,7 @@ def _corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2  # M3：地景样本不进入天空堆栈，归一化只统计天空
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
         "把对齐成功的帧按全分辨率重采样到基准帧并逐像素合并，提高信噪比、去除飞机与卫星轨迹。"
@@ -204,6 +233,7 @@ class StackSkyOperator(Operator[StackParams]):
         "frames": FrameIndex,
         "proxies": ProxyFrames,
         "transforms": TransformSet,
+        "mask": SkyMask,
     }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer, "coverage": ImageLayer}
 
@@ -213,6 +243,8 @@ class StackSkyOperator(Operator[StackParams]):
         index = get_input(inputs, "frames", FrameIndex)
         proxies = get_input(inputs, "proxies", ProxyFrames)
         transforms = get_input(inputs, "transforms", TransformSet)
+        mask = get_input(inputs, "mask", SkyMask)
+        mask_path = str(mask.path(mask.file)) if mask.has_ground else None
         sources = {f.id: f.source for f in index.frames}
         usable = [f for f in transforms.usable() if f.id in sources and f.transform is not None]
         if not usable:
@@ -220,7 +252,7 @@ class StackSkyOperator(Operator[StackParams]):
         n = len(usable)
         width, height = transforms.width, transforms.height
         method = resolve_method(params.method, n)
-        tile = _tile_size(params, ctx, n)
+        tile = choose_tile_size(params.tile_size, ctx, n)
         warp_parallel = max(1, int(ctx.memory_budget // (width * height * _WARP_BYTES_PER_PIXEL)))
         ctx.log.info(
             "开始堆栈",
@@ -253,10 +285,12 @@ class StackSkyOperator(Operator[StackParams]):
                 chunk=tile,
                 white_balance=proxies.settings.white_balance,
                 interpolation=params.interpolation,
+                mask_path=mask_path,
             )
             ids = [f.id for f in usable]
-            scales, offsets = _normalization(
-                proxies, ids, transforms.reference, params.normalization
+            sky_region = mask.load() >= 0.9 if mask.has_ground else None
+            scales, offsets = normalization_terms(
+                proxies, ids, transforms.reference, params.normalization, sky_region
             )
             result_path = ctx.workdir / "result.npy"
             coverage_path = ctx.workdir / "coverage.npy"
@@ -272,7 +306,7 @@ class StackSkyOperator(Operator[StackParams]):
                 for x in range(0, width, tile)
             ]
             ctx.map(
-                _stack_tile,
+                stack_tile,
                 tiles,
                 label="合并",
                 store=str(store),
@@ -289,10 +323,10 @@ class StackSkyOperator(Operator[StackParams]):
             shutil.rmtree(store, ignore_errors=True)
 
         result = np.load(result_path, mmap_mode="r")
-        ctx.preview("result", auto_stretch(_downscale(np.asarray(result), _PREVIEW_LONG_EDGE)))
-        ctx.preview("corners", _corner_inspector(np.asarray(result)))
+        ctx.preview("result", auto_stretch(downscale(np.asarray(result), _PREVIEW_LONG_EDGE)))
+        ctx.preview("corners", corner_inspector(np.asarray(result)))
         coverage = np.load(coverage_path, mmap_mode="r")
-        cov_small = _downscale(np.asarray(coverage, dtype=np.float32), _PREVIEW_LONG_EDGE)
+        cov_small = downscale(np.asarray(coverage, dtype=np.float32), _PREVIEW_LONG_EDGE)
         ctx.preview("coverage", (np.clip(cov_small / n, 0, 1) * 255).astype(np.uint8))
         ctx.metric("frames_stacked", n)
         if gain is not None:

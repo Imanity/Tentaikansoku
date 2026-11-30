@@ -11,6 +11,7 @@ import numpy as np
 from tentaikansoku.core.io import source_kind
 from tentaikansoku.pipeline.alignment import TransformSet
 from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, ProxyFrames
+from tentaikansoku.pipeline.segmentation import SkyMask
 from tentaikansoku.services.artifact_reader import ArtifactReader
 from tentaikansoku.services.errors import InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
@@ -135,6 +136,7 @@ class FrameService:
         decode = snap.resolve("decode", "proxies")
         analyze = snap.resolve("analyze", "analysis")
         align = snap.resolve("align", "transforms")
+        segment = snap.resolve("segment", "mask")
         index, proxies, analysis = ingest.artifact, decode.artifact, analyze.artifact
         transforms = align.artifact
         selection = project.file.selection
@@ -210,7 +212,16 @@ class FrameService:
             result.recommended_reference = analysis.recommended_reference
         if isinstance(transforms, TransformSet):
             result.aligned_reference = transforms.reference
+        mask = segment.artifact
+        if isinstance(mask, SkyMask) and mask.overlay and mask.has_ground:
+            result.mask_overlay_url = (
+                f"/api/projects/{project.id}/mask/overlay.png?key={segment.key}"
+            )
+            result.mask_fresh = segment.fresh
         return result
+
+    def mask_overlay_file(self, project: OpenProject, key: str) -> Path:
+        return self._artifact_file(project, key, "overlay.png")
 
     # ---------------------------------------------------------------- 文件
     def thumbnail_file(self, project: OpenProject, frame_id: str, key: str) -> Path:
