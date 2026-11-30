@@ -22,3 +22,6 @@ class ResizeObserverStub {
   disconnect() {}
 }
 window.ResizeObserver = ResizeObserverStub;
+
+// jsdom 没有实现滚动
+Element.prototype.scrollIntoView = () => {};

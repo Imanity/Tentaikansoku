@@ -1,0 +1,180 @@
+"""M4：流星识别 → 天空堆栈剔除瞬态目标 → 合成后贴回流星；审核只重算贴回与导出。"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from fastapi.testclient import TestClient
+
+from tentaikansoku.core.align.transform import RotationTransform
+from tentaikansoku.testing.files import SyntheticExif, write_synthetic_jpeg
+from tentaikansoku.testing.synthetic import (
+    RenderOptions,
+    SkySpec,
+    Transient,
+    TransientSpec,
+    plan_transients,
+    sky_frame,
+    sky_truth,
+    transient_layer,
+)
+
+from .api_helpers import create_project, run_and_wait
+
+# 与真实代理图（长边约 2000 像素）接近的尺度：JPEG 半尺寸解码后代理图为 640 × 420
+SPEC = SkySpec(
+    1280,
+    840,
+    focal_35mm=14.0,
+    k1=-0.02,
+    interval_s=30.0,
+    n_stars=3000,
+    seed=4,
+    trees=3,
+    render=RenderOptions(psf_sigma=1.3, gradient=0.0, read_noise=0.004),
+)
+N, STEP = 9, 6
+TRANSIENTS = plan_transients(
+    SPEC, N, TransientSpec(meteors=3, planes=0, satellites=1, seed=2, meteor_peak=(0.12, 0.25))
+)
+
+
+def _write_sequence(folder: Path) -> None:
+    folder.mkdir()
+    for i in range(N):
+        frame = sky_frame(i * STEP, SPEC)[0] + transient_layer(SPEC, i * STEP, _at(i))
+        seconds = 12 + i * STEP * 30
+        exif = SyntheticExif(
+            datetime_original=f"2026:08:12 20:{seconds // 60:02d}:{seconds % 60:02d}",
+            focal_35mm=14,
+        )
+        write_synthetic_jpeg(folder / f"SKY_{i:03d}.jpg", frame, exif=exif)
+
+
+def _at(i: int) -> list[Transient]:
+    """瞬态目标按照片序号排布（sky_frame 的帧号是 i × STEP）。"""
+    return [
+        Transient(t.kind, tuple(f * STEP for f in t.frames), t.segments, t.peak)
+        for t in TRANSIENTS
+        if i in t.frames
+    ]
+
+
+def _to_reference(seg: tuple[float, float, float, float], frame: int, ref: int) -> np.ndarray:
+    r = sky_truth(SPEC, frame * STEP, reference=ref * STEP).rotation
+    x, y = RotationTransform(SPEC.camera, r).to_reference(np.array(seg[0::2]), np.array(seg[1::2]))
+    return np.array([x[0], y[0], x[1], y[1]])
+
+
+def _near(c: dict[str, Any], seg: np.ndarray) -> bool:
+    cx, cy = (c["x0"] + c["x1"]) / 2, (c["y0"] + c["y1"]) / 2
+    x0, y0, x1, y1 = seg
+    length = math.hypot(x1 - x0, y1 - y0)
+    ux, uy = (x1 - x0) / length, (y1 - y0) / length
+    perp = abs(-(cx - x0) * uy + (cy - y0) * ux)
+    along = (cx - x0) * ux + (cy - y0) * uy
+    return perp < 12 and -20 < along < length + 20
+
+
+def _line_mean(image: np.ndarray, seg: np.ndarray) -> float:
+    x0, y0, x1, y1 = seg
+    s = np.linspace(0.2, 0.8, 40)
+    xs = np.round(x0 + (x1 - x0) * s).astype(int)
+    ys = np.round(y0 + (y1 - y0) * s).astype(int)
+    return float(np.asarray(image[ys, xs], dtype=np.float32).mean())
+
+
+def _image(root: Path, key: str) -> np.ndarray:
+    return np.load(root / "cache" / "artifacts" / key / "result.npy", mmap_mode="r")
+
+
+def test_meteors_are_rejected_from_stack_and_pasted(client: TestClient, workspace: Path) -> None:
+    assert sum(t.kind == "meteor" for t in TRANSIENTS) == 3
+    photos = workspace / "photos"
+    _write_sequence(photos)
+    project = create_project(client, workspace, template=None)
+    pid, root = project["id"], Path(project["path"])
+    client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    client.put(f"/api/projects/{pid}/review-policy", json={"policy": "never"})
+    assert run_and_wait(client, pid, timeout=240)["status"] == "done"
+
+    frames = client.get(f"/api/projects/{pid}/frames").json()
+    ref = next(f["index"] for f in frames["frames"] if f["id"] == frames["aligned_reference"])
+    listing = client.get(f"/api/projects/{pid}/meteors").json()
+    assert listing["fresh"]
+    assert listing["frames_checked"] == N
+    candidates = listing["candidates"]
+
+    meteor_segments = []
+    for t in TRANSIENTS:
+        for frame, seg in zip(t.frames, t.segments, strict=True):
+            ref_seg = _to_reference(seg, frame, ref)
+            hits = [c for c in candidates if c["frame_index"] == frame and _near(c, ref_seg)]
+            if t.kind == "meteor":
+                assert hits, f"流星漏检：第 {frame} 帧"
+                assert hits[0]["kind"] == "meteor"
+                assert hits[0]["accepted"]
+                meteor_segments.append((ref_seg, hits[0]))
+            else:
+                assert all(c["kind"] != "meteor" for c in hits)
+                assert not any(c["accepted"] for c in hits)
+    crop = client.get(meteor_segments[0][1]["crop_url"])
+    assert crop.headers["content-type"] == "image/jpeg"
+
+    # 全部候选（流星与卫星）都从天空堆栈中剔除
+    rejected_segments = [
+        e["payload"]["value"]
+        for e in client.get(f"/api/projects/{pid}/events").json()
+        if e["type"] == "metric"
+        and e["step"] == "stack"
+        and e["payload"]["name"] == "rejected_segments"
+    ]
+    assert rejected_segments
+    assert rejected_segments[-1] >= len(meteor_segments) + 1
+    steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    sky = _image(root, steps["stack"]["cache_key"])
+    final = _image(root, steps["paste"]["cache_key"])
+    composed = _image(root, steps["compose"]["cache_key"])
+    # 贴回后的结果在流星处明显更亮；合成图的天空就是天空堆栈
+    for seg, _ in meteor_segments:
+        lifted = _line_mean(final, seg) - _line_mean(composed, seg)
+        assert lifted > 0.05
+        assert abs(_line_mean(sky, seg) - _line_mean(composed, seg)) < 0.02
+
+    # 否决第一颗流星：只重算贴回与导出，结果中不再有它
+    rejected_seg, rejected = meteor_segments[0]
+    client.put(
+        f"/api/projects/{pid}/inputs/meteor-review",
+        json={"decisions": {rejected["id"]: "reject"}},
+    )
+    stale = {s["id"]: s["status"] for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    assert [s for s, status in stale.items() if status != "done"] == ["paste", "export"]
+    export = client.get(f"/api/projects/{pid}/steps/export/params").json()["values"]
+    client.put(f"/api/projects/{pid}/steps/export/params", json={**export, "meteor_layer": True})
+    assert run_and_wait(client, pid, timeout=240)["status"] == "done"
+    steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    final = _image(root, steps["paste"]["cache_key"])
+    assert abs(_line_mean(final, rejected_seg) - _line_mean(composed, rejected_seg)) < 0.01
+    listing = client.get(f"/api/projects/{pid}/meteors").json()
+    entry = next(c for c in listing["candidates"] if c["id"] == rejected["id"])
+    assert (entry["decision"], entry["accepted"]) == ("reject", False)
+    names = {f["name"] for f in client.get(f"/api/projects/{pid}/results").json()["exports"]}
+    assert "meteors_linear_16bit.tif" in names
+
+
+def test_meteor_review_validation(client: TestClient, workspace: Path) -> None:
+    pid = create_project(client, workspace, template=None)["id"]
+    url = f"/api/projects/{pid}/inputs/meteor-review"
+    assert client.put(url, json={"decisions": {"0123456789ab": "accept"}}).status_code == 200
+    assert client.get(url).json() == {"decisions": {"0123456789ab": "accept"}}
+    bad = client.put(url, json={"decisions": {"../x": "accept"}})
+    assert bad.json()["error"]["message_key"] == "errors.invalid_meteor_id"
+    assert client.put(url, json={"decisions": {"0123456789ab": "maybe"}}).status_code == 422
+    assert client.get(f"/api/projects/{pid}/meteors").json()["candidates"] == []
+    events = client.get(f"/api/projects/{pid}/events").json()
+    assert any(
+        e["type"] == "user.input" and e["payload"]["kind"] == "meteor_review" for e in events
+    )

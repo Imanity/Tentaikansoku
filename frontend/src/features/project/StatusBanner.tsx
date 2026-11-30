@@ -18,6 +18,7 @@ interface StatusBannerProps {
   onSelectFrame: (frameId: string) => void;
   onEditMask: () => void;
   onShowQuality: () => void;
+  onShowMeteors: () => void;
 }
 
 /**
@@ -34,6 +35,7 @@ export function StatusBanner({
   onSelectFrame,
   onEditMask,
   onShowQuality,
+  onShowMeteors,
 }: StatusBannerProps) {
   const { t } = useTranslation();
   const logs = useEventStore((s) => s.logs);
@@ -111,6 +113,11 @@ export function StatusBanner({
           {review.operator === 'segment' && (
             <Button size="compact-sm" variant="default" onClick={onEditMask}>
               {t('banner.editMask')}
+            </Button>
+          )}
+          {review.operator === 'meteor_detect' && (
+            <Button size="compact-sm" variant="default" onClick={onShowMeteors}>
+              {t('banner.reviewMeteors')}
             </Button>
           )}
           {review.operator === 'align' && (

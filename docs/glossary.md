@@ -62,6 +62,12 @@
 | 去星图 | starless | 去掉星点后的图像 |
 | 流星贴回 | meteor paste-back | 将各帧中的流星合成到最终图像上 |
 | 瞬态目标 | transient | 只在个别帧出现的目标：流星、飞机、卫星 |
+| 流星候选 | meteor candidate | 流星识别找到的一条线状瞬态目标（线段几何、类别、置信度、裁剪图）；不论类别都从天空堆栈中剔除 |
+| 跨帧轨迹 | track | 相邻帧中沿同一直线首尾相接、匀速前进的线段，判为飞机或卫星（流星只出现在一帧） |
+| 拒绝掩膜 | rejection mask | 天空堆栈时不参与合并的区域：沿流星候选线段的窄带 |
+| 流星审核 | meteor review | 对候选的人工接受 / 否决（项目输入 `project.meteor_review`），只影响贴回与导出 |
+| 流星图层 | meteor layer | 只含贴回流星的 RGBA 16-bit TIFF，背景透明，供后期软件单独调整 |
+| 局部噪声 σ | local noise | 逐块估计的残差噪声水平；流星检测的阈值以它为单位，光害区不会因噪声大而误检 |
 | 星轨 | star trails | 不对齐、取最大值叠加得到的星点轨迹 |
 | 跟踪 / 赤道仪 | tracking / equatorial mount | 随天球转动以抵消周日运动的拍摄方式 |
 | 全景拼接 | panorama stitching | 多面板合成为大视场图像 |

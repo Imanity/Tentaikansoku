@@ -442,6 +442,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/meteors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Meteors
+         * @description 流星识别的候选（分类、置信度、裁剪图）与生效的接受状态。
+         */
+        get: operations["listMeteors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/meteors/{key}/crops/{candidate}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Crop */
+        get: operations["getMeteorCrop"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/inputs/meteor-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Meteor Review
+         * @description 流星审核结果（项目输入 ``project.meteor_review``），含当前候选中已不存在的记录。
+         */
+        get: operations["getMeteorReview"];
+        /**
+         * Set Meteor Review
+         * @description 整体替换流星审核结果：只让流星贴回与导出过期（堆栈不受影响）。
+         */
+        put: operations["setMeteorReview"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/results": {
         parameters: {
             query?: never;
@@ -1052,6 +1113,90 @@ export interface components {
              */
             strokes: components["schemas"]["MaskStroke"][];
         };
+        /** MeteorEntry */
+        MeteorEntry: {
+            /** Id */
+            id: string;
+            /** Frame Id */
+            frame_id: string;
+            /** Frame Name */
+            frame_name: string;
+            /** Frame Index */
+            frame_index: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "meteor" | "plane" | "satellite" | "other";
+            /** Confidence */
+            confidence: number;
+            /** Track */
+            track?: number | null;
+            /** Accept Default */
+            accept_default: boolean;
+            /** X0 */
+            x0: number;
+            /** Y0 */
+            y0: number;
+            /** X1 */
+            x1: number;
+            /** Y1 */
+            y1: number;
+            /** Width */
+            width: number;
+            /** Snr */
+            snr: number;
+            /** Peak Snr */
+            peak_snr: number;
+            /** Reasons */
+            reasons?: string[];
+            /**
+             * Decision
+             * @description 人工审核结果
+             */
+            decision?: ("accept" | "reject") | null;
+            /**
+             * Accepted
+             * @description 生效的结果：是否贴回（人工审核优先，其次按自动接受规则）
+             */
+            accepted: boolean;
+            /** Crop Url */
+            crop_url?: string | null;
+        };
+        /** MeteorList */
+        MeteorList: {
+            /** Candidates */
+            candidates?: components["schemas"]["MeteorEntry"][];
+            /**
+             * Frames Checked
+             * @default 0
+             */
+            frames_checked?: number;
+            /**
+             * Fresh
+             * @description 是否为当前参数下的识别结果
+             * @default false
+             */
+            fresh?: boolean;
+            /**
+             * Auto Accept
+             * @description 流星贴回是否自动接受高置信度流星
+             * @default true
+             */
+            auto_accept?: boolean;
+            /**
+             * Decisions Count
+             * @default 0
+             */
+            decisions_count?: number;
+        };
+        /** MeteorReviewInfo */
+        MeteorReviewInfo: {
+            /** Decisions */
+            decisions: {
+                [key: string]: "accept" | "reject";
+            };
+        };
         /** MetricEvent */
         MetricEvent: {
             /**
@@ -1325,6 +1470,16 @@ export interface components {
              * @description 全部蒙版笔刷（按绘制顺序），整体替换；空列表表示清除
              */
             strokes?: components["schemas"]["MaskStroke"][];
+        };
+        /** SetMeteorReviewRequest */
+        SetMeteorReviewRequest: {
+            /**
+             * Decisions
+             * @description 候选 ID → accept / reject；整体替换，没有记录的候选按自动规则处理
+             */
+            decisions?: {
+                [key: string]: "accept" | "reject";
+            };
         };
         /** SetPresetRequest */
         SetPresetRequest: {
@@ -1618,7 +1773,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "sources" | "selection" | "mask_strokes" | "preset" | "review";
+            kind: "sources" | "selection" | "mask_strokes" | "preset" | "review" | "meteor_review";
             /** Summary */
             summary?: {
                 [key: string]: unknown;
@@ -3015,6 +3170,244 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StarsInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listMeteors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeteorList"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMeteorCrop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                key: string;
+                candidate: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMeteorReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeteorReviewInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setMeteorReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMeteorReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeteorReviewInfo"];
                 };
             };
             /** @description 请求不合法 */

@@ -75,14 +75,12 @@ def test_review_policies(client: TestClient, workspace: Path) -> None:
     pid = _project(client, workspace, frames=3)
     url = f"/api/projects/{pid}/review-policy"
 
-    # 「总是」：每个可审核步骤都停一次（天地分离、星点对齐）
+    # 「总是」：每个可审核步骤都停一次（天地分离、星点对齐、流星识别）
     assert client.put(url, json={"policy": "always"}).json()["review_policy"] == "always"
-    assert run_and_wait(client, pid, timeout=180)["status"] == "paused"
-    assert _finished(client, pid)["review_step"] == "segment"
-    client.post(f"/api/projects/{pid}/steps/segment/approve")
-    assert run_and_wait(client, pid, timeout=180)["status"] == "paused"
-    assert _finished(client, pid)["review_step"] == "align"
-    client.post(f"/api/projects/{pid}/steps/align/approve")
+    for step in ("segment", "align", "meteors"):
+        assert run_and_wait(client, pid, timeout=180)["status"] == "paused"
+        assert _finished(client, pid)["review_step"] == step
+        client.post(f"/api/projects/{pid}/steps/{step}/approve")
     assert run_and_wait(client, pid, timeout=180)["status"] == "done"
 
     # 「从不」：不显示待审核

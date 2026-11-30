@@ -20,6 +20,7 @@ from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.cache import ArtifactCache
 from tentaikansoku.pipeline.frames import SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError
+from tentaikansoku.pipeline.meteors import MeteorReviewInput
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.presets import (
     DEFAULT_PRESETS,
@@ -471,7 +472,13 @@ def project_inputs(project_file: ProjectFile) -> dict[str, Artifact]:
         excluded=list(project_file.selection.excluded), reference=project_file.selection.reference
     )
     strokes = MaskStrokesInput(strokes=list(project_file.mask_strokes))
-    return {"sources": sources, "selection": selection, "mask_strokes": strokes}
+    review = MeteorReviewInput(decisions=dict(project_file.meteor_review))
+    return {
+        "sources": sources,
+        "selection": selection,
+        "mask_strokes": strokes,
+        "meteor_review": review,
+    }
 
 
 def _derive_status(key: str, cached: bool, state: StepStateRow | None) -> StepStatus:

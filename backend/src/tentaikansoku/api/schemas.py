@@ -53,6 +53,13 @@ class SetReviewPolicyRequest(BaseModel):
     )
 
 
+class SetMeteorReviewRequest(BaseModel):
+    decisions: dict[str, Literal["accept", "reject"]] = Field(
+        default_factory=dict,
+        description="候选 ID → accept / reject；整体替换，没有记录的候选按自动规则处理",
+    )
+
+
 class SetPresetRequest(BaseModel):
     preset: str = Field(description="预设 ID，须适用于项目的模板（见 GET /presets）")
 

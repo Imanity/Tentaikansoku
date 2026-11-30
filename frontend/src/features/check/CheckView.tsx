@@ -14,8 +14,9 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { withToken } from '@/api/token';
-import type { FrameList, StepInfo, StepStatus } from '@/api/types';
+import type { FrameList, MeteorList, StepInfo, StepStatus } from '@/api/types';
 import { effectiveReference } from '@/features/frames/frameModel';
+import { summarize } from '@/features/meteors/meteorModel';
 import { useEventStore } from '@/stores/eventStore';
 
 const LOW_CONFIDENCE = 0.5;
@@ -24,9 +25,11 @@ interface CheckViewProps {
   steps: StepInfo[];
   statusOf: (step: StepInfo) => StepStatus;
   list: FrameList | undefined;
+  meteors: MeteorList | undefined;
   onEditMask: () => void;
   onShowMask: () => void;
   onShowQuality: () => void;
+  onShowMeteors: () => void;
   onSelectFrame: (frameId: string) => void;
 }
 
@@ -35,9 +38,11 @@ export default function CheckView({
   steps,
   statusOf,
   list,
+  meteors,
   onEditMask,
   onShowMask,
   onShowQuality,
+  onShowMeteors,
   onSelectFrame,
 }: CheckViewProps) {
   const { t } = useTranslation();
@@ -45,6 +50,9 @@ export default function CheckView({
   const live = useEventStore((s) => s.previews);
   const segment = steps.find((s) => s.operator === 'segment');
   const align = steps.find((s) => s.operator === 'align');
+  const detect = steps.find((s) => s.operator === 'meteor_detect');
+  const meteorPreview = detect ? previewUrl(detect, 'meteors', live[detect.id]?.meteors) : null;
+  const meteorSummary = summarize(meteors?.candidates ?? []);
 
   const maskPreview = segment ? previewUrl(segment, 'mask', live[segment.id]?.mask) : null;
   const seg = segment ? (metrics[segment.id] ?? {}) : {};
@@ -133,20 +141,43 @@ export default function CheckView({
             </>
           }
         />
-        <Card withBorder padding="sm" opacity={0.55}>
-          <Group gap="xs" mb="xs">
-            <IconMeteor size={18} />
-            <Text fw={600} size="sm">
-              {t('check.meteor.title')}
-            </Text>
-            <Badge size="xs" color="gray" variant="light">
-              {t('check.meteor.later')}
-            </Badge>
-          </Group>
-          <Text size="sm" c="dimmed">
-            {t('check.meteor.body')}
-          </Text>
-        </Card>
+        {detect && (
+          <CheckCard
+            icon={<IconMeteor size={18} />}
+            title={t('check.meteor.title')}
+            step={detect}
+            status={statusOf(detect)}
+            lowConfidence={meteorSummary.pending > 0}
+            image={meteorPreview}
+            facts={[
+              meteors &&
+                meteors.frames_checked !== undefined &&
+                meteors.frames_checked > 0 &&
+                t('check.meteor.frames', { count: meteors.frames_checked }),
+              meteors &&
+                t('check.meteor.counts', {
+                  meteor: meteorSummary.counts.meteor,
+                  transient: meteorSummary.counts.transient,
+                  other: meteorSummary.counts.other,
+                }),
+              meteors &&
+                t('check.meteor.accepted', {
+                  accepted: meteorSummary.accepted,
+                  pending: meteorSummary.pending,
+                  reviewed: meteorSummary.reviewed,
+                }),
+            ]}
+            actions={
+              <Button
+                size="compact-sm"
+                leftSection={<IconMeteor size={14} />}
+                onClick={onShowMeteors}
+              >
+                {t('check.meteor.review')}
+              </Button>
+            }
+          />
+        )}
       </SimpleGrid>
     </ScrollArea>
   );

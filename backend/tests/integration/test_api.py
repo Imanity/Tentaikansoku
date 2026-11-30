@@ -77,9 +77,11 @@ def test_create_open_and_recent(client: TestClient, workspace: Path) -> None:
         "analyze",
         "segment",
         "align",
+        "meteors",
         "stack",
         "ground",
         "compose",
+        "paste",
         "export",
     ]
     assert [s["id"] for s in project["steps"]] == steps

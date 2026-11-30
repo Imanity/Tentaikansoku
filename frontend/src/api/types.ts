@@ -32,6 +32,11 @@ export type PresetInfo = Schemas['PresetInfo'];
 export type ReviewPolicy = NonNullable<ProjectSummary['review_policy']>;
 export type MaskStrokeLabel = MaskStroke['label'];
 export type MaskStrokesInfo = Schemas['MaskStrokesInfo'];
+export type MeteorList = Schemas['MeteorList'];
+export type MeteorEntry = Schemas['MeteorEntry'];
+export type MeteorKind = MeteorEntry['kind'];
+export type MeteorDecision = NonNullable<MeteorEntry['decision']>;
+export type MeteorReviewInfo = Schemas['MeteorReviewInfo'];
 
 export type ProjectEvent =
   | Schemas['JobStartedEvent']

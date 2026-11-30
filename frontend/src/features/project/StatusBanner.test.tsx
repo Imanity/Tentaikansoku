@@ -44,6 +44,7 @@ function setup(steps: StepInfo[], running = false) {
     onSelectFrame: vi.fn(),
     onEditMask: vi.fn(),
     onShowQuality: vi.fn(),
+    onShowMeteors: vi.fn(),
   };
   renderWithProviders(
     <StatusBanner

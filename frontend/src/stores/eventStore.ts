@@ -152,6 +152,15 @@ export function needsFramesRefresh(ev: ProjectEvent): boolean {
   return ev.type === 'step.status' && ['done', 'cached'].includes(ev.payload.status);
 }
 
+/**
+ * 需要刷新流星候选的事件：步骤产出新结果、其他输入变化。本页面自己的审核修改已乐观更新，
+ * 不再重新拉取（连续按键时避免旧结果闪回）；AI 等其他来源的审核仍会刷新。
+ */
+export function needsMeteorsRefresh(ev: ProjectEvent): boolean {
+  if (ev.type === 'user.input') return ev.payload.kind !== 'meteor_review' || ev.actor !== 'user';
+  return needsFramesRefresh(ev);
+}
+
 interface EventStore extends EventData {
   connection: ConnectionState;
   reset: (projectId: string) => void;

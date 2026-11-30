@@ -42,11 +42,13 @@ class ResultService:
         info = ResultsInfo()
         layer_name: ResultLayerName
         for layer_name, operator_id in (
-            ("compose", "compose"),
+            ("compose", "meteor_paste"),
             ("sky", "stack_sky"),
             ("ground", "stack_ground"),
         ):
             image = snap.resolve(operator_id, "image")
+            if layer_name == "compose" and image.artifact is None:  # 没有流星贴回步骤的模板
+                image = snap.resolve("compose", "image")
             if isinstance(image.artifact, ImageLayer) and image.key is not None:
                 info.layers.append(
                     ResultImage(

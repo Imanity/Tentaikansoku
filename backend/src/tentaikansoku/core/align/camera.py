@@ -48,6 +48,23 @@ class CameraModel:
     def _factor(self, r2: Float64Array) -> Float64Array:
         return 1.0 + self.k1 * r2 + self.k2 * r2 * r2
 
+    @property
+    def max_r2(self) -> float:
+        """畸变多项式保持单调的最大 ``r²``（没有折返时为 inf）。
+
+        径向映射 ``r·(1 + k1·r² + k2·r⁴)`` 的导数 ``1 + 3·k1·u + 5·k2·u²``（``u = r²``）
+        第一次变为 0 处开始折返：例如桶形畸变（k1 < 0）下，远在视场外的方向会被映射回画面内。
+        """
+        a, b = 5.0 * self.k2, 3.0 * self.k1
+        if a == 0.0:
+            return -1.0 / b if b < 0.0 else math.inf
+        disc = b * b - 4.0 * a
+        if disc < 0.0:
+            return math.inf
+        sq = math.sqrt(disc)
+        roots = [u for u in ((-b - sq) / (2.0 * a), (-b + sq) / (2.0 * a)) if u > 0.0]
+        return min(roots) if roots else math.inf
+
     def distort(self, xn: Float64Array, yn: Float64Array) -> tuple[Float64Array, Float64Array]:
         s = self._factor(xn * xn + yn * yn)
         return xn * s, yn * s
@@ -73,10 +90,17 @@ class CameraModel:
         return rays
 
     def ray_to_pixel(self, rays: Float64Array) -> tuple[Float64Array, Float64Array]:
-        """方向向量 ``(N, 3)`` → 像素；位于相机后方（z ≤ 0）的点返回 NaN。"""
+        """方向向量 ``(N, 3)`` → 像素。
+
+        位于相机后方（z ≤ 0）或超出畸变模型单调范围（见 :attr:`max_r2`）的点返回 NaN。
+        """
         z = rays[:, 2]
         safe = np.where(z > 1e-9, z, np.nan)
         xn, yn = rays[:, 0] / safe, rays[:, 1] / safe
+        limit = self.max_r2
+        if math.isfinite(limit):
+            folded = xn * xn + yn * yn >= limit
+            xn, yn = np.where(folded, np.nan, xn), np.where(folded, np.nan, yn)
         xd, yd = self.distort(xn, yn)
         return xd * self.focal_px + self.cx, yd * self.focal_px + self.cy
 

@@ -2,7 +2,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { needsFramesRefresh, needsSummaryRefresh, useEventStore } from '@/stores/eventStore';
+import {
+  needsFramesRefresh,
+  needsMeteorsRefresh,
+  needsSummaryRefresh,
+  useEventStore,
+} from '@/stores/eventStore';
 
 import { queryKeys } from './queries';
 import { getToken } from './token';
@@ -41,6 +46,10 @@ export function useProjectEvents(projectId: string | undefined): void {
         void queryClient.invalidateQueries({ queryKey: queryKeys.frames(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.sources(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.results(projectId) });
+      }
+      if (batch.some(needsMeteorsRefresh)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.meteors(projectId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.meteorReview(projectId) });
       }
       if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'mask_strokes')) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.maskStrokes(projectId) });

@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
 import { useProjectEvents } from '@/api/events';
-import { useCancelJob, useFrames, useProject } from '@/api/queries';
+import { useCancelJob, useFrames, useMeteors, useProject } from '@/api/queries';
 import type { StepInfo, StepStatus } from '@/api/types';
 import { neighbour } from '@/features/frames/frameModel';
 import { FramesPanel } from '@/features/frames/FramesPanel';
@@ -42,8 +42,17 @@ const FrameViewer = lazy(() => import('@/features/frames/FrameViewer'));
 const QualityChart = lazy(() => import('@/features/frames/QualityChart'));
 const ResultView = lazy(() => import('@/features/results/ResultView'));
 const CheckView = lazy(() => import('@/features/check/CheckView'));
+const MeteorView = lazy(() => import('@/features/meteors/MeteorView'));
 
-type CenterView = 'frame' | 'quality' | 'check' | 'result' | 'preview';
+type CenterView = 'frame' | 'quality' | 'check' | 'meteors' | 'result' | 'preview';
+const CENTER_VIEWS: readonly CenterView[] = [
+  'frame',
+  'quality',
+  'check',
+  'meteors',
+  'result',
+  'preview',
+];
 const SHOW_STARS_KEY = 'tks.viewer.showStars';
 const SHOW_MASK_KEY = 'tks.viewer.showMask';
 
@@ -64,7 +73,9 @@ export function ProjectPage() {
   const setLogsOpen = useLogFilterStore((s) => s.setOpen);
   const hasFrames = project.data?.steps.some((s) => s.operator === 'ingest') ?? false;
   const hasResult = project.data?.steps.some((s) => s.operator === 'stack_sky') ?? false;
+  const hasMeteors = project.data?.steps.some((s) => s.operator === 'meteor_detect') ?? false;
   const frames = useFrames(projectId, hasFrames);
+  const meteors = useMeteors(projectId, hasMeteors);
   const [frameId, setFrameId] = useState<string | null>(null);
   const [view, setView] = useState<CenterView | null>(null);
   const [showStars, setShowStars] = useState(() => readLocal(SHOW_STARS_KEY) === 'true');
@@ -112,7 +123,8 @@ export function ProjectPage() {
     onNavigate: stepFrame,
     onToggleStars: toggleStars,
     onToggleMask: toggleMask,
-    enabled: hasFrames && centerView !== 'preview',
+    // 流星视图里方向键用于在候选间移动
+    enabled: hasFrames && centerView !== 'preview' && centerView !== 'meteors',
   });
 
   if (project.isPending) {
@@ -192,9 +204,9 @@ export function ProjectPage() {
               // 让方向键回到帧切换，而不是在视图按钮间移动
               (document.activeElement as HTMLElement | null)?.blur();
             }}
-            data={(['frame', 'quality', 'check', 'result', 'preview'] as const)
-              .filter((v) => v === 'preview' || (v === 'result' ? hasResult : hasFrames))
-              .map((v) => ({ value: v, label: t(`viewer.tabs.${v}`) }))}
+            data={CENTER_VIEWS.filter((v) =>
+              tabAvailable(v, { hasFrames, hasResult, hasMeteors }),
+            ).map((v) => ({ value: v, label: t(`viewer.tabs.${v}`) }))}
           />
         </div>
         <div className={classes.banner}>
@@ -210,6 +222,7 @@ export function ProjectPage() {
             onSelectFrame={goToFrame}
             onEditMask={editMask}
             onShowQuality={() => setView('quality')}
+            onShowMeteors={() => setView('meteors')}
           />
         </div>
         <div className={classes.centerBody}>
@@ -244,11 +257,15 @@ export function ProjectPage() {
                 steps={summary.steps}
                 statusOf={statusOf}
                 list={frameList}
+                meteors={meteors.data}
                 onEditMask={editMask}
                 onShowMask={showMaskOnFrame}
                 onShowQuality={() => setView('quality')}
+                onShowMeteors={() => setView('meteors')}
                 onSelectFrame={goToFrame}
               />
+            ) : centerView === 'meteors' ? (
+              <MeteorView projectId={projectId} onSelectFrame={goToFrame} />
             ) : centerView === 'result' ? (
               <ResultView
                 projectId={projectId}
@@ -312,4 +329,20 @@ export function ProjectPage() {
       </section>
     </div>
   );
+}
+
+function tabAvailable(
+  view: CenterView,
+  has: { hasFrames: boolean; hasResult: boolean; hasMeteors: boolean },
+): boolean {
+  switch (view) {
+    case 'preview':
+      return true;
+    case 'result':
+      return has.hasResult;
+    case 'meteors':
+      return has.hasMeteors;
+    default:
+      return has.hasFrames;
+  }
 }

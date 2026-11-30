@@ -178,7 +178,7 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
               leftSection={<IconDownload size={14} />}
               title={`${file.name} · ${formatBytes(file.size)}`}
             >
-              {file.format === 'jpeg' ? 'JPEG' : 'TIFF 16-bit'}
+              {t(`result.formats.${file.format}`, { defaultValue: file.name })}
             </Button>
           ))}
         </Group>

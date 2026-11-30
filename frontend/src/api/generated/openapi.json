@@ -1896,6 +1896,321 @@
         }
       }
     },
+    "/api/projects/{project_id}/meteors": {
+      "get": {
+        "tags": [
+          "meteors"
+        ],
+        "summary": "List Meteors",
+        "description": "流星识别的候选（分类、置信度、裁剪图）与生效的接受状态。",
+        "operationId": "listMeteors",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeteorList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/meteors/{key}/crops/{candidate}.jpg": {
+      "get": {
+        "tags": [
+          "meteors"
+        ],
+        "summary": "Get Crop",
+        "operationId": "getMeteorCrop",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "candidate",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{12}$",
+              "title": "Candidate"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/inputs/meteor-review": {
+      "get": {
+        "tags": [
+          "meteors"
+        ],
+        "summary": "Get Meteor Review",
+        "description": "流星审核结果（项目输入 ``project.meteor_review``），含当前候选中已不存在的记录。",
+        "operationId": "getMeteorReview",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeteorReviewInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "meteors"
+        ],
+        "summary": "Set Meteor Review",
+        "description": "整体替换流星审核结果：只让流星贴回与导出过期（堆栈不受影响）。",
+        "operationId": "setMeteorReview",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMeteorReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeteorReviewInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/results": {
       "get": {
         "tags": [
@@ -3942,6 +4257,196 @@
         ],
         "title": "MaskStrokesInfo"
       },
+      "MeteorEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "frame_id": {
+            "type": "string",
+            "title": "Frame Id"
+          },
+          "frame_name": {
+            "type": "string",
+            "title": "Frame Name"
+          },
+          "frame_index": {
+            "type": "integer",
+            "title": "Frame Index"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "meteor",
+              "plane",
+              "satellite",
+              "other"
+            ],
+            "title": "Kind"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "track": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track"
+          },
+          "accept_default": {
+            "type": "boolean",
+            "title": "Accept Default"
+          },
+          "x0": {
+            "type": "number",
+            "title": "X0"
+          },
+          "y0": {
+            "type": "number",
+            "title": "Y0"
+          },
+          "x1": {
+            "type": "number",
+            "title": "X1"
+          },
+          "y1": {
+            "type": "number",
+            "title": "Y1"
+          },
+          "width": {
+            "type": "number",
+            "title": "Width"
+          },
+          "snr": {
+            "type": "number",
+            "title": "Snr"
+          },
+          "peak_snr": {
+            "type": "number",
+            "title": "Peak Snr"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "accept",
+                  "reject"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision",
+            "description": "人工审核结果"
+          },
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted",
+            "description": "生效的结果：是否贴回（人工审核优先，其次按自动接受规则）"
+          },
+          "crop_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crop Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "frame_id",
+          "frame_name",
+          "frame_index",
+          "kind",
+          "confidence",
+          "accept_default",
+          "x0",
+          "y0",
+          "x1",
+          "y1",
+          "width",
+          "snr",
+          "peak_snr",
+          "accepted"
+        ],
+        "title": "MeteorEntry"
+      },
+      "MeteorList": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/MeteorEntry"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "frames_checked": {
+            "type": "integer",
+            "title": "Frames Checked",
+            "default": 0
+          },
+          "fresh": {
+            "type": "boolean",
+            "title": "Fresh",
+            "description": "是否为当前参数下的识别结果",
+            "default": false
+          },
+          "auto_accept": {
+            "type": "boolean",
+            "title": "Auto Accept",
+            "description": "流星贴回是否自动接受高置信度流星",
+            "default": true
+          },
+          "decisions_count": {
+            "type": "integer",
+            "title": "Decisions Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "MeteorList"
+      },
+      "MeteorReviewInfo": {
+        "properties": {
+          "decisions": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "accept",
+                "reject"
+              ]
+            },
+            "type": "object",
+            "title": "Decisions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decisions"
+        ],
+        "title": "MeteorReviewInfo"
+      },
       "MetricEvent": {
         "properties": {
           "seq": {
@@ -4513,6 +5018,24 @@
         },
         "type": "object",
         "title": "SetMaskStrokesRequest"
+      },
+      "SetMeteorReviewRequest": {
+        "properties": {
+          "decisions": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "accept",
+                "reject"
+              ]
+            },
+            "type": "object",
+            "title": "Decisions",
+            "description": "候选 ID → accept / reject；整体替换，没有记录的候选按自动规则处理"
+          }
+        },
+        "type": "object",
+        "title": "SetMeteorReviewRequest"
       },
       "SetPresetRequest": {
         "properties": {
@@ -5189,7 +5712,8 @@
               "selection",
               "mask_strokes",
               "preset",
-              "review"
+              "review",
+              "meteor_review"
             ],
             "title": "Kind"
           },

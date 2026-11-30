@@ -9,6 +9,9 @@ import type {
   MaskStroke,
   MaskStrokeLabel,
   MaskStrokesInfo,
+  MeteorDecision,
+  MeteorList,
+  MeteorReviewInfo,
   ProjectSummary,
   ReviewPolicy,
   StarsInfo,
@@ -26,6 +29,8 @@ export const queryKeys = {
   stars: (url: string) => ['stars', url] as const,
   results: (projectId: string) => ['results', projectId] as const,
   maskStrokes: (projectId: string) => ['maskStrokes', projectId] as const,
+  meteors: (projectId: string) => ['meteors', projectId] as const,
+  meteorReview: (projectId: string) => ['meteorReview', projectId] as const,
   presets: ['presets'] as const,
   allStepParams: (projectId: string) => ['stepParams', projectId] as const,
 };
@@ -148,6 +153,34 @@ export function useMaskStrokes(projectId: string, enabled = true) {
             params: { path: { project_id: projectId } },
           }),
         ),
+      ),
+    enabled,
+  });
+}
+
+/** 流星识别的候选与生效的接受状态。 */
+export function useMeteors(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.meteors(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/meteors', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    enabled,
+  });
+}
+
+/** 流星审核结果（项目输入 project.meteor_review），含当前候选中已不存在的记录。 */
+export function useMeteorReview(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.meteorReview(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/inputs/meteor-review', {
+          params: { path: { project_id: projectId } },
+        }),
       ),
     enabled,
   });
@@ -335,6 +368,74 @@ export function useSetMaskStrokes(projectId: string) {
       void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
     },
   });
+}
+
+/**
+ * 审核流星候选：立即更新候选列表（乐观），再按顺序提交整份审核结果。
+ * decision 为 null 表示撤销人工审核、恢复自动规则。审核结果未加载时不做任何事（返回 false），
+ * 避免用不完整的记录覆盖已有审核。
+ */
+export function useDecideMeteor(projectId: string) {
+  const qc = useQueryClient();
+  const listKey = queryKeys.meteors(projectId);
+  const reviewKey = queryKeys.meteorReview(projectId);
+  const mutation = useMutation({
+    // 同一项目的提交串行执行：后一次提交总是包含前一次的修改
+    scope: { id: `meteor-review:${projectId}` },
+    mutationFn: (decisions: Record<string, MeteorDecision>) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/inputs/meteor-review', {
+          params: { path: { project_id: projectId } },
+          body: { decisions },
+        }),
+      ),
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: listKey });
+      void qc.invalidateQueries({ queryKey: reviewKey });
+    },
+  });
+  const decide = (
+    id: string,
+    decision: MeteorDecision | null,
+    options?: { onError?: (error: unknown) => void },
+  ): boolean => {
+    const current = qc.getQueryData<MeteorReviewInfo>(reviewKey);
+    if (!current) return false;
+    const next = withDecision(current.decisions, id, decision);
+    qc.setQueryData<MeteorReviewInfo>(reviewKey, { decisions: next });
+    const list = qc.getQueryData<MeteorList>(listKey);
+    if (list) qc.setQueryData<MeteorList>(listKey, applyMeteorReview(list, next));
+    mutation.mutate(next, { onError: options?.onError });
+    return true;
+  };
+  return { decide, isPending: mutation.isPending };
+}
+
+export function withDecision(
+  decisions: Record<string, MeteorDecision>,
+  id: string,
+  decision: MeteorDecision | null,
+): Record<string, MeteorDecision> {
+  const next = Object.fromEntries(Object.entries(decisions).filter(([key]) => key !== id));
+  if (decision !== null) next[id] = decision;
+  return next;
+}
+
+/** 与后端 MeteorCandidates.accepted 相同的规则：人工审核优先，其次自动接受高置信度流星。 */
+export function applyMeteorReview(
+  list: MeteorList,
+  decisions: Record<string, MeteorDecision>,
+): MeteorList {
+  const auto = list.auto_accept ?? true;
+  return {
+    ...list,
+    decisions_count: Object.keys(decisions).length,
+    candidates: (list.candidates ?? []).map((c) => {
+      const decision = decisions[c.id] ?? null;
+      const accepted = decision === 'accept' || (decision === null && auto && c.accept_default);
+      return { ...c, decision, accepted };
+    }),
+  };
 }
 
 /** 修改剔除 / 基准帧：乐观更新帧列表，失败时回滚。 */

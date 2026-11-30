@@ -41,6 +41,7 @@ from tentaikansoku.pipeline.alignment import (
 )
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
 from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames, WhiteBalance
+from tentaikansoku.pipeline.meteors import MeteorCandidates, RejectSegment
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
 from tentaikansoku.pipeline.segmentation import SkyMask
 
@@ -91,8 +92,29 @@ class StackParams(BaseModel):
     )
 
 
+def reject_band(
+    block: npt.NDArray[np.uint16], y0: int, segments: list[RejectSegment]
+) -> npt.NDArray[np.uint16]:
+    """把条带 ``[y0, y0 + 块高)`` 中落在剔除区域（线段带，基准帧坐标）内的样本记为无效（0）。"""
+    if not segments:
+        return block
+    h, w = block.shape[:2]
+    canvas = np.zeros((h, w), dtype=np.uint8)
+    shift = 4
+    for x0, ya, x1, yb, half in segments:
+        if max(ya, yb) + half < y0 or min(ya, yb) - half >= y0 + h:
+            continue
+        p0 = (round(x0 * 16), round((ya - y0) * 16))
+        p1 = (round(x1 * 16), round((yb - y0) * 16))
+        cv2.line(canvas, p0, p1, 1, max(1, round(2 * half)), cv2.LINE_8, shift)
+    if canvas.any():
+        block = block.copy()
+        block[canvas > 0] = 0
+    return block
+
+
 def _warp_frame(
-    item: tuple[int, str, TransformSpec],
+    item: tuple[int, str, TransformSpec, list[RejectSegment]],
     *,
     store: str,
     camera: CameraSpec | None,
@@ -106,9 +128,10 @@ def _warp_frame(
 ) -> None:
     """计算进程中执行：解码一帧并重采样到基准帧，写入 zarr 的第 ``index`` 层。
 
-    给出 ``mask_path`` 时，源位置落在地景上的样本记为无效（不进入天空堆栈）。
+    给出 ``mask_path`` 时，源位置落在地景上的样本记为无效（不进入天空堆栈）；
+    ``item`` 中的剔除区域（该帧的流星、飞机、卫星等瞬态目标）同样记为无效。
     """
-    index, source, spec = item
+    index, source, spec, rejects = item
     image = load_linear_u16(Path(source), white_balance=white_balance, hot_pixels=hot_pixels)
     transform = spec.to_core(camera)
     mask = None
@@ -124,8 +147,8 @@ def _warp_frame(
         interpolation=interpolation,
         source_mask=mask,
     ):
-        arr[index, y0:y1] = block
-    workers.log("debug", "已重采样", frame=Path(source).name)
+        arr[index, y0:y1] = reject_band(block, y0, rejects)
+    workers.log("debug", "已重采样", frame=Path(source).name, rejected=len(rejects))
 
 
 class ProgressivePreview:
@@ -293,11 +316,11 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 3  # M3：只用天空样本；解码时修复热像素
+    version: ClassVar[int] = 4  # M4：剔除流星识别找到的瞬态目标
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
-        "把对齐成功的帧按全分辨率重采样到基准帧并逐像素合并，提高信噪比、去除飞机与卫星轨迹。"
-        "按内存上限分块执行。尚未使用天空蒙版，地景会模糊（M3 起天地分别堆栈）。"
+        "把对齐成功的帧按全分辨率重采样到基准帧，只用天空样本逐像素合并，提高信噪比。"
+        "流星识别找到的流星、飞机、卫星轨迹不参与合并（流星在合成后贴回）。按内存上限分块执行。"
     )
     params_model = StackParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
@@ -305,6 +328,7 @@ class StackSkyOperator(Operator[StackParams]):
         "proxies": ProxyFrames,
         "transforms": TransformSet,
         "mask": SkyMask,
+        "meteors": MeteorCandidates,
     }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer, "coverage": ImageLayer}
 
@@ -315,6 +339,8 @@ class StackSkyOperator(Operator[StackParams]):
         proxies = get_input(inputs, "proxies", ProxyFrames)
         transforms = get_input(inputs, "transforms", TransformSet)
         mask = get_input(inputs, "mask", SkyMask)
+        rejects = get_input(inputs, "meteors", MeteorCandidates).rejections()
+        ctx.metric("rejected_segments", sum(len(v) for v in rejects.values()))
         mask_path = str(mask.path(mask.file)) if mask.has_ground else None
         sources = {f.id: f.source for f in index.frames}
         usable = [f for f in transforms.usable() if f.id in sources and f.transform is not None]
@@ -349,7 +375,11 @@ class StackSkyOperator(Operator[StackParams]):
         try:
             ctx.map(
                 _warp_frame,
-                [(i, sources[f.id], f.transform) for i, f in enumerate(usable) if f.transform],
+                [
+                    (i, sources[f.id], f.transform, rejects.get(f.id, []))
+                    for i, f in enumerate(usable)
+                    if f.transform
+                ],
                 label="解码与重采样",
                 on_result=progressive.add,
                 max_parallel=warp_parallel,

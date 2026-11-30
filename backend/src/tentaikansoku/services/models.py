@@ -164,6 +164,40 @@ class FrameSelectionInfo(BaseModel):
     reference: str | None
 
 
+class MeteorEntry(BaseModel):
+    id: str
+    frame_id: str
+    frame_name: str
+    frame_index: int
+    kind: Literal["meteor", "plane", "satellite", "other"]
+    confidence: float
+    track: int | None = None
+    accept_default: bool
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    width: float
+    snr: float
+    peak_snr: float
+    reasons: list[str] = Field(default_factory=list)
+    decision: Literal["accept", "reject"] | None = Field(None, description="人工审核结果")
+    accepted: bool = Field(description="生效的结果：是否贴回（人工审核优先，其次按自动接受规则）")
+    crop_url: str | None = None
+
+
+class MeteorList(BaseModel):
+    candidates: list[MeteorEntry] = Field(default_factory=list)
+    frames_checked: int = 0
+    fresh: bool = Field(False, description="是否为当前参数下的识别结果")
+    auto_accept: bool = Field(True, description="流星贴回是否自动接受高置信度流星")
+    decisions_count: int = 0
+
+
+class MeteorReviewInfo(BaseModel):
+    decisions: dict[str, Literal["accept", "reject"]]
+
+
 class MaskStrokesInfo(BaseModel):
     strokes: list[MaskStroke] = Field(description="蒙版笔刷（按绘制顺序），归一化坐标")
 

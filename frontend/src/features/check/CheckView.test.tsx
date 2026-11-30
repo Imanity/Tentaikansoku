@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import type { FrameEntry, FrameList, StepInfo } from '@/api/types';
+import { candidate } from '@/features/meteors/testing';
 import { CompareLayer } from '@/features/results/CompareLayer';
 import { ViewerOverlay } from '@/features/viewer/viewerOverlay';
 import { useEventStore } from '@/stores/eventStore';
@@ -71,6 +72,7 @@ describe('CheckView', () => {
       onEditMask: vi.fn(),
       onShowMask: vi.fn(),
       onShowQuality: vi.fn(),
+      onShowMeteors: vi.fn(),
       onSelectFrame: vi.fn(),
     };
     renderWithProviders(
@@ -78,9 +80,21 @@ describe('CheckView', () => {
         steps={[
           step('segment', 'segment', { status: 'needs_review', review_reason: '置信度较低' }),
           step('align', 'align'),
+          step('meteors', 'meteor_detect'),
         ]}
         statusOf={(s) => s.status}
         list={list}
+        meteors={{
+          candidates: [
+            candidate('a'),
+            candidate('b', { accept_default: false, accepted: false }),
+            candidate('c', { kind: 'plane', accepted: false }),
+          ],
+          frames_checked: 9,
+          fresh: true,
+          auto_accept: true,
+          decisions_count: 0,
+        }}
         {...handlers}
       />,
     );
@@ -95,6 +109,11 @@ describe('CheckView', () => {
     expect(handlers.onEditMask).toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: '查看基准帧' }));
     expect(handlers.onSelectFrame).toHaveBeenCalledWith(frame(1).id);
+
+    expect(screen.getByText('流星 2 · 飞机 / 卫星 1 · 其他 0')).toBeInTheDocument();
+    expect(screen.getByText('将贴回 1 颗 · 待确认 1 · 已人工审核 0')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '审核流星' }));
+    expect(handlers.onShowMeteors).toHaveBeenCalled();
   });
 });
 

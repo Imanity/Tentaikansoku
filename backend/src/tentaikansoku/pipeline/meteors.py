@@ -1,0 +1,107 @@
+"""流星相关产物：候选列表（meteor_detect）、审核结果（项目输入）、流星图层（meteor_paste）。"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping
+from typing import ClassVar, Literal
+
+from pydantic import BaseModel, Field
+
+from tentaikansoku.pipeline.artifacts import Artifact, register_artifact
+from tentaikansoku.storage.project_file import MeteorDecision
+
+MeteorKind = Literal["meteor", "plane", "satellite", "other"]
+RejectSegment = tuple[float, float, float, float, float]
+"""``(x0, y0, x1, y1, 半宽)``，全分辨率基准帧坐标。"""
+
+
+class MeteorCandidate(BaseModel):
+    """一条线状候选。几何为对齐后的基准帧坐标（全分辨率像素）。"""
+
+    id: str = Field(description="由帧 ID 与几何生成的稳定 ID；审核结果按它记录")
+    frame_id: str
+    frame_index: int = Field(description="在帧列表中的序号（按拍摄时间，从 0 开始）")
+    kind: MeteorKind
+    confidence: float
+    track: int | None = Field(None, description="跨帧关联的移动目标编号（飞机 / 卫星）")
+    accept_default: bool = Field(description="没有人工审核时是否贴回（高置信度的流星）")
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    width: float = Field(description="线宽（全分辨率像素）")
+    snr: float
+    peak_snr: float
+    reasons: list[str] = Field(default_factory=list)
+    crop: str | None = Field(None, description="审核用的裁剪图（该帧原图，相对产物目录）")
+
+    def reject_segment(self) -> RejectSegment:
+        """堆栈时剔除的带状区域：线宽的 1.5 倍，至少 6 像素半宽。"""
+        return (self.x0, self.y0, self.x1, self.y1, max(6.0, 1.5 * self.width))
+
+
+def candidate_id(frame_id: str, x0: float, y0: float, x1: float, y1: float) -> str:
+    """稳定 ID：端点按坐标排序后取整到 8 像素，避免方向符号与亚像素差异导致变化。"""
+    a, b = sorted([(round(x0 / 8), round(y0 / 8)), (round(x1 / 8), round(y1 / 8))])
+    key = f"{frame_id}:{a[0]},{a[1]}:{b[0]},{b[1]}"
+    return hashlib.blake2b(key.encode(), digest_size=6).hexdigest()
+
+
+@register_artifact
+class MeteorCandidates(Artifact):
+    """``meteor_detect`` 的输出：全部线状候选（含分类与置信度）。"""
+
+    kind: ClassVar[str] = "meteor_candidates"
+    width: int = Field(description="基准帧全分辨率宽度")
+    height: int
+    frames_checked: int = Field(0, description="参与检测的帧数")
+    candidates: list[MeteorCandidate] = Field(default_factory=list)
+
+    def rejections(self) -> dict[str, list[RejectSegment]]:
+        """各帧要从天空堆栈中剔除的区域：全部候选（任何类别），与审核结果无关。"""
+        out: dict[str, list[RejectSegment]] = {}
+        for c in self.candidates:
+            out.setdefault(c.frame_id, []).append(c.reject_segment())
+        return out
+
+    def accepted(
+        self, decisions: Mapping[str, MeteorDecision], *, auto_accept: bool
+    ) -> list[MeteorCandidate]:
+        """要贴回的流星：人工接受的，加上（``auto_accept`` 时）未被否决的高置信度流星。"""
+        out = []
+        for c in self.candidates:
+            decision = decisions.get(c.id)
+            if decision == "accept" or (decision is None and auto_accept and c.accept_default):
+                out.append(c)
+        return out
+
+
+@register_artifact
+class MeteorReviewInput(Artifact):
+    """项目输入 ``project.meteor_review``：用户对候选的接受 / 否决（候选 ID → 决定）。"""
+
+    kind: ClassVar[str] = "meteor_review"
+    decisions: dict[str, MeteorDecision] = Field(default_factory=dict)
+
+
+class MeteorPatch(BaseModel):
+    """贴回的一颗流星：基准帧坐标中的外接框与对应的图像块文件。"""
+
+    candidate: str
+    x: int
+    y: int
+    width: int
+    height: int
+    file: str
+
+
+@register_artifact
+class MeteorLayer(Artifact):
+    """``meteor_paste`` 的流星图层：只保存各流星的图像块（线性 RGB，背景为 0），导出时拼成整幅。"""
+
+    kind: ClassVar[str] = "meteor_layer"
+    width: int
+    height: int
+    gain: float = Field(1.0, description="贴回时的亮度倍数（图层 = 图像块 × gain）")
+    patches: list[MeteorPatch] = Field(default_factory=list)

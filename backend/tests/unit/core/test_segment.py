@@ -118,6 +118,13 @@ def test_mask_resampling_helpers() -> None:
         mask, np.array([100.0, 100.0, -50.0]), np.array([10.0, 90.0, 10.0]), 200, 100
     )
     np.testing.assert_allclose(values, [1.0, 0.0, 0.0], atol=1e-6)
+    # 大网格（超过 cv2.remap 32767 的单边上限，如长流星的外接框）保持形状
+    gx, gy = np.meshgrid(np.arange(0, 200, 0.5), np.arange(0, 100, 0.25))
+    grid = sample_mask(mask, gx, gy, 200, 100)
+    assert grid.shape == gx.shape
+    assert gx.size > 32767
+    assert grid[40, 10] == pytest.approx(1.0)
+    assert grid[360, 390] == pytest.approx(0.0)
     eroded = erode_sky(mask, 2)
     assert eroded[2, 10] == 1.0
     assert eroded[4, 10] == 0.0

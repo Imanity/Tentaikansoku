@@ -13,6 +13,8 @@ from tentaikansoku.pipeline.operators.demo import DemoGenerateOperator, DemoStac
 from tentaikansoku.pipeline.operators.export import ExportOperator
 from tentaikansoku.pipeline.operators.ground import StackGroundOperator
 from tentaikansoku.pipeline.operators.ingest import IngestOperator
+from tentaikansoku.pipeline.operators.meteor_detect import MeteorDetectOperator
+from tentaikansoku.pipeline.operators.meteor_paste import MeteorPasteOperator
 from tentaikansoku.pipeline.operators.segment import SegmentOperator
 from tentaikansoku.pipeline.operators.stack import StackSkyOperator
 
@@ -22,9 +24,11 @@ BUILTIN_OPERATORS: list[type[Operator[Any]]] = [
     AnalyzeOperator,
     SegmentOperator,
     AlignOperator,
+    MeteorDetectOperator,
     StackSkyOperator,
     StackGroundOperator,
     ComposeOperator,
+    MeteorPasteOperator,
     ExportOperator,
     DemoGenerateOperator,
     DemoStackOperator,

@@ -35,6 +35,9 @@ MAX_STROKE_POINTS = 5000
 _COORD_MARGIN = 0.25  # 允许笔刷略超出画面，便于涂到边缘
 
 
+MeteorDecision = Literal["accept", "reject"]
+
+
 class MaskStroke(BaseModel):
     """蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。
 
@@ -84,6 +87,9 @@ class ProjectFile(BaseModel):
     )
     approved_reviews: list[str] = Field(
         default_factory=list, description="用户审核通过的步骤结果（缓存键），按时间先后"
+    )
+    meteor_review: dict[str, MeteorDecision] = Field(
+        default_factory=dict, description="流星候选的人工审核：候选 ID → accept / reject"
     )
     mask_strokes: list[MaskStroke] = Field(
         default_factory=list,

@@ -459,6 +459,9 @@ def mask_rows(
     return np.asarray(cv2.remap(mask, map_x, map_y, cv2.INTER_LINEAR), dtype=np.float32)
 
 
+_REMAP_COLS = 4096
+
+
 def sample_mask(
     mask: Float32Array,
     x: npt.ArrayLike,
@@ -466,17 +469,24 @@ def sample_mask(
     full_width: int,
     full_height: int,
 ) -> Float32Array:
-    """在全分辨率坐标 ``(x, y)`` 处双线性采样蒙版；画面外为 0。"""
+    """在全分辨率坐标 ``(x, y)`` 处双线性采样蒙版；画面外为 0。``x`` / ``y`` 可为任意形状。"""
     mh, mw = mask.shape
     xs = np.asarray(x, dtype=np.float32)
     ys = np.asarray(y, dtype=np.float32)
     shape = xs.shape
-    mx = ((xs.ravel() + 0.5) * (mw / full_width) - 0.5).reshape(1, -1)
-    my = ((ys.ravel() + 0.5) * (mh / full_height) - 0.5).reshape(1, -1)
-    mx = np.nan_to_num(mx, nan=-1e6).astype(np.float32)
-    my = np.nan_to_num(my, nan=-1e6).astype(np.float32)
+    n = xs.size
+    # cv2.remap 要求映射的宽、高都小于 32767：把坐标排成宽度不超过 _REMAP_COLS 的二维表
+    cols = max(1, min(n, _REMAP_COLS))
+    rows = -(-n // cols)
+    pad = rows * cols - n
+
+    def grid(v: npt.NDArray[np.float32], scale: float) -> npt.NDArray[np.float32]:
+        m = np.nan_to_num((v.ravel() + 0.5) * scale - 0.5, nan=-1e6)
+        return np.pad(m, (0, pad), constant_values=-1e6).reshape(rows, cols).astype(np.float32)
+
+    mx, my = grid(xs, mw / full_width), grid(ys, mh / full_height)
     out = cv2.remap(mask, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-    return np.asarray(out, dtype=np.float32).reshape(shape)
+    return np.asarray(out, dtype=np.float32).ravel()[:n].reshape(shape)
 
 
 def erode_sky(mask: Float32Array, pixels: float) -> Float32Array:

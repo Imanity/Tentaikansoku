@@ -24,6 +24,8 @@ class Preset:
     params: StepOverrides = field(default_factory=dict)
     max_focal_35mm: float | None = None
     """推荐条件：35mm 等效焦距不超过此值时推荐（None 表示不限，作为兜底）。"""
+    auto: bool = True
+    """是否参与按焦距自动推荐（流星雨等场景预设由用户手动选择）。"""
 
 
 FIXED_WIDE = Preset(
@@ -45,7 +47,22 @@ FIXED_STANDARD = Preset(
     params={"align": {"model": "auto", "fit_distortion": False}},
 )
 
-PRESETS: dict[str, Preset] = {p.id: p for p in (FIXED_WIDE, FIXED_STANDARD)}
+METEOR_SHOWER = Preset(
+    id="meteor_shower",
+    template="fixed",
+    title="流星雨",
+    description="流星雨等数百张的连续拍摄：流星识别更灵敏、自动贴回的门槛更低，并另存单独的流星图层，"
+    "方便在后期软件中调整。对齐同「固定机位·广角」。",
+    params={
+        "align": {"model": "auto", "fit_distortion": True},
+        "meteors": {"sensitivity": 3.5, "accept_confidence": 0.6},
+        "paste": {"auto_accept": True},
+        "export": {"meteor_layer": True},
+    },
+    auto=False,
+)
+
+PRESETS: dict[str, Preset] = {p.id: p for p in (FIXED_WIDE, FIXED_STANDARD, METEOR_SHOWER)}
 DEFAULT_PRESETS: dict[str, str] = {"fixed": FIXED_WIDE.id}
 """模板 → 没有焦距信息时使用的预设。没有列出的模板不使用预设。"""
 
@@ -69,7 +86,7 @@ def recommend_preset(template: str, focal_35mm: float | None) -> Preset | None:
     if focal_35mm is None or focal_35mm <= 0:
         return PRESETS[default]
     ranked = sorted(
-        presets_for(template),
+        (p for p in presets_for(template) if p.auto),
         key=lambda p: float("inf") if p.max_focal_35mm is None else p.max_focal_35mm,
     )
     for preset in ranked:

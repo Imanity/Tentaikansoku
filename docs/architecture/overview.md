@@ -50,8 +50,8 @@
 | 抽象 | 说明 |
 |---|---|
 | `Operator[P]` | 处理单元。类属性：`id`、`version`、`Params`（Pydantic 模型）、`inputs` / `outputs`（产物类型声明）。方法：`run(ctx, inputs, params) -> outputs` |
-| `Artifact` | 有类型的产物：`FrameIndex`、`ProxyFrames`、`FrameAnalysis`（M1）、`SkyMask`、`TransformSet`、`MeteorCandidates`、`ImageLayer`、`Panorama`… 元数据写入缓存目录的 `manifest.json`，数据文件放在同一产物目录 |
-| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.selection`、`project.mask_strokes`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
+| `Artifact` | 有类型的产物：`FrameIndex`、`ProxyFrames`、`FrameAnalysis`（M1）、`SkyMask`、`TransformSet`、`MeteorCandidates` 与 `MeteorLayer`（M4）、`ImageLayer`、`Panorama`… 元数据写入缓存目录的 `manifest.json`，数据文件放在同一产物目录 |
+| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.selection`、`project.mask_strokes`、`project.meteor_review`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
 | `PipelineTemplate` | 场景模板（fixed / tracking / panorama / startrail）：定义步骤节点与连线 |
 | `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 项目输入。`plan(None)` 表示运行全部步骤（「运行」按钮的默认行为；同级分支如 decode 与 analyze 都会执行） |
 | `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入引用（上游 key/输出名，或 project/名称/内容哈希）, 分辨率级别)` |
@@ -207,13 +207,16 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 | GET | `/projects/{pid}/mask/overlay.png?key=` | 天空蒙版叠加图（M3，地景着色的 RGBA PNG，与帧显示图同尺寸）；帧列表给出地址 |
 | GET | `/projects/{pid}/images/{key}/{output}.dzi`、`…/{output}_files/{level}/{col}_{row}.jpg` | 全分辨率 DZI（自动拉伸显示）。首次请求时按条带生成全部瓦片，存于 `cache/tiles/` |
 | GET | `/projects/{pid}/exports/{key}/{name}` | 下载导出文件 |
+| GET | `/projects/{pid}/meteors` | 流星候选（M4）：分类、置信度、几何（全分辨率基准帧坐标）、裁剪图地址、人工审核结果与生效的接受状态；`fresh` 表示是否为当前参数下的识别结果 |
+| GET | `/projects/{pid}/meteors/{key}/crops/{id}.jpg` | 候选裁剪图（按产物缓存键长期缓存） |
+| GET / PUT | `/projects/{pid}/inputs/meteor-review` | 流星审核（M4）：`{decisions: {候选 ID: accept / reject}}`；PUT 整体替换，发布 `user.input` 事件，只让流星贴回与导出过期 |
 
 规划中：
 
 | 方法 | 路径 | 说明 | 里程碑 |
 |---|---|---|---|
 | GET | `/projects/{pid}/images/{aid}/histogram`、`/pixel` | 直方图、像素探针 | M1 收尾 / P1 |
-| GET / PUT | `/projects/{pid}/inputs/{kind}` | 其余用户输入（流星审核、面板分组…），形式同 `inputs/mask-strokes` | M4 / M6 |
+| GET / PUT | `/projects/{pid}/inputs/{kind}` | 其余用户输入（面板分组…），形式同 `inputs/mask-strokes` | M6 |
 | GET | `/settings` | 全局设置（内存上限、并行度、缓存位置） | M5 |
 
 约定：JSON 字段 `snake_case`；错误统一 `{ "error": { "code", "message_key", "params", "detail" } }`，前端按 `message_key` 翻译。

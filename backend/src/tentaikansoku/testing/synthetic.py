@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import numpy as np
@@ -534,3 +534,165 @@ def cfa_sequence(spec: CfaSpec) -> tuple[list[npt.NDArray[np.uint16]], CfaTruth]
         clean=clean0.astype(np.float32),
     )
     return frames, truth
+
+
+# ------------------------------------------------------------ 瞬态目标：流星、飞机、卫星（M4）
+TransientKind = Literal["meteor", "plane", "satellite"]
+Segment = tuple[float, float, float, float]
+"""线段 ``(x0, y0, x1, y1)``，像素坐标（该帧的相机坐标系）。"""
+
+
+@dataclass(frozen=True)
+class Transient:
+    """一个瞬态目标及其在各帧中的轨迹（真值）。"""
+
+    kind: TransientKind
+    frames: tuple[int, ...]
+    segments: tuple[Segment, ...]
+    """与 ``frames`` 一一对应。"""
+    peak: float
+    """线条中心的峰值亮度（线性，背景之上）。"""
+
+
+@dataclass(frozen=True)
+class TransientSpec:
+    meteors: int = 8
+    planes: int = 1
+    satellites: int = 2
+    seed: int = 0
+    meteor_peak: tuple[float, float] = (0.04, 0.25)
+    satellite_peak: tuple[float, float] = (0.03, 0.08)
+
+
+def _sky_interior(spec: SkySpec, margin: int) -> npt.NDArray[np.bool_]:
+    sky = sky_mask_truth(spec).astype(np.uint8)
+    k = 2 * margin + 1
+    inner = cv2.erode(sky, np.ones((k, k), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    return inner.astype(bool)
+
+
+def _inside(mask: npt.NDArray[np.bool_], x: float, y: float) -> bool:
+    h, w = mask.shape
+    xi, yi = round(x), round(y)
+    return 0 <= xi < w and 0 <= yi < h and bool(mask[yi, xi])
+
+
+def plan_transients(spec: SkySpec, n_frames: int, tspec: TransientSpec) -> list[Transient]:
+    """在天空区域随机安排流星（单帧）、卫星与飞机（连续多帧、同一直线首尾相接）。"""
+    rng = np.random.default_rng(tspec.seed)
+    inner = _sky_interior(spec, margin=max(8, spec.width // 60))
+    ys, xs = np.nonzero(inner)
+    w = spec.width
+    out: list[Transient] = []
+
+    def random_line(length: float) -> Segment | None:
+        for _ in range(200):
+            i = int(rng.integers(len(xs)))
+            x0, y0 = float(xs[i]), float(ys[i])
+            a = rng.uniform(0, 2 * math.pi)
+            x1, y1 = x0 + length * math.cos(a), y0 + length * math.sin(a)
+            if _inside(inner, x1, y1) and _inside(inner, (x0 + x1) / 2, (y0 + y1) / 2):
+                return (x0, y0, x1, y1)
+        return None
+
+    meteor_frames = rng.permutation(n_frames)
+    for k in range(tspec.meteors):
+        seg = random_line(rng.uniform(0.06, 0.22) * w)
+        if seg is not None:
+            frame = int(meteor_frames[k % n_frames])
+            out.append(
+                Transient("meteor", (frame,), (seg,), float(rng.uniform(*tspec.meteor_peak)))
+            )
+
+    def track(kind: TransientKind, count: int, peak: float) -> Transient | None:
+        for _ in range(200):
+            seg_len = rng.uniform(0.10, 0.18) * w
+            gap = 0.08 * seg_len  # 两帧之间的间隔（曝光间隙）
+            start = int(rng.integers(0, max(1, n_frames - count + 1)))
+            first = random_line(seg_len)
+            if first is None:
+                continue
+            x0, y0, x1, y1 = first
+            dx, dy = (x1 - x0) / seg_len, (y1 - y0) / seg_len
+            frames, segs = [], []
+            for j in range(count):
+                s0 = j * (seg_len + gap)
+                a = (x0 + dx * s0, y0 + dy * s0)
+                b = (a[0] + dx * seg_len, a[1] + dy * seg_len)
+                if not (_inside(inner, *a) and _inside(inner, *b)) or start + j >= n_frames:
+                    break
+                frames.append(start + j)
+                segs.append((a[0], a[1], b[0], b[1]))
+            if len(frames) >= 2:
+                return Transient(kind, tuple(frames), tuple(segs), peak)
+        return None
+
+    for _ in range(tspec.satellites):
+        sat = track("satellite", int(rng.integers(3, 6)), float(rng.uniform(*tspec.satellite_peak)))
+        if sat is not None:
+            out.append(sat)
+    for _ in range(tspec.planes):
+        plane = track("plane", int(rng.integers(3, 5)), 0.3)
+        if plane is not None:
+            out.append(plane)
+    return out
+
+
+def _splat_line(
+    canvas: Float64Array, seg: Segment, weights_fn: Any, density: float, offset: float = 0.0
+) -> None:
+    """沿线段按 0.5 像素间距撒点（双线性），``weights_fn(s)``（s ∈ [0, 1]）给出沿线的相对亮度。"""
+    x0, y0, x1, y1 = seg
+    length = math.hypot(x1 - x0, y1 - y0)
+    n = max(2, int(length * 2))
+    s = np.linspace(0.0, 1.0, n)
+    nx, ny = -(y1 - y0) / max(length, 1e-9), (x1 - x0) / max(length, 1e-9)
+    x = x0 + (x1 - x0) * s + nx * offset
+    y = y0 + (y1 - y0) * s + ny * offset
+    flux = np.asarray(weights_fn(s), dtype=np.float64) * density * (length / n)
+    h, w = canvas.shape
+    ok = (x >= 0) & (x < w - 1) & (y >= 0) & (y < h - 1)
+    x, y, flux = x[ok], y[ok], flux[ok]
+    xi, yi = np.floor(x).astype(np.intp), np.floor(y).astype(np.intp)
+    fx, fy = x - xi, y - yi
+    np.add.at(canvas, (yi, xi), flux * (1 - fx) * (1 - fy))
+    np.add.at(canvas, (yi, xi + 1), flux * fx * (1 - fy))
+    np.add.at(canvas, (yi + 1, xi), flux * (1 - fx) * fy)
+    np.add.at(canvas, (yi + 1, xi + 1), flux * fx * fy)
+
+
+def transient_layer(spec: SkySpec, index: int, transients: list[Transient]) -> Float32Array:
+    """第 ``index`` 帧中所有瞬态目标的亮度（无噪声），被地景遮挡的部分为 0。"""
+    canvas = np.zeros((spec.height, spec.width), dtype=np.float64)
+    sigma = spec.render.psf_sigma
+    line_norm = math.sqrt(2 * math.pi) * sigma  # 线密度 → 截面峰值
+    for t in transients:
+        if index not in t.frames:
+            continue
+        seg = t.segments[t.frames.index(index)]
+        if t.kind == "meteor":  # 中段亮、两端渐暗，末段常有爆闪
+
+            def hump(s: Float64Array) -> Float64Array:
+                return np.sin(np.pi * s) ** 1.5 + 0.6 * np.exp(-((s - 0.8) ** 2) / 0.004)
+
+            _splat_line(canvas, seg, hump, t.peak * line_norm)
+        elif t.kind == "satellite":  # 亮度均匀
+            _splat_line(canvas, seg, lambda s: np.ones_like(s), t.peak * line_norm)
+        else:  # 飞机：两条暗的航行灯线 + 周期性频闪亮点
+            for side in (-1.5, 1.5):
+                _splat_line(canvas, seg, lambda s: np.ones_like(s), 0.02 * line_norm, side)
+            x0, y0, x1, y1 = seg
+            length = math.hypot(x1 - x0, y1 - y0)
+            period = max(8.0, spec.width / 30)
+            for d in np.arange(period / 2, length, period):
+                f = d / length
+                cv2.circle(
+                    canvas,
+                    (round(x0 + (x1 - x0) * f), round(y0 + (y1 - y0) * f)),
+                    0,
+                    t.peak * 2 * math.pi * sigma * sigma,
+                    -1,
+                )
+    layer = cv2.GaussianBlur(canvas, (0, 0), sigma)
+    layer[~sky_mask_truth(spec)] = 0.0
+    return layer.astype(np.float32)

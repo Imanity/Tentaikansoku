@@ -1,0 +1,315 @@
+{
+  "template": "fixed",
+  "sources": [
+    "DSC06900.ARW",
+    "DSC06901.ARW",
+    "DSC06902.ARW",
+    "DSC06903.ARW",
+    "DSC06904.ARW",
+    "DSC06905.ARW",
+    "DSC06906.ARW",
+    "DSC06907.ARW",
+    "DSC06908.ARW",
+    "DSC06909.ARW",
+    "DSC06910.ARW",
+    "DSC06911.ARW",
+    "DSC06912.ARW",
+    "DSC06913.ARW",
+    "DSC06914.ARW",
+    "DSC06915.ARW",
+    "DSC06916.ARW",
+    "DSC06917.ARW",
+    "DSC06918.ARW",
+    "DSC06919.ARW",
+    "DSC06920.ARW",
+    "DSC06921.ARW",
+    "DSC06922.ARW",
+    "DSC06923.ARW",
+    "DSC06924.ARW",
+    "DSC06925.ARW",
+    "DSC06926.ARW",
+    "DSC06927.ARW",
+    "DSC06928.ARW",
+    "DSC06929.ARW"
+  ],
+  "steps": [
+    {
+      "id": "ingest",
+      "status": "done",
+      "duration_s": 2.54
+    },
+    {
+      "id": "decode",
+      "status": "done",
+      "duration_s": 7.65
+    },
+    {
+      "id": "analyze",
+      "status": "done",
+      "duration_s": 7.14
+    },
+    {
+      "id": "segment",
+      "status": "done",
+      "duration_s": 3.47
+    },
+    {
+      "id": "align",
+      "status": "done",
+      "duration_s": 1.21
+    },
+    {
+      "id": "meteors",
+      "status": "done",
+      "duration_s": 10.99
+    },
+    {
+      "id": "stack",
+      "status": "done",
+      "duration_s": 124.03
+    },
+    {
+      "id": "ground",
+      "status": "done",
+      "duration_s": 59.48
+    },
+    {
+      "id": "compose",
+      "status": "done",
+      "duration_s": 4.12
+    },
+    {
+      "id": "paste",
+      "status": "done",
+      "duration_s": 7.27
+    },
+    {
+      "id": "export",
+      "status": "done",
+      "duration_s": 6.42
+    }
+  ],
+  "metrics": {
+    "ingest": {
+      "frame_count": 30.0,
+      "skipped_count": 0.0
+    },
+    "decode": {
+      "hot_pixel_count": 194350.0
+    },
+    "analyze": {
+      "flagged_count": 0.0
+    },
+    "segment": {
+      "ground_fraction": 0.34916,
+      "confidence": 0.84475,
+      "stroke_count": 0.0,
+      "stroke_edited_fraction": 0.0
+    },
+    "align": {
+      "align_rms_median_px": 0.232,
+      "focal_35mm": 14.49311,
+      "k1": -0.02036,
+      "k2": 0.0037,
+      "failed_count": 0.0
+    },
+    "meteors": {
+      "meteor_count": 9.0,
+      "plane_count": 1.0,
+      "satellite_count": 68.0,
+      "other_count": 8.0,
+      "candidate_count": 86.0,
+      "meteor_accepted_default": 6.0
+    },
+    "stack": {
+      "rejected_segments": 86.0,
+      "frames_stacked": 30.0,
+      "snr_gain": 2.66551
+    },
+    "ground": {
+      "ground_shift_max_px": 0.16083,
+      "ground_shifted_frames": 0.0,
+      "frames_stacked": 30.0
+    },
+    "compose": {
+      "fill_fraction": 0.00418
+    },
+    "paste": {
+      "meteors_pasted": 7.0
+    }
+  },
+  "meteor_review": {
+    "e7559d453cce": "reject",
+    "e9334c2bb55f": "reject",
+    "f845274c0335": "accept"
+  },
+  "meteors": [
+    {
+      "id": "2d2967921263",
+      "frame_index": 3,
+      "kind": "meteor",
+      "confidence": 0.921,
+      "accept_default": true,
+      "decision": null,
+      "accepted": true,
+      "reasons": [
+        "单帧",
+        "两端渐暗"
+      ],
+      "frame": "DSC06903.ARW",
+      "length_px": 388
+    },
+    {
+      "id": "c96c95db8a41",
+      "frame_index": 9,
+      "kind": "plane",
+      "confidence": 0.9,
+      "accept_default": false,
+      "decision": null,
+      "accepted": false,
+      "reasons": [
+        "跨帧轨迹",
+        "频闪"
+      ],
+      "frame": "DSC06909.ARW",
+      "length_px": 359
+    },
+    {
+      "id": "b94938b25520",
+      "frame_index": 9,
+      "kind": "meteor",
+      "confidence": 0.775,
+      "accept_default": true,
+      "decision": null,
+      "accepted": true,
+      "reasons": [
+        "单帧"
+      ],
+      "frame": "DSC06909.ARW",
+      "length_px": 300
+    },
+    {
+      "id": "4c26984ace27",
+      "frame_index": 10,
+      "kind": "meteor",
+      "confidence": 0.707,
+      "accept_default": true,
+      "decision": null,
+      "accepted": true,
+      "reasons": [
+        "单帧"
+      ],
+      "frame": "DSC06910.ARW",
+      "length_px": 188
+    },
+    {
+      "id": "e7559d453cce",
+      "frame_index": 11,
+      "kind": "meteor",
+      "confidence": 0.624,
+      "accept_default": false,
+      "decision": "reject",
+      "accepted": false,
+      "reasons": [
+        "单帧"
+      ],
+      "frame": "DSC06911.ARW",
+      "length_px": 86
+    },
+    {
+      "id": "a440cdcffd51",
+      "frame_index": 11,
+      "kind": "meteor",
+      "confidence": 0.858,
+      "accept_default": true,
+      "decision": null,
+      "accepted": true,
+      "reasons": [
+        "单帧",
+        "两端渐暗"
+      ],
+      "frame": "DSC06911.ARW",
+      "length_px": 61
+    },
+    {
+      "id": "8626b88ef7a1",
+      "frame_index": 15,
+      "kind": "meteor",
+      "confidence": 0.704,
+      "accept_default": true,
+      "decision": null,
+      "accepted": true,
+      "reasons": [
+        "单帧",
+        "两端渐暗"
+      ],
+      "frame": "DSC06915.ARW",
+      "length_px": 103
+    },
+    {
+      "id": "e9334c2bb55f",
+      "frame_index": 19,
+      "kind": "meteor",
+      "confidence": 0.566,
+      "accept_default": false,
+      "decision": "reject",
+      "accepted": false,
+      "reasons": [
+        "单帧"
+      ],
+      "frame": "DSC06919.ARW",
+      "length_px": 51
+    },
+    {
+      "id": "f845274c0335",
+      "frame_index": 23,
+      "kind": "meteor",
+      "confidence": 0.529,
+      "accept_default": false,
+      "decision": "accept",
+      "accepted": true,
+      "reasons": [
+        "单帧"
+      ],
+      "frame": "DSC06923.ARW",
+      "length_px": 80
+    },
+    {
+      "id": "e6e292127f9d",
+      "frame_index": 25,
+      "kind": "meteor",
+      "confidence": 0.85,
+      "accept_default": true,
+      "decision": null,
+      "accepted": true,
+      "reasons": [
+        "单帧",
+        "两端渐暗"
+      ],
+      "frame": "DSC06925.ARW",
+      "length_px": 284
+    }
+  ],
+  "exports": [
+    {
+      "name": "result_linear_16bit.tif",
+      "format": "tiff16",
+      "size": 148599930
+    },
+    {
+      "name": "result_linear_16bit.png",
+      "format": "png16",
+      "size": 128219604
+    },
+    {
+      "name": "meteors_linear_16bit.tif",
+      "format": "layer_tiff16",
+      "size": 2232714
+    },
+    {
+      "name": "result.jpg",
+      "format": "jpeg",
+      "size": 6124317
+    }
+  ]
+}

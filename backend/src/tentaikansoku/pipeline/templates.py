@@ -7,8 +7,8 @@ from tentaikansoku.pipeline.graph import PipelineTemplate, StepSpec
 FIXED = PipelineTemplate(
     id="fixed",
     title="固定机位",
-    description="三脚架固定拍摄的星空风光序列：导入、质量分析、天地分离、星点对齐、"
-    "天空与地景分别堆栈、合成与导出。",
+    description="三脚架固定拍摄的星空风光序列：导入、质量分析、天地分离、星点对齐、流星识别、"
+    "天空与地景分别堆栈、合成、流星贴回与导出。",
     steps=[
         StepSpec(id="ingest", operator="ingest", inputs={"sources": "project.sources"}),
         StepSpec(id="decode", operator="decode", inputs={"frames": "ingest.frames"}),
@@ -33,6 +33,16 @@ FIXED = PipelineTemplate(
             },
         ),
         StepSpec(
+            id="meteors",
+            operator="meteor_detect",
+            inputs={
+                "frames": "ingest.frames",
+                "proxies": "decode.proxies",
+                "transforms": "align.transforms",
+                "mask": "segment.mask",
+            },
+        ),
+        StepSpec(
             id="stack",
             operator="stack_sky",
             inputs={
@@ -40,6 +50,7 @@ FIXED = PipelineTemplate(
                 "proxies": "decode.proxies",
                 "transforms": "align.transforms",
                 "mask": "segment.mask",
+                "meteors": "meteors.candidates",
             },
         ),
         StepSpec(
@@ -65,7 +76,25 @@ FIXED = PipelineTemplate(
                 "proxies": "decode.proxies",
             },
         ),
-        StepSpec(id="export", operator="export", inputs={"image": "compose.image"}),
+        StepSpec(
+            id="paste",
+            operator="meteor_paste",
+            inputs={
+                "image": "compose.image",
+                "sky": "stack.image",
+                "mask": "segment.mask",
+                "transforms": "align.transforms",
+                "frames": "ingest.frames",
+                "proxies": "decode.proxies",
+                "meteors": "meteors.candidates",
+                "review": "project.meteor_review",
+            },
+        ),
+        StepSpec(
+            id="export",
+            operator="export",
+            inputs={"image": "paste.image", "meteors": "paste.layer"},
+        ),
     ],
 )
 

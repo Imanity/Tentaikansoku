@@ -96,9 +96,42 @@ const en: Messages = {
     },
     meteor: {
       title: 'Meteor candidates',
-      later: 'M4',
-      body: 'Meteor detection and review arrive in M4: meteors, planes and satellites to confirm here.',
+      counts: 'Meteors {{meteor}} · planes / satellites {{transient}} · other {{other}}',
+      accepted: 'To paste {{accepted}} · to confirm {{pending}} · reviewed {{reviewed}}',
+      frames: '{{count}} frames checked',
+      review: 'Review meteors',
     },
+  },
+  meteors: {
+    title: 'Meteor candidates',
+    empty: 'Candidates appear here after meteor detection',
+    none: 'No candidates of this kind',
+    stale: 'Parameters or frames changed; run again to update',
+    filter: '{{name}} {{count}}',
+    filters: {
+      meteor: 'Meteors',
+      transient: 'Planes / satellites',
+      other: 'Other',
+      all: 'All',
+    },
+    kinds: {
+      meteor: 'Meteor',
+      plane: 'Plane',
+      satellite: 'Satellite',
+      other: 'Other',
+    },
+    states: {
+      accepted: 'Accepted',
+      rejected: 'Rejected',
+      auto: 'Auto-accepted',
+      skipped: 'Not pasted',
+    },
+    summary: '{{frames}} frames checked · {{accepted}} to paste · {{pending}} to confirm',
+    autoOff: 'auto-accept is off',
+    frame: 'Frame {{index}} · {{name}}',
+    accept: 'Accept (A)',
+    reject: 'Reject (R)',
+    keys: 'Arrows move · A accept · R reject · U back to auto · Enter / double-click shows the frame',
   },
   banner: {
     failed: 'Failed: {{step}}',
@@ -111,6 +144,7 @@ const en: Messages = {
     continue: 'Looks good, continue',
     editMask: 'Edit mask',
     showQuality: 'Quality chart',
+    reviewMeteors: 'Review meteors',
   },
   stages: {
     import: 'Import',
@@ -201,6 +235,7 @@ const en: Messages = {
       quality: 'Quality',
       result: 'Stack result',
       preview: 'Step preview',
+      meteors: 'Meteors',
     },
   },
   result: {
@@ -221,6 +256,12 @@ const en: Messages = {
     progressive: 'Progressive preview',
     progressiveFrames:
       'Sky stack: {{done}} / {{total}} frames (proxy resolution; replaced by the full result when done)',
+    formats: {
+      tiff16: 'TIFF 16-bit',
+      png16: 'PNG 16-bit',
+      jpeg: 'JPEG',
+      layer_tiff16: 'Meteor layer',
+    },
   },
   panel: {
     params: 'Parameters',
@@ -300,6 +341,9 @@ const en: Messages = {
     step_not_reviewable: 'This step does not need review',
     nothing_to_review: 'This step has no result yet; run it first',
     frame_file_not_found: 'Frame file missing; please run again',
+    invalid_meteor_id: 'Invalid meteor candidate ID: {{id}}',
+    too_many_decisions: 'Too many review entries ({{count}}, max {{max}})',
+    meteor_not_found: 'Meteor candidate not found',
   },
 };
 

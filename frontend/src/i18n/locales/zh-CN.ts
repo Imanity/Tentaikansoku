@@ -93,9 +93,42 @@ const zhCN = {
     },
     meteor: {
       title: '流星候选',
-      later: 'M4',
-      body: '流星识别与审核将在 M4 提供：自动找出流星、飞机与卫星，在这里逐个确认。',
+      counts: '流星 {{meteor}} · 飞机 / 卫星 {{transient}} · 其他 {{other}}',
+      accepted: '将贴回 {{accepted}} 颗 · 待确认 {{pending}} · 已人工审核 {{reviewed}}',
+      frames: '已检查 {{count}} 帧',
+      review: '审核流星',
     },
+  },
+  meteors: {
+    title: '流星候选',
+    empty: '流星识别完成后在此显示候选',
+    none: '没有此类候选',
+    stale: '参数或帧已变化，重新运行后更新',
+    filter: '{{name}} {{count}}',
+    filters: {
+      meteor: '流星',
+      transient: '飞机 / 卫星',
+      other: '其他',
+      all: '全部',
+    },
+    kinds: {
+      meteor: '流星',
+      plane: '飞机',
+      satellite: '卫星',
+      other: '其他',
+    },
+    states: {
+      accepted: '接受',
+      rejected: '否决',
+      auto: '自动接受',
+      skipped: '不贴回',
+    },
+    summary: '已检查 {{frames}} 帧 · 将贴回 {{accepted}} 颗 · 待确认 {{pending}}',
+    autoOff: '自动接受已关闭',
+    frame: '第 {{index}} 帧 · {{name}}',
+    accept: '接受（A）',
+    reject: '否决（R）',
+    keys: '方向键 移动 · A 接受 · R 否决 · U 恢复自动 · Enter / 双击 查看所在帧',
   },
   banner: {
     failed: '处理失败：{{step}}',
@@ -108,6 +141,7 @@ const zhCN = {
     continue: '看起来没问题，继续',
     editMask: '编辑蒙版',
     showQuality: '查看质量曲线',
+    reviewMeteors: '审核流星',
   },
   stages: {
     import: '导入',
@@ -198,6 +232,7 @@ const zhCN = {
       quality: '质量曲线',
       result: '堆栈结果',
       preview: '步骤预览',
+      meteors: '流星',
     },
   },
   result: {
@@ -217,6 +252,12 @@ const zhCN = {
     progressive: '渐进预览',
     progressiveFrames:
       '天空堆栈已完成 {{done}} / {{total}} 帧（代理分辨率，全分辨率结果完成后自动替换）',
+    formats: {
+      tiff16: 'TIFF 16-bit',
+      png16: 'PNG 16-bit',
+      jpeg: 'JPEG',
+      layer_tiff16: '流星图层',
+    },
   },
   panel: {
     params: '参数',
@@ -296,6 +337,9 @@ const zhCN = {
     step_not_reviewable: '该步骤不需要审核',
     nothing_to_review: '该步骤还没有结果，先运行再审核',
     frame_file_not_found: '帧文件不存在，请重新运行',
+    invalid_meteor_id: '流星候选 ID 不合法：{{id}}',
+    too_many_decisions: '审核记录太多（{{count}} 条，上限 {{max}}）',
+    meteor_not_found: '流星候选不存在',
   },
 };
 

@@ -6,6 +6,7 @@ from tentaikansoku.pipeline.alignment import FrameSelectionInput
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
 from tentaikansoku.pipeline.frames import SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError, PipelineTemplate, StepSpec
+from tentaikansoku.pipeline.meteors import MeteorReviewInput
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput
 from tentaikansoku.pipeline.templates import DEMO, FIXED
@@ -18,6 +19,7 @@ def _sources(*names: str, size: int = 100) -> dict[str, Artifact]:
         "sources": SourceList(files=files),
         "selection": FrameSelectionInput(),
         "mask_strokes": MaskStrokesInput(),
+        "meteor_review": MeteorReviewInput(),
     }
 
 
@@ -100,9 +102,11 @@ def test_fixed_template_plans(registry: OperatorRegistry) -> None:
         "analyze",
         "segment",
         "align",
+        "meteors",
         "stack",
         "ground",
         "compose",
+        "paste",
         "export",
     ]
     assert graph.plan("analyze") == ["ingest", "analyze"]  # decode 与 analyze 互不依赖
@@ -126,7 +130,7 @@ def test_selection_only_invalidates_alignment_and_later(registry: OperatorRegist
     inputs["selection"] = FrameSelectionInput(excluded=["0123456789abcdef"])
     changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
     changed_steps = [s for s in base if base[s] != changed[s]]
-    assert changed_steps == ["align", "stack", "ground", "compose", "export"]
+    assert changed_steps == ["align", "meteors", "stack", "ground", "compose", "paste", "export"]
 
 
 def test_mask_strokes_invalidate_segment_and_later(registry: OperatorRegistry) -> None:
@@ -136,7 +140,16 @@ def test_mask_strokes_invalidate_segment_and_later(registry: OperatorRegistry) -
     inputs["mask_strokes"] = MaskStrokesInput(strokes=[stroke])
     changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
     changed_steps = [s for s in base if base[s] != changed[s]]
-    assert changed_steps == ["segment", "align", "stack", "ground", "compose", "export"]
+    assert changed_steps == [
+        "segment",
+        "align",
+        "meteors",
+        "stack",
+        "ground",
+        "compose",
+        "paste",
+        "export",
+    ]
 
 
 def test_project_input_errors(registry: OperatorRegistry) -> None:
@@ -146,6 +159,16 @@ def test_project_input_errors(registry: OperatorRegistry) -> None:
         "sources": ImageLayer(file="x.npy", width=1, height=1, channels=1),
         "selection": FrameSelectionInput(),
         "mask_strokes": MaskStrokesInput(),
+        "meteor_review": MeteorReviewInput(),
     }
     with pytest.raises(GraphError, match="需要 SourceList"):
         Graph.build(FIXED, {}, registry, project_inputs=wrong)
+
+
+def test_meteor_review_only_invalidates_paste_and_export(registry: OperatorRegistry) -> None:
+    base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    inputs = _sources("a.ARW")
+    inputs["meteor_review"] = MeteorReviewInput(decisions={"0123456789ab": "reject"})
+    changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
+    # 审核结果不影响堆栈（全部候选都已从天空堆栈中剔除），只重算贴回与导出
+    assert [s for s in base if base[s] != changed[s]] == ["paste", "export"]

@@ -61,6 +61,7 @@ Tentaikansoku/
 │   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换；地景平移估计（translation）
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
+│   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
 │   │   │   ├── hotpixels.py   # 热像素 / 坏点：多帧平均分数检测、去马赛克前同色中值修复
 │   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
 │   │   │   ├── tiles.py       # DZI 金字塔切片
@@ -69,17 +70,18 @@ Tentaikansoku/
 │   │   │   ├── frames.py      # 帧相关产物：SourceList（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
-│   │   │   ├── operators/     # 各算子：ingest / decode / analyze / segment / align / stack_sky / stack_ground / compose / export；demo
+│   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput（项目输入）、MeteorLayer
+│   │   │   ├── operators/     # 各算子：ingest / decode / analyze / segment / align / meteor_detect / stack_sky / stack_ground / compose / meteor_paste / export；demo
 │   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐）
 │   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
 │   │   │   └── templates.py   # 场景模板
-│   │   ├── services/          # 项目服务、帧服务、结果服务（DZI / 导出）、产物读取、任务管理、事件总线、文件浏览
+│   │   ├── services/          # 项目服务、帧服务、结果服务（DZI / 导出）、流星服务（候选 / 审核）、产物读取、任务管理、事件总线、文件浏览
 │   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目
 │   │   ├── api/               # FastAPI 应用工厂、安全中间件、路由、错误映射
-│   │   ├── testing/           # 合成星场生成器、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
+│   │   ├── testing/           # 合成星场生成器（含流星 / 飞机 / 卫星等瞬态目标）、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
 │   │   ├── config.py  logs.py  cli.py
-│   ├── scripts/               # 开发 / 验收脚本（capture_acceptance.py：采集步骤预览与指标；make_synthetic_photos.py：端到端测试用的合成照片）
+│   ├── scripts/               # 开发 / 验收脚本（capture_acceptance.py：采集步骤预览与指标；make_synthetic_photos.py：端到端测试用的合成照片，含一颗流星）
 │   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
 ├── frontend/                  # React + TypeScript Web UI（pnpm 项目）
 │   ├── scripts/gen-api.mjs    # 导出后端 OpenAPI 并生成 TS 类型
@@ -87,7 +89,7 @@ Tentaikansoku/
 │   └── src/
 │       ├── app/               # 入口组件、路由、主题
 │       ├── api/               # generated/（禁止手改）、client、queries（TanStack Query）、events（WebSocket）、token
-│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/ results/ check/
+│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/ results/ check/ meteors/
 │       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约；maskEditStore：蒙版笔刷草稿；logFilterStore：日志过滤）
 │       ├── lib/  i18n/  test/
 └── scripts/dev.ps1            # 一键启动前后端（开发模式）

@@ -35,7 +35,7 @@ def test_preset_params_are_valid(preset: Preset) -> None:
 def test_every_template_default_exists() -> None:
     for template, preset_id in DEFAULT_PRESETS.items():
         assert PRESETS[preset_id].template == template
-    assert {p.id for p in presets_for("fixed")} == {"fixed_wide", "fixed_standard"}
+    assert {p.id for p in presets_for("fixed")} == {"fixed_wide", "fixed_standard", "meteor_shower"}
 
 
 @pytest.mark.parametrize(
@@ -52,6 +52,13 @@ def test_no_preset_for_templates_without_presets() -> None:
     assert recommend_preset("demo", 14.0) is None
 
 
+def test_scenario_presets_are_never_auto_recommended() -> None:
+    for focal in (10.0, 50.0, 200.0):
+        preset = recommend_preset("fixed", focal)
+        assert preset is not None
+        assert preset.id != "meteor_shower"
+
+
 def test_presets_change_cache_keys_only_where_they_differ() -> None:
     registry = build_default_registry()
     keys = {
@@ -62,7 +69,7 @@ def test_presets_change_cache_keys_only_where_they_differ() -> None:
     }
     wide, standard = keys["fixed_wide"], keys["fixed_standard"]
     changed = [s for s in wide if wide[s] != standard[s]]
-    assert changed == ["align", "stack", "compose", "export"]
+    assert changed == ["align", "meteors", "stack", "compose", "paste", "export"]
 
 
 def test_merge_params_prefers_overrides() -> None:
