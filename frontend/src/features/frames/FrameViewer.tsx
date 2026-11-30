@@ -5,6 +5,7 @@ import {
   IconEye,
   IconEyeOff,
   IconFocusCentered,
+  IconMountain,
   IconPhoto,
   IconSparkles,
   IconStar,
@@ -30,6 +31,8 @@ interface FrameViewerProps {
   onNavigate: (step: number) => void;
   showStars: boolean;
   onToggleStars: () => void;
+  showMask: boolean;
+  onToggleMask: () => void;
   /** 修改剔除 / 基准帧（由 useFrameShortcuts 提供，与快捷键共用）。 */
   onSelectionChange: (selection: FrameList['selection']) => void;
 }
@@ -41,6 +44,8 @@ export default function FrameViewer({
   onNavigate,
   showStars,
   onToggleStars,
+  showMask,
+  onToggleMask,
   onSelectionChange: update,
 }: FrameViewerProps) {
   const { t } = useTranslation();
@@ -156,6 +161,17 @@ export default function FrameViewer({
               <IconSparkles size={18} />
             </ActionIcon>
           </Tooltip>
+          <Tooltip label={`${t('frame.mask')} (M)`}>
+            <ActionIcon
+              variant={showMask ? 'light' : 'subtle'}
+              onClick={onToggleMask}
+              aria-label={t('frame.mask')}
+              aria-pressed={showMask}
+              disabled={!list.mask_overlay_url}
+            >
+              <IconMountain size={18} />
+            </ActionIcon>
+          </Tooltip>
           <Button
             size="compact-sm"
             variant="default"
@@ -182,6 +198,9 @@ export default function FrameViewer({
             url={withToken(frame.view_url)}
             fullWidth={frame.width}
             stars={showStars ? stars.data : undefined}
+            overlayUrl={
+              showMask && list.mask_overlay_url ? withToken(list.mask_overlay_url) : undefined
+            }
             apiRef={apiRef}
             label={frame.name}
           />

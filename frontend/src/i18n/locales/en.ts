@@ -92,9 +92,10 @@ const en: Messages = {
     fit: 'Fit to window',
     noView: 'Available after decoding',
     noFrame: 'Select a frame on the left',
-    shortcuts: 'Keys: ← → navigate · X exclude/restore · B reference · S stars',
+    shortcuts: 'Keys: ← → navigate · X exclude/restore · B reference · S stars · M mask',
     starCount: '{{count}} stars',
     alignReference: 'Alignment reference',
+    mask: 'Sky mask (ground tinted)',
     alignRms: 'Aligned {{rms}}px ({{matched}} stars)',
   },
   quality: {
@@ -127,6 +128,11 @@ const en: Messages = {
   },
   result: {
     title: 'Stack result',
+    layers: {
+      compose: 'Composite',
+      sky: 'Sky',
+      ground: 'Ground',
+    },
     empty: 'The full-resolution result appears here after alignment and stacking',
     stale: 'Parameters or frame selection changed; run again to update',
     hint: 'Tiles are generated on first view (a few seconds). Display is auto-stretched; the exported TIFF is linear.',

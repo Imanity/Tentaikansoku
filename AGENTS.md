@@ -45,6 +45,7 @@ Tentaikansoku/
 │   ├── roadmap.md             # 里程碑与验收标准
 │   ├── progress.md            # 进度、待决策、工作日志 ← 每次收尾必更新
 │   ├── glossary.md            # 术语表
+│   ├── acceptance/            # 里程碑验收报告与关键步骤截图（<Mx>.md + <Mx>/）
 │   ├── design/
 │   │   ├── product.md         # 产品与交互设计
 │   │   └── algorithms.md      # 处理管线与算法设计
@@ -59,13 +60,15 @@ Tentaikansoku/
 │   │   │   ├── stars/         # 星点检测（sep）
 │   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
+│   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）
 │   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
 │   │   │   ├── tiles.py       # DZI 金字塔切片
 │   │   │   └── display.py  stats.py  errors.py
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers
 │   │   │   ├── frames.py      # 帧相关产物：SourceList（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
-│   │   │   ├── operators/     # 各算子：ingest / decode / analyze / align / stack_sky / export；demo
+│   │   │   ├── segmentation.py # 天空蒙版产物 SkyMask
+│   │   │   ├── operators/     # 各算子：ingest / decode / analyze / segment / align / stack_sky / stack_ground / compose / export；demo
 │   │   │   └── templates.py   # 场景模板
 │   │   ├── services/          # 项目服务、帧服务、结果服务（DZI / 导出）、产物读取、任务管理、事件总线、文件浏览
 │   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目
@@ -73,6 +76,7 @@ Tentaikansoku/
 │   │   ├── testing/           # 合成星场生成器、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
 │   │   ├── config.py  logs.py  cli.py
+│   ├── scripts/               # 开发 / 验收脚本（capture_acceptance.py：采集步骤预览与指标）
 │   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
 ├── frontend/                  # React + TypeScript Web UI（pnpm 项目）
 │   ├── scripts/gen-api.mjs    # 导出后端 OpenAPI 并生成 TS 类型
@@ -184,6 +188,11 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 - API / WebSocket 集成测试用 `tests/conftest.py` 的 `client` 夹具（串行模式、带令牌）；需要真实进程池的放进 `test_process_pool.py`。
 - 前端：关键交互用 Vitest + Testing Library，渲染用 `src/test/render.tsx`（`MantineProvider env="test"` 关闭过渡）；端到端（Playwright）在 M3 引入。
 - 提交前本地跑通 lint + typecheck + test。
+- **里程碑验收必须对关键步骤截图**，与验收结果一并提交（做法见 `docs/acceptance/README.md`）：
+  - 用 `backend/scripts/capture_acceptance.py` 在运行中的服务上跑一遍管线，保存各步骤预览与指标；
+  - 在浏览器中截取里程碑涉及的关键界面；
+  - 写 `docs/acceptance/<Mx>.md` 验收报告（指标 + 截图 + 结论），与代码、`roadmap.md` 的验收记录放在同一个提交。
+  - 截图为长边 ≤ 1600 的 JPEG，不得出现本机路径、用户名、令牌。
 
 ## 9. 文档维护规则（重要）
 

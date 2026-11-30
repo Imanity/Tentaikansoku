@@ -90,9 +90,10 @@ const zhCN = {
     fit: '适应窗口',
     noView: '解码完成后可查看',
     noFrame: '在左侧选择一帧',
-    shortcuts: '快捷键：← → 切换 · X 剔除 / 恢复 · B 设为基准帧 · S 星点',
+    shortcuts: '快捷键：← → 切换 · X 剔除 / 恢复 · B 设为基准帧 · S 星点 · M 蒙版',
     starCount: '{{count}} 颗星',
     alignReference: '对齐基准',
+    mask: '天空蒙版（地景着色）',
     alignRms: '对齐 {{rms}}px（{{matched}} 星）',
   },
   quality: {
@@ -125,6 +126,11 @@ const zhCN = {
   },
   result: {
     title: '堆栈结果',
+    layers: {
+      compose: '合成',
+      sky: '天空',
+      ground: '地景',
+    },
     empty: '对齐与堆栈完成后在此显示全分辨率结果',
     stale: '参数或帧选择已变化，重新运行后更新',
     hint: '首次打开会生成全分辨率瓦片（数秒）。显示为自动拉伸，导出的 TIFF 为线性数据。',

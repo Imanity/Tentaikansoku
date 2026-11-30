@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -151,6 +151,10 @@ class FrameList(BaseModel):
     analyzed: bool
     aligned: bool = False
     aligned_reference: str | None = Field(None, description="对齐实际使用的基准帧")
+    mask_overlay_url: str | None = Field(
+        None, description="天空蒙版叠加图（代理分辨率 RGBA PNG，地景着色）；与帧显示图同尺寸"
+    )
+    mask_fresh: bool = False
 
 
 class StarsInfo(BaseModel):
@@ -163,7 +167,11 @@ class StarsInfo(BaseModel):
 
 
 # ---------------------------------------------------------------- 结果（M2）
+ResultLayerName = Literal["compose", "sky", "ground"]
+
+
 class ResultImage(BaseModel):
+    layer: ResultLayerName = Field(description="compose 合成结果 / sky 天空堆栈 / ground 地景堆栈")
     key: str
     width: int
     height: int
@@ -179,6 +187,9 @@ class ExportFileInfo(BaseModel):
 
 
 class ResultsInfo(BaseModel):
-    image: ResultImage | None = None
+    image: ResultImage | None = Field(
+        None, description="最终结果：有合成结果时为合成，否则为天空堆栈"
+    )
+    layers: list[ResultImage] = Field(default_factory=list, description="可单独查看的各层")
     exports: list[ExportFileInfo] = Field(default_factory=list)
     exports_fresh: bool = False

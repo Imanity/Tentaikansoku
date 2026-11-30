@@ -196,7 +196,8 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 | GET | `/projects/{pid}/frames` | 帧列表（M1）：导入信息 + 缩略图 / 显示图 / 星表 URL + 质量指标 + 选择状态 + 推荐基准帧。当前参数下无结果时退回上次结果并标 `ingested=false` |
 | PUT | `/projects/{pid}/selection` | 剔除列表与基准帧（`{excluded, reference}`），作为用户输入持久化并发布 `user.input` 事件 |
 | GET | `/projects/{pid}/frames/{fid}/thumbnail`、`/view`、`/stars?key=&limit=` | 缩略图 / 显示图（JPEG，按产物缓存键长期缓存）、星表（全分辨率坐标） |
-| GET | `/projects/{pid}/results` | 结果（M2）：堆栈结果图（尺寸、DZI 地址、是否过期）与导出文件列表 |
+| GET | `/projects/{pid}/results` | 结果：最终图（有合成时为合成，否则为天空堆栈）、可单独查看的各层（compose / sky / ground）、导出文件列表 |
+| GET | `/projects/{pid}/mask/overlay.png?key=` | 天空蒙版叠加图（M3，地景着色的 RGBA PNG，与帧显示图同尺寸）；帧列表给出地址 |
 | GET | `/projects/{pid}/images/{key}/{output}.dzi`、`…/{output}_files/{level}/{col}_{row}.jpg` | 全分辨率 DZI（自动拉伸显示）。首次请求时按条带生成全部瓦片，存于 `cache/tiles/` |
 | GET | `/projects/{pid}/exports/{key}/{name}` | 下载导出文件 |
 
@@ -227,7 +228,7 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 
 - 线性数据不能直接显示 → 服务端生成显示图时应用 STF 类自动拉伸。M1：`decode` 为每帧输出代理分辨率（长边 2048）的拉伸 JPEG，步骤预览为 PNG。
 - 前端用 OpenSeadragon 查看单张显示图（`type: image`，客户端建金字塔），切换帧时保持视口，便于逐帧闪烁比较；放大时关闭插值以看清星点像素。
-- 更大的图（全分辨率结果，M6 起全景）走 DZI 金字塔瓦片：拉伸参数取自缩小图，按条带应用到全图后切成 256 px 瓦片，按产物缓存键存放、长期缓存。
+- 更大的图（全分辨率结果，M6 起全景）走 DZI 金字塔瓦片：拉伸参数取自缩小图（忽略值为 0 的无数据区），按条带应用到全图后切成 256 px 瓦片，按产物缓存键存放、长期缓存。瓦片的显示方式改变时递增版本号；版本号同时进入目录名和 DZI 地址，避免浏览器继续用旧瓦片。
 - 叠加层以 JSON 坐标下发（星表为全分辨率坐标），前端按显示图比例换算后用 SVG 绘制，随视口变换，可独立开关（快捷键 S）。
 
 ## 9. AI 集成

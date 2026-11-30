@@ -1,0 +1,152 @@
+"""里程碑验收：在运行中的服务上跑一遍管线，把各步骤的预览图（关键步骤截图）与指标存入验收目录。
+
+用法（在 backend/ 下，先启动 ``uv run tks serve`` 并设置同一个 ``TKS_TOKEN``）::
+
+    uv run python scripts/capture_acceptance.py --out ../docs/acceptance/M3 \
+        --sources <文件或文件夹> [<更多>...] [--name m3-acceptance]
+
+输出：
+
+- ``NN_<步骤>_<预览名>.jpg``：各步骤的预览（长边 ≤ 1600 的 JPEG），按管线顺序编号；
+- ``summary.json``：步骤状态与耗时、步骤级指标、帧数。只记录源文件名，不记录本机路径。
+
+项目建在系统临时目录下，不写入仓库。界面截图（帧视图、质量曲线、结果视图等）另行在浏览器中截取，
+见 docs/acceptance/README.md。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import cv2
+import httpx
+import numpy as np
+
+_MAX_EDGE = 1600
+_JPEG_QUALITY = 88
+
+
+def _to_jpeg(png: bytes, target: Path) -> None:
+    image = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise RuntimeError(f"无法解码预览图：{target.name}")
+    h, w = image.shape[:2]
+    scale = min(1.0, _MAX_EDGE / max(h, w))
+    if scale < 1.0:
+        image = cv2.resize(
+            image, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA
+        )
+    ok, buf = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, _JPEG_QUALITY])
+    if not ok:
+        raise RuntimeError(f"JPEG 编码失败：{target.name}")
+    target.write_bytes(buf.tobytes())
+
+
+def _wait(client: httpx.Client, pid: str, job_id: str, timeout: float) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        job: dict[str, Any] = client.get(f"/api/projects/{pid}/jobs/{job_id}").json()
+        if job["finished_at"]:
+            return job
+        time.sleep(1.0)
+    raise TimeoutError("任务超时未结束")
+
+
+def _events(client: httpx.Client, pid: str) -> list[dict[str, Any]]:
+    """分页读取项目的全部事件。"""
+    events: list[dict[str, Any]] = []
+    since = 0
+    while True:
+        resp = client.get(f"/api/projects/{pid}/events", params={"since": since, "limit": 1000})
+        resp.raise_for_status()
+        batch: list[dict[str, Any]] = resp.json()
+        if not batch:
+            return events
+        events.extend(batch)
+        since = batch[-1]["seq"]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--out", type=Path, required=True, help="验收目录，如 ../docs/acceptance/M3"
+    )
+    parser.add_argument("--sources", nargs="+", required=True, help="源文件或文件夹（不递归）")
+    parser.add_argument("--name", default="acceptance", help="项目名")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("TKS_PORT", "8765")))
+    parser.add_argument("--token", default=os.environ.get("TKS_TOKEN", ""))
+    parser.add_argument("--timeout", type=float, default=1800.0, help="等待任务的秒数")
+    args = parser.parse_args()
+    if not args.token:
+        parser.error("需要会话令牌：--token 或环境变量 TKS_TOKEN")
+
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    client = httpx.Client(
+        base_url=f"http://127.0.0.1:{args.port}",
+        headers={"X-TKS-Token": args.token},
+        timeout=300,
+    )
+    parent = tempfile.mkdtemp(prefix="tks-acceptance-")
+    project = client.post(
+        "/api/projects", json={"parent_dir": parent, "name": f"{args.name}-{int(time.time())}"}
+    ).json()
+    pid = project["id"]
+    sources = client.put(f"/api/projects/{pid}/sources", json={"paths": args.sources}).json()
+    print(f"项目 {pid}：{len(sources['files'])} 个源文件")
+
+    started = time.perf_counter()
+    job = client.post(f"/api/projects/{pid}/jobs", json={}).json()
+    job = _wait(client, pid, job["id"], args.timeout)
+    elapsed = time.perf_counter() - started
+    print(f"任务 {job['status']}，用时 {elapsed:.1f} s")
+
+    summary = client.get(f"/api/projects/{pid}").json()
+    metrics: dict[str, dict[str, float]] = {}
+    for event in _events(client, pid):
+        payload = event["payload"]
+        if event["type"] == "metric" and not payload.get("frame_id"):
+            metrics.setdefault(event["step"], {})[payload["name"]] = round(payload["value"], 5)
+
+    captured = []
+    for number, step in enumerate(summary["steps"], start=1):
+        for preview in step["previews"]:
+            name = f"{number:02d}_{step['id']}_{preview['name']}.jpg"
+            _to_jpeg(client.get(preview["url"]).content, out / name)
+            captured.append(name)
+            print(f"  已保存 {name}")
+
+    report = {
+        "template": summary["template"]["id"],
+        "status": job["status"],
+        "error": job.get("error"),
+        "elapsed_s": round(elapsed, 1),
+        "sources": [f["name"] for f in sources["files"]],
+        "steps": [
+            {
+                "id": s["id"],
+                "status": s["status"],
+                "duration_s": None if s["duration_s"] is None else round(s["duration_s"], 2),
+            }
+            for s in summary["steps"]
+        ],
+        "metrics": metrics,
+        "previews": captured,
+        "project_id": pid,
+    }
+    (out / "summary.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    print(f"界面截图请在浏览器中打开项目 {pid}（见 docs/acceptance/README.md）")
+    return 0 if job["status"] == "done" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -18,6 +18,8 @@ interface DeepZoomImageProps {
   /** 全分辨率宽度：星表坐标是全分辨率的，显示图是代理分辨率。 */
   fullWidth: number;
   stars?: StarsInfo | undefined;
+  /** 与显示图同尺寸的半透明叠加图（如天空蒙版），随视口一起缩放平移。 */
+  overlayUrl?: string | undefined;
   apiRef?: RefObject<ViewerApi | null>;
   label: string;
 }
@@ -36,6 +38,7 @@ export function DeepZoomImage({
   source = 'image',
   fullWidth,
   stars,
+  overlayUrl,
   apiRef,
   label,
 }: DeepZoomImageProps) {
@@ -116,6 +119,19 @@ export function DeepZoomImage({
   return (
     <div className={classes.root} aria-label={label} role="img">
       <div ref={containerRef} className={classes.viewer} />
+      {overlayUrl && transform && (
+        <div className={classes.overlay} aria-hidden>
+          <img
+            src={overlayUrl}
+            alt=""
+            className={classes.overlayImage}
+            style={{
+              width: transform.width,
+              transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
+            }}
+          />
+        </div>
+      )}
       {circles && transform && (
         <svg className={classes.overlay} aria-hidden>
           <g transform={`translate(${transform.x} ${transform.y}) scale(${transform.scale})`}>

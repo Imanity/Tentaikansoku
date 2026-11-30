@@ -244,6 +244,9 @@ class SkySpec:
     interval_s: float = 30.0
     n_stars: int = 2000
     horizon: bool = True
+    trees: int = 3
+    ground_level: float = 0.025
+    ground_lights: int = 4
     seed: int = 0
     render: RenderOptions = RenderOptions(gradient=0.0)
 
@@ -293,8 +296,8 @@ def _sky_stars(spec: SkySpec) -> tuple[Float64Array, Float64Array]:
     return world, flux
 
 
-def _ground(spec: SkySpec) -> Float64Array:
-    """静止地景：地平线（随方位起伏）以下为暗纹理，天空为 NaN。"""
+def _skyline_below(spec: SkySpec) -> npt.NDArray[np.bool_]:
+    """地平线以下（地景）的像素。天际线随方位起伏，并带几棵「树」（窄而高的突起）。"""
     cam = spec.camera
     ys, xs = np.mgrid[0 : spec.height, 0 : spec.width]
     rays = cam.pixel_to_ray(xs.ravel(), ys.ravel()) @ spec.world_to_camera()
@@ -308,9 +311,34 @@ def _ground(spec: SkySpec) -> Float64Array:
         + 0.8 * np.sin(7 * az + phases[1])
         + 0.4 * np.sin(17 * az + phases[2])
     )
-    below = (alt < skyline).reshape(spec.height, spec.width)
-    texture = 0.02 + 0.01 * rng.random((spec.height, spec.width))
-    return np.where(below, texture, np.nan)
+    centre = math.radians(spec.azimuth_deg)
+    for tree_az in centre + rng.uniform(-0.6, 0.6, spec.trees):
+        width = math.radians(rng.uniform(0.4, 1.2))
+        height = rng.uniform(3.0, 7.0)
+        skyline = skyline + height * np.clip(1.0 - np.abs(az - tree_az) / width, 0.0, None) ** 0.5
+    below: npt.NDArray[np.bool_] = (alt < skyline).reshape(spec.height, spec.width)
+    return below
+
+
+def sky_mask_truth(spec: SkySpec) -> npt.NDArray[np.bool_]:
+    """真值天空蒙版（True = 天空）。无地平线时全为天空。"""
+    if not spec.horizon:
+        return np.ones((spec.height, spec.width), dtype=bool)
+    return ~_skyline_below(spec)
+
+
+def _ground(spec: SkySpec) -> Float64Array:
+    """静止地景：暗而有起伏的纹理（大小斑块）+ 少量固定灯光，天空为 NaN。"""
+    below = _skyline_below(spec)
+    rng = np.random.default_rng(spec.seed + 2)
+    coarse = cv2.GaussianBlur(rng.random((spec.height, spec.width)), (0, 0), 6.0)
+    fine = rng.random((spec.height, spec.width))
+    texture = spec.ground_level * (0.6 + 2.0 * (coarse - coarse.mean()) + 0.3 * fine)
+    for _ in range(spec.ground_lights):
+        y = int(rng.integers(spec.height // 2, spec.height))
+        x = int(rng.integers(0, spec.width))
+        cv2.circle(texture, (x, y), 2, float(rng.uniform(0.3, 0.9)), -1)
+    return np.where(below, np.clip(texture, 0.0, 1.0), np.nan)
 
 
 def _camera_rotation(spec: SkySpec, index: int) -> Float64Array:

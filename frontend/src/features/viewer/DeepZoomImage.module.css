@@ -25,3 +25,12 @@
   vector-effect: non-scaling-stroke;
   opacity: 0.85;
 }
+
+.overlayImage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  max-width: none;
+  image-rendering: auto;
+}

@@ -10,6 +10,7 @@
 | [roadmap.md](roadmap.md) | 里程碑、任务清单、验收标准 | 完成任务时勾选；计划调整时 |
 | [progress.md](progress.md) | 当前状态、下一步、待决策、工作日志 | **每次工作收尾** |
 | [glossary.md](glossary.md) | 中英术语对照 | 出现新术语时 |
+| [acceptance/](acceptance/) | 里程碑验收报告与关键步骤截图 | 每次里程碑（或阶段）验收时 |
 
 ## 阅读路径
 

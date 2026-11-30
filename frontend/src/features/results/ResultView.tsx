@@ -1,4 +1,14 @@
-import { ActionIcon, Badge, Button, Center, Group, Stack, Text, Tooltip } from '@mantine/core';
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Center,
+  Group,
+  SegmentedControl,
+  Stack,
+  Text,
+  Tooltip,
+} from '@mantine/core';
 import {
   IconDownload,
   IconFocusCentered,
@@ -6,7 +16,7 @@ import {
   IconZoomIn,
   IconZoomOut,
 } from '@tabler/icons-react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useResults } from '@/api/queries';
@@ -23,7 +33,9 @@ export default function ResultView({ projectId }: ResultViewProps) {
   const { t } = useTranslation();
   const results = useResults(projectId);
   const apiRef = useRef<ViewerApi | null>(null);
-  const image = results.data?.image;
+  const [layerName, setLayerName] = useState<string | null>(null);
+  const layers = results.data?.layers ?? [];
+  const image = layers.find((l) => l.layer === layerName) ?? results.data?.image;
   const exports = results.data?.exports ?? [];
 
   if (!image) {
@@ -43,9 +55,21 @@ export default function ResultView({ projectId }: ResultViewProps) {
     <Stack h="100%" gap={0}>
       <Group justify="space-between" wrap="nowrap" px="sm" py={6} gap="xs">
         <Group gap={6} wrap="nowrap">
-          <Text size="sm" fw={600}>
-            {t('result.title')}
-          </Text>
+          {layers.length > 1 ? (
+            <SegmentedControl
+              size="xs"
+              value={image.layer}
+              onChange={(v) => {
+                setLayerName(v);
+                (document.activeElement as HTMLElement | null)?.blur();
+              }}
+              data={layers.map((l) => ({ value: l.layer, label: t(`result.layers.${l.layer}`) }))}
+            />
+          ) : (
+            <Text size="sm" fw={600}>
+              {t(`result.layers.${image.layer}`)}
+            </Text>
+          )}
           <Text size="xs" c="dimmed">
             {image.width} × {image.height}
           </Text>

@@ -15,7 +15,12 @@ from tentaikansoku.pipeline.artifacts import ImageLayer
 from tentaikansoku.pipeline.operators.export import ExportFiles
 from tentaikansoku.services.artifact_reader import ArtifactReader
 from tentaikansoku.services.errors import NotFoundError
-from tentaikansoku.services.models import ExportFileInfo, ResultImage, ResultsInfo
+from tentaikansoku.services.models import (
+    ExportFileInfo,
+    ResultImage,
+    ResultLayerName,
+    ResultsInfo,
+)
 from tentaikansoku.services.project_service import OpenProject
 
 TILE_SIZE = 256
@@ -23,6 +28,7 @@ _STRIP_ROWS = 512
 _PREVIEW_SAMPLE = 2048
 _JPEG_QUALITY = 88
 _MARKER = "image.dzi"  # 最后写入，作为瓦片生成完成的标志
+_TILES_VERSION = 2  # 瓦片的显示方式（拉伸等）改变时递增，旧瓦片自然失效
 
 
 class ResultService:
@@ -34,15 +40,27 @@ class ResultService:
     def results(self, project: OpenProject) -> ResultsInfo:
         snap = self._reader.snapshot(project)
         info = ResultsInfo()
-        image = snap.resolve("stack_sky", "image")
-        if isinstance(image.artifact, ImageLayer) and image.key is not None:
-            info.image = ResultImage(
-                key=image.key,
-                width=image.artifact.width,
-                height=image.artifact.height,
-                dzi_url=f"/api/projects/{project.id}/images/{image.key}/image.dzi",
-                fresh=image.fresh,
-            )
+        layer_name: ResultLayerName
+        for layer_name, operator_id in (
+            ("compose", "compose"),
+            ("sky", "stack_sky"),
+            ("ground", "stack_ground"),
+        ):
+            image = snap.resolve(operator_id, "image")
+            if isinstance(image.artifact, ImageLayer) and image.key is not None:
+                info.layers.append(
+                    ResultImage(
+                        layer=layer_name,
+                        key=image.key,
+                        width=image.artifact.width,
+                        height=image.artifact.height,
+                        # 版本号进入 URL：瓦片的显示方式变化后，浏览器不会继续用长期缓存的旧瓦片
+                        dzi_url=f"/api/projects/{project.id}/images/{image.key}/image.dzi"
+                        f"?v={_TILES_VERSION}",
+                        fresh=image.fresh,
+                    )
+                )
+        info.image = info.layers[0] if info.layers else None
         exports = snap.resolve("export", "files")
         if isinstance(exports.artifact, ExportFiles) and exports.key is not None:
             info.exports = [
@@ -72,7 +90,7 @@ class ResultService:
         return path
 
     def _ensure_tiles(self, project: OpenProject, key: str, output: str) -> Path:
-        folder = project.layout.tiles_dir / f"{key}_{output}"
+        folder = project.layout.tiles_dir / f"{key}_{output}_v{_TILES_VERSION}"
         if (folder / _MARKER).is_file():
             return folder
         lock_id = (project.id, key, output)
@@ -93,7 +111,9 @@ class ResultService:
         h, w = data.shape[:2]
         # 拉伸参数取自缩小图，再按条带应用到全图，避免一次性生成多份全尺寸临时数组
         step = max(1, max(h, w) // _PREVIEW_SAMPLE)
-        params = stretch_params(np.asarray(data[::step, ::step], dtype=np.float32))
+        params = stretch_params(
+            np.asarray(data[::step, ::step], dtype=np.float32), ignore_zero=True
+        )
         display = np.empty(data.shape, dtype=np.uint8)
         for y0 in range(0, h, _STRIP_ROWS):
             strip = np.asarray(data[y0 : y0 + _STRIP_ROWS], dtype=np.float32)

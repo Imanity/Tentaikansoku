@@ -1,0 +1,315 @@
+"""天地分离：经典方法 v1（algorithms.md §5）。
+
+固定机位下最可靠的线索是**时间活动度**：未对齐的序列里，星点随天球移动，天空像素的高通分量
+在帧间变化；地景静止，只剩噪声。流程：
+
+1. 每帧去背景（高斯高通）并按噪声归一化，逐像素求帧间标准差，空间平滑后取对数 → 活动度；
+2. 用 Otsu 阈值把活动度转为「像天空」得分，加一点「天空在上方」的先验；
+3. 动态规划求每列一个地平线位置（最大化「上方像天空、下方像地景」，约束相邻列跳变）；
+4. 在地平线附近的窄带内逐像素按得分精修（处理树木等不规则轮廓），再去掉小碎块；
+5. 上采样到输入分辨率，用导向滤波（以亮度为引导）得到贴合边缘的软蒙版。
+
+蒙版 1.0 = 天空、0.0 = 地景（AGENTS.md §6）。
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+import numpy.typing as npt
+
+from tentaikansoku.core.display import stretch_params
+from tentaikansoku.core.errors import InvalidInputError
+
+Float32Array = npt.NDArray[np.float32]
+
+_MAD_TO_SIGMA = 1.4826
+_MIN_FRAMES = 3
+_NO_GROUND_FRACTION = 0.005
+
+
+@dataclass(frozen=True)
+class SegmentResult:
+    mask: Float32Array
+    """``(h, w)`` float32 软蒙版，与输入同分辨率；1 = 天空。"""
+    horizon: npt.NDArray[np.int32]
+    """``(w,)`` 每列地平线所在行（该行起为地景）；等于 ``h`` 表示该列没有地景。"""
+    confidence: float
+    """0–1：天空 / 地景两类得分的可分程度（Otsu 类间方差占比）。"""
+    has_ground: bool
+    used_motion: bool
+    """是否用了时间活动度（帧数不足时只能用亮度，置信度较低）。"""
+
+
+def _noise(hp: Float32Array) -> float:
+    sample = hp[::4, ::4]
+    med = float(np.median(sample))
+    return max(float(np.median(np.abs(sample - med))) * _MAD_TO_SIGMA, 1e-9)
+
+
+def activity(frames: Sequence[Float32Array], *, background_sigma: float = 4.0) -> Float32Array:
+    """时间活动度：去背景并按噪声归一化后的帧间标准差。静止像素约为 √2 量级，星点经过处更高。
+
+    Args:
+        frames: 未对齐的亮度帧 ``(h, w)`` float32，同尺寸，至少 2 帧。
+    """
+    if len(frames) < 2:
+        raise InvalidInputError("活动度至少需要 2 帧")
+    hps = []
+    for f in frames:
+        hp = f - cv2.GaussianBlur(f, (0, 0), background_sigma)
+        hps.append((hp / _noise(hp)).astype(np.float32))
+    return np.asarray(np.stack(hps).std(axis=0), dtype=np.float32)
+
+
+def _otsu(values: Float32Array, bins: int = 256) -> tuple[float, float]:
+    """Otsu 阈值与可分程度（类间方差 / 总方差）。"""
+    lo, hi = float(np.percentile(values, 0.5)), float(np.percentile(values, 99.5))
+    if hi - lo < 1e-9:
+        return lo, 0.0
+    hist, edges = np.histogram(np.clip(values, lo, hi), bins=bins, range=(lo, hi))
+    centres = (edges[:-1] + edges[1:]) / 2
+    p = hist.astype(np.float64) / max(int(hist.sum()), 1)
+    w0 = np.cumsum(p)
+    m = np.cumsum(p * centres)
+    mt = m[-1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        between = (mt * w0 - m) ** 2 / (w0 * (1 - w0))
+    between = np.nan_to_num(between)
+    k = int(np.argmax(between))
+    total = float(np.sum(p * (centres - mt) ** 2))
+    return float(centres[k]), float(between[k] / total) if total > 0 else 0.0
+
+
+def _score(feature: Float32Array) -> tuple[Float32Array, float]:
+    """以 Otsu 阈值为零点、两类均值之差的一半为单位，把特征转为「像天空」得分（截断到 ±3）。"""
+    threshold, separation = _otsu(feature)
+    high = feature[feature > threshold]
+    low = feature[feature <= threshold]
+    spread = (float(high.mean()) if high.size else threshold) - (
+        float(low.mean()) if low.size else threshold
+    )
+    score = np.clip((feature - threshold) / max(spread / 2, 1e-6), -3.0, 3.0)
+    return score.astype(np.float32), separation
+
+
+def _drop_score(log_brightness: Float32Array, *, star_size: int, smooth: float) -> Float32Array:
+    """「突然变暗」得分：像素比其正上方一段（约 1/15 画高）内最亮处暗得越多，越像地景剪影。
+
+    夜空的天光从天顶到地平线通常增亮或缓慢变化（暗角、光污染梯度），地景剪影（山、树、建筑）
+    则是突变。先用开运算去掉星点等小亮斑并平滑，再与上方窗口内的最大值比较：渐变在窗口内
+    累积很小，剪影下方会出现一条明显的负值带；山体内部离开窗口后趋于中性，由地平线 DP
+    统一判为地景。
+    """
+    k = max(3, star_size) | 1
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    background = np.asarray(cv2.morphologyEx(log_brightness, cv2.MORPH_OPEN, kernel))
+    background = np.asarray(cv2.GaussianBlur(background, (0, 0), smooth), dtype=np.float32)
+    h, w = background.shape
+    window = max(4, h // 15)
+    padded = np.vstack([np.full((window, w), -np.inf, dtype=np.float32), background])
+    above = np.lib.stride_tricks.sliding_window_view(padded, window, axis=0)[:h].max(axis=-1)
+    drop = background - above
+    margin, unit = 0.1, 0.1  # 容忍 10% 的变暗；每再暗 10% 记 −1
+    score: Float32Array = np.clip((drop + margin) / unit, -3.0, 3.0).astype(np.float32)
+    return score
+
+
+def horizon_dp(score: Float32Array, *, max_jump: int, smoothness: float) -> npt.NDArray[np.int32]:
+    """动态规划求地平线：每列选行 ``r``（``[0, r)`` 为天空），最大化逐列得分减去跳变惩罚。
+
+    Args:
+        score: ``(h, w)``，正值像天空、负值像地景。
+        max_jump: 相邻列地平线允许的最大跳变（行）。
+        smoothness: 每跳一行的惩罚。
+    """
+    h, w = score.shape
+    cum = np.concatenate([np.zeros((1, w)), np.cumsum(score, axis=0, dtype=np.float64)], axis=0)
+    gain = 2.0 * cum - cum[-1]  # gain[r, x] = Σ_{y<r} s − Σ_{y≥r} s，形状 (h+1, w)
+    value = gain[:, 0].copy()
+    back = np.zeros((w, h + 1), dtype=np.int32)
+    rows = np.arange(h + 1)
+    for x in range(1, w):
+        best = np.full(h + 1, -np.inf)
+        arg = np.zeros(h + 1, dtype=np.int32)
+        for d in range(-max_jump, max_jump + 1):
+            src = rows - d
+            ok = (src >= 0) & (src <= h)
+            cand = np.full(h + 1, -np.inf)
+            cand[ok] = value[src[ok]] - smoothness * abs(d)
+            better = cand > best
+            best[better] = cand[better]
+            arg[better] = src[better]
+        back[x] = arg
+        value = best + gain[:, x]
+    horizon = np.empty(w, dtype=np.int32)
+    horizon[-1] = int(np.argmax(value))
+    for x in range(w - 1, 0, -1):
+        horizon[x - 1] = back[x, horizon[x]]
+    return horizon
+
+
+def guided_filter(
+    guide: Float32Array, src: Float32Array, radius: int, eps: float = 1e-3
+) -> Float32Array:
+    """导向滤波（He et al.）：让 ``src`` 的边缘贴合 ``guide`` 的边缘。"""
+    size = (2 * radius + 1, 2 * radius + 1)
+
+    def box(a: Float32Array) -> Float32Array:
+        return np.asarray(cv2.boxFilter(a, -1, size), dtype=np.float32)
+
+    mean_i, mean_p = box(guide), box(src)
+    var_i = box(guide * guide) - mean_i * mean_i
+    cov_ip = box(guide * src) - mean_i * mean_p
+    a = (cov_ip / (var_i + eps)).astype(np.float32)
+    b = (mean_p - a * mean_i).astype(np.float32)
+    return box(a) * guide + box(b)
+
+
+def _remove_specks(binary: npt.NDArray[np.uint8], min_area: int) -> npt.NDArray[np.uint8]:
+    """去掉面积小于 ``min_area`` 的天空 / 地景碎块（各自翻转为另一类）。"""
+    out = binary.copy()
+    for value in (1, 0):
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(
+            (out == value).astype(np.uint8), connectivity=8
+        )
+        small = np.flatnonzero(stats[1:, cv2.CC_STAT_AREA] < min_area) + 1
+        if small.size:
+            out[np.isin(labels, small)] = 1 - value
+    return out
+
+
+def segment_sky(
+    frames: Sequence[Float32Array],
+    *,
+    work_width: int = 768,
+    edge_radius: int | None = None,
+) -> SegmentResult:
+    """由一组未对齐的亮度帧分割天空与地景。
+
+    Args:
+        frames: ``(h, w)`` float32 线性亮度（代理分辨率），固定机位、同尺寸。
+        work_width: 计算特征与地平线时缩小到的宽度。
+        edge_radius: 导向滤波半径（输入分辨率像素）；默认约为宽度的 1/400。
+
+    Returns:
+        :class:`SegmentResult`，蒙版与输入同分辨率。
+    """
+    if not frames:
+        raise InvalidInputError("天地分离需要至少一帧")
+    h, w = frames[0].shape
+    scale = min(1.0, work_width / w)
+    size = (max(16, round(w * scale)), max(16, round(h * scale)))
+    small = [
+        np.asarray(cv2.resize(f, size, interpolation=cv2.INTER_AREA), dtype=np.float32)
+        for f in frames
+    ]
+    sh, sw = small[0].shape
+    smooth = max(2.0, sw / 120)
+
+    used_motion = len(small) >= _MIN_FRAMES
+    brightness = np.log(np.median(np.stack(small), axis=0) + 1e-4).astype(np.float32)
+    bright_score = _drop_score(brightness, star_size=round(sw / 50), smooth=smooth / 2)
+    _, bright_sep = _otsu(brightness)
+    if used_motion:
+        motion = np.log(activity(small) + 1e-3).astype(np.float32)
+        # 星轨之间（尤其天极附近星点几乎不动处）活动度有空隙：灰度闭运算填平空隙，边界基本不动
+        k = max(3, round(sw / 40)) | 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+        motion = np.asarray(cv2.morphologyEx(motion, cv2.MORPH_CLOSE, kernel), dtype=np.float32)
+        motion_score, separation = _score(
+            np.asarray(cv2.GaussianBlur(motion, (0, 0), smooth), dtype=np.float32)
+        )
+        # 有星点移动处必为天空；看不到星的地方（地平线附近的雾、光污染）由亮度判断：
+        # 天光越近地平线越亮，碰到地景剪影才突然变暗。两者取大，地景需同时「不动且变暗」。
+        score = np.maximum(motion_score, bright_score)
+    else:  # 帧数不足：只能用亮度，置信度低
+        score, separation = bright_score, bright_sep
+    prior = np.linspace(0.3, -0.3, sh, dtype=np.float32)[:, None]  # 天空在上方的弱先验
+    score = (score + prior).astype(np.float32)
+
+    horizon_small = horizon_dp(score, max_jump=max(2, sh // 25), smoothness=0.5)
+    rows = np.arange(sh)[:, None]
+    dp_sky = rows < horizon_small[None, :]
+    band = max(3, sh // 30)
+    in_band = np.abs(rows - horizon_small[None, :]) < band
+    binary = np.where(in_band, score > 0, dp_sky).astype(np.uint8)
+    binary = _remove_specks(binary, min_area=max(16, (sw * sh) // 2000))
+
+    ground_fraction = 1.0 - float(binary.mean())
+    if ground_fraction < _NO_GROUND_FRACTION:
+        return SegmentResult(
+            mask=np.ones((h, w), dtype=np.float32),
+            horizon=np.full(w, h, dtype=np.int32),
+            confidence=separation,
+            has_ground=False,
+            used_motion=used_motion,
+        )
+
+    coarse = np.asarray(
+        cv2.resize(binary.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR),
+        dtype=np.float32,
+    )
+    median = np.median(np.stack(frames), axis=0).astype(np.float32)
+    guide = stretch_params(median).apply(median)
+    radius = edge_radius if edge_radius is not None else max(2, round(w / 400))
+    soft = np.clip(guided_filter(guide, coarse, radius), 0.0, 1.0).astype(np.float32)
+
+    xs = np.clip(((np.arange(w) + 0.5) * sw / w - 0.5).round().astype(np.intp), 0, sw - 1)
+    horizon = np.minimum(np.round(horizon_small[xs] / scale), h).astype(np.int32)
+    return SegmentResult(
+        mask=soft,
+        horizon=horizon,
+        confidence=separation,
+        has_ground=True,
+        used_motion=used_motion,
+    )
+
+
+def mask_rows(
+    mask: Float32Array, full_width: int, full_height: int, y0: int, y1: int
+) -> Float32Array:
+    """把（代理分辨率的）蒙版双线性上采样到全分辨率的 ``[y0, y1)`` 行。
+
+    Returns:
+        ``(y1 - y0, full_width)`` float32。
+    """
+    mh, mw = mask.shape
+    xs = ((np.arange(full_width, dtype=np.float32) + 0.5) * (mw / full_width) - 0.5).clip(0, mw - 1)
+    ys = ((np.arange(y0, y1, dtype=np.float32) + 0.5) * (mh / full_height) - 0.5).clip(0, mh - 1)
+    map_x = np.broadcast_to(xs[None, :], (y1 - y0, full_width)).astype(np.float32)
+    map_y = np.broadcast_to(ys[:, None], (y1 - y0, full_width)).astype(np.float32)
+    return np.asarray(cv2.remap(mask, map_x, map_y, cv2.INTER_LINEAR), dtype=np.float32)
+
+
+def sample_mask(
+    mask: Float32Array,
+    x: npt.ArrayLike,
+    y: npt.ArrayLike,
+    full_width: int,
+    full_height: int,
+) -> Float32Array:
+    """在全分辨率坐标 ``(x, y)`` 处双线性采样蒙版；画面外为 0。"""
+    mh, mw = mask.shape
+    xs = np.asarray(x, dtype=np.float32)
+    ys = np.asarray(y, dtype=np.float32)
+    shape = xs.shape
+    mx = ((xs.ravel() + 0.5) * (mw / full_width) - 0.5).reshape(1, -1)
+    my = ((ys.ravel() + 0.5) * (mh / full_height) - 0.5).reshape(1, -1)
+    mx = np.nan_to_num(mx, nan=-1e6).astype(np.float32)
+    my = np.nan_to_num(my, nan=-1e6).astype(np.float32)
+    out = cv2.remap(mask, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    return np.asarray(out, dtype=np.float32).reshape(shape)
+
+
+def erode_sky(mask: Float32Array, pixels: float) -> Float32Array:
+    """把天空一侧向内收缩约 ``pixels`` 像素（蒙版分辨率），用于合成时防亮边。"""
+    k = max(0, math.ceil(pixels))
+    if k == 0:
+        return mask
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
+    return np.asarray(cv2.erode(mask, kernel), dtype=np.float32)

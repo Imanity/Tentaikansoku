@@ -66,6 +66,18 @@ def get_view(project_id: str, frame_id: FrameId, key: ArtifactKey, state: State)
     return FileResponse(path, media_type="image/jpeg", headers=_IMMUTABLE)
 
 
+@router.get(
+    "/{project_id}/mask/overlay.png",
+    operation_id="getMaskOverlay",
+    response_class=FileResponse,
+    responses={200: {"content": {"image/png": {}}}},
+)
+def get_mask_overlay(project_id: str, key: ArtifactKey, state: State) -> FileResponse:
+    """天空蒙版叠加图（地景着色的 RGBA PNG，代理分辨率）。"""
+    path = state.frames.mask_overlay_file(state.projects.get(project_id), key)
+    return FileResponse(path, media_type="image/png", headers=_IMMUTABLE)
+
+
 @router.get("/{project_id}/frames/{frame_id}/stars", operation_id="getFrameStars")
 def get_stars(
     project_id: str,

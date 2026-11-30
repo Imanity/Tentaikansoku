@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal
 
@@ -36,6 +37,7 @@ from tentaikansoku.core.align.transform import (
     RotationTransform,
     transform_matrix,
 )
+from tentaikansoku.core.segment import sample_mask
 from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.alignment import (
     CameraSpec,
@@ -47,12 +49,14 @@ from tentaikansoku.pipeline.alignment import (
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, FrameInfo
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.segmentation import SkyMask
 
 Float64Array = npt.NDArray[np.float64]
 FitTransform = HomographyTransform | RotationTransform
 ModelChoice = Literal["auto", "rotation3d", "homography"]
 
 _REASSOCIATE_PX = 1.5
+_SKY_STAR_MIN = 0.95  # 星点所在处蒙版值至少为此（避开地景与过渡带）
 _STATIC_PX = 0.7  # 与基准帧位置几乎重合
 _STATIC_MIN_MOTION_PX = 2.0  # 而该处天球应已移动超过此值 → 静止源（地景）
 _PREVIEW_WIDTH = 1600
@@ -92,18 +96,32 @@ class AlignParams(BaseModel):
     )
 
 
-def _load_xy(path: str, limit: int) -> Float64Array:
-    stars = np.load(path)[:limit]
-    return np.stack([stars["x"], stars["y"]], axis=1).astype(np.float64)
+@dataclass(frozen=True)
+class SkyFilter:
+    """只保留蒙版内（天空深处）的星。蒙版为代理分辨率，坐标按全分辨率换算。"""
+
+    mask_path: str
+    width: int
+    height: int
+
+
+def _load_xy(path: str, limit: int, sky: SkyFilter | None = None) -> Float64Array:
+    stars = np.load(path)
+    xy = np.stack([stars["x"], stars["y"]], axis=1).astype(np.float64)
+    if sky is not None:
+        mask = np.load(sky.mask_path).astype(np.float32) / 255.0
+        inside = sample_mask(mask, xy[:, 0], xy[:, 1], sky.width, sky.height) >= _SKY_STAR_MIN
+        xy = xy[inside]
+    return xy[:limit]
 
 
 def _match_frame(
-    item: tuple[str, str], *, ref_stars: str, max_stars: int
+    item: tuple[str, str], *, ref_stars: str, max_stars: int, sky: SkyFilter | None
 ) -> tuple[str, Float64Array | None, Float64Array | None]:
     """计算进程中执行：一帧与基准帧的星点匹配，返回 ``(帧 ID, 帧坐标, 基准坐标)``。"""
     frame_id, path = item
-    src = _load_xy(path, max_stars)
-    dst = _load_xy(ref_stars, max_stars)
+    src = _load_xy(path, max_stars, sky)
+    dst = _load_xy(ref_stars, max_stars, sky)
     result = match_stars(src, dst)
     if result is None:
         workers.log("warning", "星点匹配失败", frame_id=frame_id)
@@ -202,7 +220,7 @@ def _residual_preview(
 
 class AlignOperator(Operator[AlignParams]):
     id: ClassVar[str] = "align"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2  # M3：只用天空蒙版内的星
     title: ClassVar[str] = "星点对齐"
     description: ClassVar[str] = (
         "把每帧的星点与基准帧匹配并估计几何变换。广角固定机位默认使用三维旋转模型，"
@@ -213,6 +231,7 @@ class AlignOperator(Operator[AlignParams]):
         "frames": FrameIndex,
         "analysis": FrameAnalysis,
         "selection": FrameSelectionInput,
+        "mask": SkyMask,
     }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"transforms": TransformSet}
 
@@ -222,6 +241,12 @@ class AlignOperator(Operator[AlignParams]):
         index = get_input(inputs, "frames", FrameIndex)
         analysis = get_input(inputs, "analysis", FrameAnalysis)
         selection = get_input(inputs, "selection", FrameSelectionInput)
+        mask = get_input(inputs, "mask", SkyMask)
+        sky = (
+            SkyFilter(str(mask.path(mask.file)), mask.width, mask.height)
+            if mask.has_ground
+            else None
+        )
         star_files = {q.id: str(analysis.path(q.stars)) for q in analysis.frames if q.stars}
         ref = _choose_reference(index.frames, analysis, selection)
         if ref.id not in star_files:
@@ -252,6 +277,7 @@ class AlignOperator(Operator[AlignParams]):
             label="星点匹配",
             ref_stars=star_files[ref.id],
             max_stars=params.max_stars,
+            sky=sky,
         )
         pairs: dict[str, PointPairs] = {}
         reasons: dict[str, str] = {f.id: "没有星表" for f in targets if f.id not in star_files}
@@ -266,8 +292,8 @@ class AlignOperator(Operator[AlignParams]):
 
         transforms, fitted_camera = _fit(model, camera, pairs, params.fit_distortion)
         # 第二轮：用拟合模型在全部星点中重新关联，剔除静止源（地景）后再拟合
-        ref_xy_all = _load_xy(star_files[ref.id], params.max_stars)
-        all_stars = {fid: _load_xy(star_files[fid], params.max_stars) for fid in pairs}
+        ref_xy_all = _load_xy(star_files[ref.id], params.max_stars, sky)
+        all_stars = {fid: _load_xy(star_files[fid], params.max_stars, sky) for fid in pairs}
         static = _static_ref_stars(transforms, all_stars, ref_xy_all)
         sky_ref = ref_xy_all[~static]
         tree = cKDTree(sky_ref)

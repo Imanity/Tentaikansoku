@@ -1,0 +1,91 @@
+"""M3：带地平线的合成广角序列跑完整管线——天地分离、天空 / 地景分别堆栈、合成、导出。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+from fastapi.testclient import TestClient
+
+from tentaikansoku.testing.files import SyntheticExif, write_synthetic_jpeg
+from tentaikansoku.testing.synthetic import RenderOptions, SkySpec, sky_frame, sky_mask_truth
+
+from .api_helpers import create_project, run_and_wait
+
+SPEC = SkySpec(
+    640,
+    420,
+    focal_35mm=14.0,
+    k1=-0.02,
+    interval_s=30.0,
+    n_stars=1800,
+    seed=4,
+    trees=3,
+    render=RenderOptions(psf_sigma=1.3, gradient=0.0, read_noise=0.004),
+)
+N, STEP = 7, 6
+
+
+def _write_sequence(folder: Path) -> None:
+    folder.mkdir()
+    for i in range(N):
+        frame, _ = sky_frame(i * STEP, SPEC)
+        seconds = 12 + i * STEP * 30
+        stamp = f"2026:08:12 20:{seconds // 60:02d}:{seconds % 60:02d}"
+        exif = SyntheticExif(datetime_original=stamp, focal_35mm=14)
+        write_synthetic_jpeg(folder / f"SKY_{i:03d}.jpg", frame, exif=exif)
+
+
+def _artifact(project_dir: Path, key: str, filename: str) -> Path:
+    path = project_dir / "cache" / "artifacts" / key / filename
+    assert path.is_file(), path
+    return path
+
+
+def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
+    photos = workspace / "photos"
+    _write_sequence(photos)
+    project = create_project(client, workspace, template=None)
+    pid = project["id"]
+    client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+
+    job = run_and_wait(client, pid, timeout=180)
+    assert job["status"] == "done", job
+
+    summary = client.get(f"/api/projects/{pid}").json()
+    steps = {s["id"]: s for s in summary["steps"]}
+    assert {p["name"] for p in steps["segment"]["previews"]} == {"mask"}
+    assert {"result", "corners", "horizon"} <= {p["name"] for p in steps["compose"]["previews"]}
+
+    # 蒙版（代理分辨率）与真值比较
+    root = Path(project["path"])
+    mask = np.load(_artifact(root, steps["segment"]["cache_key"], "mask.npy")) / 255
+    truth = sky_mask_truth(SPEC)
+    small_truth = cv2.resize(
+        truth.astype(np.uint8), mask.shape[::-1], interpolation=cv2.INTER_NEAREST
+    ).astype(bool)
+    pred = mask >= 0.5
+    iou_ground = (~pred & ~small_truth).sum() / (~pred | ~small_truth).sum()
+    assert iou_ground > 0.85
+
+    frames = client.get(f"/api/projects/{pid}/frames").json()
+    statuses = [f["alignment"]["status"] for f in frames["frames"]]
+    assert statuses.count("reference") == 1
+    assert statuses.count("ok") == N - 1
+    assert frames["mask_overlay_url"]
+    overlay = client.get(frames["mask_overlay_url"])
+    assert overlay.headers["content-type"] == "image/png"
+
+    results = client.get(f"/api/projects/{pid}/results").json()
+    assert results["image"]["layer"] == "compose"
+    assert [layer["layer"] for layer in results["layers"]] == ["compose", "sky", "ground"]
+    assert {f["name"] for f in results["exports"]} == {"result.jpg", "result_linear_16bit.tif"}
+
+    # 合成结果：地景处取地景堆栈（静止、清晰），天空处取天空堆栈
+    composed = np.load(_artifact(root, steps["compose"]["cache_key"], "result.npy"), mmap_mode="r")
+    assert composed.shape == (420, 640, 3)
+    ground_rows = np.flatnonzero(~truth[:, 320])
+    deep_ground = composed[ground_rows[-1] - 5, 300:340].mean()
+    assert 0.005 < float(deep_ground) < 0.2
+    assert not np.isnan(np.asarray(composed)).any()

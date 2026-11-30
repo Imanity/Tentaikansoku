@@ -11,16 +11,17 @@ import { toggleExcluded, toggleReference } from './frameModel';
 const TYPING =
   'input:not([type="radio"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]';
 
-/** 帧检查快捷键（product.md §11）：← → 切换，X 剔除 / 恢复，B 基准帧，S 星点叠加。帧与质量视图中都生效。 */
+/** 帧检查快捷键（product.md §11）：← → 切换，X 剔除 / 恢复，B 基准帧，S 星点，M 蒙版。帧与质量视图中都生效。 */
 export function useFrameShortcuts(options: {
   projectId: string;
   list: FrameList | undefined;
   frame: FrameEntry | undefined;
   onNavigate: (step: number) => void;
   onToggleStars: () => void;
+  onToggleMask: () => void;
   enabled: boolean;
 }) {
-  const { projectId, list, frame, onNavigate, onToggleStars, enabled } = options;
+  const { projectId, list, frame, onNavigate, onToggleStars, onToggleMask, enabled } = options;
   const { t } = useTranslation();
   const setSelection = useSetSelection(projectId);
 
@@ -43,6 +44,8 @@ export function useFrameShortcuts(options: {
       update(toggleReference(list.selection, frame.id));
     } else if (key === 's') {
       onToggleStars();
+    } else if (key === 'm') {
+      onToggleMask();
     }
   });
 

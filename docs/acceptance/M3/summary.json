@@ -1,0 +1,109 @@
+{
+  "template": "fixed",
+  "status": "done",
+  "error": null,
+  "elapsed_s": 60.3,
+  "sources": [
+    "DSC06900.ARW",
+    "DSC06901.ARW",
+    "DSC06902.ARW",
+    "DSC06903.ARW",
+    "DSC06904.ARW",
+    "DSC06905.ARW",
+    "DSC06906.ARW",
+    "DSC06907.ARW",
+    "DSC06908.ARW",
+    "DSC06909.ARW",
+    "DSC06910.ARW",
+    "DSC06911.ARW"
+  ],
+  "steps": [
+    {
+      "id": "ingest",
+      "status": "done",
+      "duration_s": 0.06
+    },
+    {
+      "id": "decode",
+      "status": "done",
+      "duration_s": 1.54
+    },
+    {
+      "id": "analyze",
+      "status": "done",
+      "duration_s": 2.88
+    },
+    {
+      "id": "segment",
+      "status": "done",
+      "duration_s": 1.91
+    },
+    {
+      "id": "align",
+      "status": "done",
+      "duration_s": 0.45
+    },
+    {
+      "id": "stack",
+      "status": "done",
+      "duration_s": 35.57
+    },
+    {
+      "id": "ground",
+      "status": "done",
+      "duration_s": 12.77
+    },
+    {
+      "id": "compose",
+      "status": "done",
+      "duration_s": 2.64
+    },
+    {
+      "id": "export",
+      "status": "done",
+      "duration_s": 2.35
+    }
+  ],
+  "metrics": {
+    "ingest": {
+      "frame_count": 12.0,
+      "skipped_count": 0.0
+    },
+    "analyze": {
+      "flagged_count": 0.0
+    },
+    "segment": {
+      "ground_fraction": 0.34935,
+      "confidence": 0.84144
+    },
+    "align": {
+      "align_rms_median_px": 0.1996,
+      "focal_35mm": 14.494,
+      "k1": -0.02292,
+      "k2": 0.00457,
+      "failed_count": 0.0
+    },
+    "stack": {
+      "frames_stacked": 12.0,
+      "snr_gain": 2.17242
+    },
+    "ground": {
+      "frames_stacked": 12.0
+    },
+    "compose": {
+      "fill_fraction": 0.00527
+    }
+  },
+  "previews": [
+    "04_segment_mask.jpg",
+    "05_align_residuals.jpg",
+    "06_stack_corners.jpg",
+    "06_stack_coverage.jpg",
+    "06_stack_result.jpg",
+    "07_ground_ground.jpg",
+    "08_compose_corners.jpg",
+    "08_compose_horizon.jpg",
+    "08_compose_result.jpg"
+  ],
+  "project_id": "f8ebd20488ef4de0b6e3908ba771b7d2"
+}
