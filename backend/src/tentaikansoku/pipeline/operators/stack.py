@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from zarr.codecs import BloscCodec
 
 from tentaikansoku.core.display import auto_stretch
+from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
 from tentaikansoku.core.stack.combine import StackMethod, combine, resolve_method
 from tentaikansoku.core.stack.warp import warp_strips
@@ -94,13 +95,14 @@ def _warp_frame(
     white_balance: WhiteBalance,
     interpolation: Interpolation,
     mask_path: str | None = None,
+    hot_pixels: HotPixelMap | None = None,
 ) -> None:
     """计算进程中执行：解码一帧并重采样到基准帧，写入 zarr 的第 ``index`` 层。
 
     给出 ``mask_path`` 时，源位置落在地景上的样本记为无效（不进入天空堆栈）。
     """
     index, source, spec = item
-    image = load_linear_u16(Path(source), white_balance=white_balance)
+    image = load_linear_u16(Path(source), white_balance=white_balance, hot_pixels=hot_pixels)
     transform = spec.to_core(camera)
     mask = None
     if mask_path is not None:
@@ -222,7 +224,7 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 2  # M3：地景样本不进入天空堆栈，归一化只统计天空
+    version: ClassVar[int] = 3  # M3：只用天空样本；解码时修复热像素
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
         "把对齐成功的帧按全分辨率重采样到基准帧并逐像素合并，提高信噪比、去除飞机与卫星轨迹。"
@@ -286,6 +288,7 @@ class StackSkyOperator(Operator[StackParams]):
                 white_balance=proxies.settings.white_balance,
                 interpolation=params.interpolation,
                 mask_path=mask_path,
+                hot_pixels=proxies.hot_pixel_map(),
             )
             ids = [f.id for f in usable]
             sky_region = mask.load() >= 0.9 if mask.has_ground else None

@@ -29,7 +29,9 @@
 | 离心率 | eccentricity | 星点椭圆程度，衡量拖线 |
 | 校准帧 | calibration frames | 暗场 dark、平场 flat、偏置 bias |
 | 主校准帧 | master dark / flat / bias | 多张校准帧合并后的结果 |
-| 热像素 | hot pixel | 传感器上异常亮的像素 |
+| 热像素 | hot pixel | 传感器上异常亮的像素；位置固定，长曝光、高温时增多 |
+| 暖像素 | warm pixel | 只比周围略亮的热像素：单帧里埋在噪声中，多帧合并后显出 |
+| 坏点表 | hot pixel map | `decode` 检测出的热像素 / 暗点坐标（传感器方向），全分辨率解码时在去马赛克前修复 |
 | 暗角 | vignetting | 画面四周变暗 |
 | 去马赛克 | demosaicing | 由 Bayer / X-Trans CFA 原始数据重建 RGB |
 | CFA | color filter array | 传感器上的彩色滤镜阵列 |

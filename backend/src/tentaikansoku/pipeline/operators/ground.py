@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from zarr.codecs import BloscCodec
 
 from tentaikansoku.core.display import auto_stretch
+from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
 from tentaikansoku.core.stack.combine import StackMethod, resolve_method
 from tentaikansoku.pipeline import workers
@@ -69,10 +70,11 @@ def _read_ground(
     top: int,
     chunk: int,
     white_balance: WhiteBalance,
+    hot_pixels: HotPixelMap | None = None,
 ) -> None:
-    """计算进程中执行：解码一帧，把地景所在的行（``top`` 以下）写入 zarr 的第 ``index`` 层。"""
+    """计算进程中执行：解码一帧（修复热像素），把地平线以下的行写入 zarr 的第 ``index`` 层。"""
     index, source = item
-    image = load_linear_u16(Path(source), white_balance=white_balance)
+    image = load_linear_u16(Path(source), white_balance=white_balance, hot_pixels=hot_pixels)
     arr = zarr.open_array(store, mode="r+")
     rows = image.shape[0] - top
     for y in range(0, rows, chunk):
@@ -83,7 +85,7 @@ def _read_ground(
 
 class StackGroundOperator(Operator[GroundParams]):
     id: ClassVar[str] = "stack_ground"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2  # 解码时修复热像素（地景不对齐，σ 裁剪去不掉）
     title: ClassVar[str] = "地景堆栈"
     description: ClassVar[str] = (
         "固定机位下地景静止，直接逐像素合并（不对齐）以降噪，并去除车灯等瞬时光。"
@@ -152,6 +154,7 @@ class StackGroundOperator(Operator[GroundParams]):
                 top=top,
                 chunk=tile,
                 white_balance=proxies.settings.white_balance,
+                hot_pixels=proxies.hot_pixel_map(),
             )
             ground_region = mask.load() <= 0.1
             reference = frames[len(frames) // 2].id

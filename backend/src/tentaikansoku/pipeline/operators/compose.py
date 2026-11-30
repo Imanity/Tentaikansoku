@@ -82,7 +82,7 @@ def _horizon_inspector(
 
 class ComposeOperator(Operator[ComposeParams]):
     id: ClassVar[str] = "compose"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2  # 补齐用的基准帧也修复热像素
     title: ClassVar[str] = "天地合成"
     description: ClassVar[str] = (
         "按天空蒙版把天空堆栈与地景堆栈合成为一张图；地平线处内缩防亮边，"
@@ -154,6 +154,7 @@ class ComposeOperator(Operator[ComposeParams]):
                         reference = load_linear_u16(
                             Path(sources[transforms.reference]),
                             white_balance=proxies.settings.white_balance,
+                            hot_pixels=proxies.hot_pixel_map(),
                         )
                     ref_strip = reference[y0:y1].astype(np.float32) / np.float32(65535.0)
                     weight = np.where(need, 1.0 - cov / min_cov, 0.0).astype(np.float32)

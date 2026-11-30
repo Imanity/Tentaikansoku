@@ -11,7 +11,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tentaikansoku.core.io import RAW_EXTENSIONS, load_linear, load_luminance, probe_source
+from tentaikansoku.core.hotpixels import HotPixelMap
+from tentaikansoku.core.io import (
+    RAW_EXTENSIONS,
+    load_linear,
+    load_luminance,
+    probe_source,
+    read_cfa,
+)
 from tentaikansoku.core.quality import frame_metrics
 from tentaikansoku.core.stars.detect import detect_stars
 
@@ -65,3 +72,23 @@ def test_raw_sample_decodes_consistently(path: Path) -> None:
     assert lum.shape == half.shape[:2] or abs(lum.shape[0] - half.shape[0]) <= 1
     metrics = frame_metrics(detect_stars(lum), pixel_scale=2)
     assert metrics.star_count > 50
+
+
+@pytest.mark.skipif(not SAMPLES, reason="未设置 TKS_SAMPLE_DATA 或其中没有 RAW 样张")
+def test_hot_pixel_repair_reaches_decoded_image() -> None:
+    path = SAMPLES[0]
+    cfa = read_cfa(path)
+    assert cfa is not None
+    assert cfa.dtype == np.uint16
+    probe = probe_source(path, thumbnail_size=64)
+    assert sorted(cfa.shape) == sorted((probe.height, probe.width))  # 传感器方向的有效区
+
+    plain = load_linear(path, half_size=True)
+    y, x = cfa.shape[0] // 2, cfa.shape[1] // 2
+    spots = np.array([[y + dy, x + dx] for dy in range(0, 40, 4) for dx in range(0, 40, 4)])
+    fixed = load_linear(
+        path, half_size=True, hot_pixels=HotPixelMap(spots.astype(np.int32), cfa.shape)
+    )
+    assert not np.array_equal(plain, fixed)
+    other = HotPixelMap(spots.astype(np.int32), (cfa.shape[0] + 2, cfa.shape[1]))
+    assert np.array_equal(plain, load_linear(path, half_size=True, hot_pixels=other))

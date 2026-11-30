@@ -12,6 +12,7 @@ import numpy as np
 import numpy.typing as npt
 
 from tentaikansoku.core.errors import UnsupportedFormatError
+from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io.formats import RASTER_EXTENSIONS, RAW_EXTENSIONS, SourceKind, source_kind
 from tentaikansoku.core.io.metadata import ImageMetadata, read_metadata
 from tentaikansoku.core.io.raster import raster_probe, read_raster
@@ -21,6 +22,7 @@ from tentaikansoku.core.io.raw import (
     raw_geometry,
     raw_luminance,
     raw_thumbnail,
+    read_cfa,
 )
 
 __all__ = [
@@ -34,6 +36,7 @@ __all__ = [
     "load_linear_u16",
     "load_luminance",
     "probe_source",
+    "read_cfa",
     "source_kind",
 ]
 
@@ -71,7 +74,11 @@ def probe_source(path: Path, *, thumbnail_size: int) -> SourceProbe:
 
 
 def load_linear(
-    path: Path, *, white_balance: WhiteBalance = "camera", half_size: bool = False
+    path: Path,
+    *,
+    white_balance: WhiteBalance = "camera",
+    half_size: bool = False,
+    hot_pixels: HotPixelMap | None = None,
 ) -> npt.NDArray[np.float32]:
     """解码为线性 RGB。
 
@@ -79,26 +86,34 @@ def load_linear(
         path: 源文件。
         white_balance: 仅对 RAW 生效。
         half_size: 为 True 时输出约一半尺寸（RAW 跳过去马赛克，常规图像面积平均缩小）。
+        hot_pixels: 坏点表，仅对 Bayer RAW 生效（去马赛克前修复）。
 
     Returns:
         ``(H, W, 3)`` float32 线性，通常在 [0, 1]，显示方向。
     """
     if _kind(path) == "raw":
-        rgb = decode_raw(path, white_balance=white_balance, half_size=half_size)
+        rgb = decode_raw(
+            path, white_balance=white_balance, half_size=half_size, hot_pixels=hot_pixels
+        )
         return rgb.astype(np.float32) / np.float32(65535.0)
     return read_raster(path, reduce=2 if half_size else 1)
 
 
 def load_linear_u16(
-    path: Path, *, white_balance: WhiteBalance = "camera"
+    path: Path,
+    *,
+    white_balance: WhiteBalance = "camera",
+    hot_pixels: HotPixelMap | None = None,
 ) -> npt.NDArray[np.uint16]:
     """全分辨率线性 RGB，uint16（满量程 65535）。堆栈时用它控制内存（比 float32 省一半）。
+
+    ``hot_pixels`` 为坏点表，仅对 Bayer RAW 生效（去马赛克前修复）。
 
     Returns:
         ``(H, W, 3)`` uint16，显示方向。
     """
     if _kind(path) == "raw":
-        return decode_raw(path, white_balance=white_balance)
+        return decode_raw(path, white_balance=white_balance, hot_pixels=hot_pixels)
     linear = read_raster(path)
     return (np.clip(linear, 0.0, 1.0) * 65535.0 + 0.5).astype(np.uint16)
 
