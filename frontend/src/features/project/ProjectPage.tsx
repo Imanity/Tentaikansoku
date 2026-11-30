@@ -188,6 +188,8 @@ export function ProjectPage() {
           >
             {centerView === 'frame' && frameList ? (
               <FrameViewer
+                projectId={projectId}
+                running={activeJob !== null}
                 list={frameList}
                 frame={currentFrame}
                 onNavigate={stepFrame}

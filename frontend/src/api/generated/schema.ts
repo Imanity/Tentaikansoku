@@ -267,6 +267,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/inputs/mask-strokes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Mask Strokes
+         * @description 天空蒙版的人工修正笔刷（项目输入 ``project.mask_strokes``）。
+         */
+        get: operations["getMaskStrokes"];
+        /**
+         * Set Mask Strokes
+         * @description 整体替换蒙版笔刷。天地分离及其下游随之过期，重新运行后生效。
+         */
+        put: operations["setMaskStrokes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/frames/{frame_id}/thumbnail": {
         parameters: {
             query?: never;
@@ -903,6 +927,41 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * MaskStroke
+         * @description 蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。
+         *
+         *     坐标归一化：``x`` 除以宽度、``y`` 除以高度，原点为图像左上角，与分辨率无关。
+         */
+        MaskStroke: {
+            /**
+             * Label
+             * @description sky：加天空；ground：加地景；erase：擦除此前笔刷的约束
+             * @enum {string}
+             */
+            label: "sky" | "ground" | "erase";
+            /**
+             * Radius
+             * @description 笔刷半径，占图像宽度的比例
+             */
+            radius: number;
+            /**
+             * Points
+             * @description 笔迹点 (x, y)，归一化坐标
+             */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** MaskStrokesInfo */
+        MaskStrokesInfo: {
+            /**
+             * Strokes
+             * @description 蒙版笔刷（按绘制顺序），归一化坐标
+             */
+            strokes: components["schemas"]["MaskStroke"][];
+        };
         /** MetricEvent */
         MetricEvent: {
             /**
@@ -1120,6 +1179,14 @@ export interface components {
              * @default false
              */
             force?: boolean;
+        };
+        /** SetMaskStrokesRequest */
+        SetMaskStrokesRequest: {
+            /**
+             * Strokes
+             * @description 全部蒙版笔刷（按绘制顺序），整体替换；空列表表示清除
+             */
+            strokes?: components["schemas"]["MaskStroke"][];
         };
         /** SetSelectionRequest */
         SetSelectionRequest: {
@@ -1380,7 +1447,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "sources" | "selection";
+            kind: "sources" | "selection" | "mask_strokes";
             /** Summary */
             summary?: {
                 [key: string]: unknown;
@@ -2206,6 +2273,126 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FrameSelectionInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMaskStrokes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaskStrokesInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setMaskStrokes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMaskStrokesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaskStrokesInfo"];
                 };
             };
             /** @description 请求不合法 */

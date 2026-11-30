@@ -7,12 +7,18 @@ from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
 from tentaikansoku.pipeline.frames import SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError, PipelineTemplate, StepSpec
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
+from tentaikansoku.pipeline.segmentation import MaskStrokesInput
 from tentaikansoku.pipeline.templates import DEMO, FIXED
+from tentaikansoku.storage.project_file import MaskStroke
 
 
 def _sources(*names: str, size: int = 100) -> dict[str, Artifact]:
     files = [SourceFile(path=f"D:/photos/{n}", size=size, mtime_ns=1) for n in names]
-    return {"sources": SourceList(files=files), "selection": FrameSelectionInput()}
+    return {
+        "sources": SourceList(files=files),
+        "selection": FrameSelectionInput(),
+        "mask_strokes": MaskStrokesInput(),
+    }
 
 
 @pytest.fixture
@@ -123,12 +129,23 @@ def test_selection_only_invalidates_alignment_and_later(registry: OperatorRegist
     assert changed_steps == ["align", "stack", "ground", "compose", "export"]
 
 
+def test_mask_strokes_invalidate_segment_and_later(registry: OperatorRegistry) -> None:
+    base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    inputs = _sources("a.ARW")
+    stroke = MaskStroke(label="sky", radius=0.01, points=[(0.2, 0.6), (0.3, 0.62)])
+    inputs["mask_strokes"] = MaskStrokesInput(strokes=[stroke])
+    changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
+    changed_steps = [s for s in base if base[s] != changed[s]]
+    assert changed_steps == ["segment", "align", "stack", "ground", "compose", "export"]
+
+
 def test_project_input_errors(registry: OperatorRegistry) -> None:
     with pytest.raises(GraphError, match="未提供的项目输入"):
         Graph.build(FIXED, {}, registry)
     wrong: dict[str, Artifact] = {
         "sources": ImageLayer(file="x.npy", width=1, height=1, channels=1),
         "selection": FrameSelectionInput(),
+        "mask_strokes": MaskStrokesInput(),
     }
     with pytest.raises(GraphError, match="需要 SourceList"):
         Graph.build(FIXED, {}, registry, project_inputs=wrong)

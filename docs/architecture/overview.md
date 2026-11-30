@@ -51,7 +51,7 @@
 |---|---|
 | `Operator[P]` | 处理单元。类属性：`id`、`version`、`Params`（Pydantic 模型）、`inputs` / `outputs`（产物类型声明）。方法：`run(ctx, inputs, params) -> outputs` |
 | `Artifact` | 有类型的产物：`FrameIndex`、`ProxyFrames`、`FrameAnalysis`（M1）、`SkyMask`、`TransformSet`、`MeteorCandidates`、`ImageLayer`、`Panorama`… 元数据写入缓存目录的 `manifest.json`，数据文件放在同一产物目录 |
-| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.selection`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
+| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.selection`、`project.mask_strokes`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
 | `PipelineTemplate` | 场景模板（fixed / tracking / panorama / startrail）：定义步骤节点与连线 |
 | `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 项目输入。`plan(None)` 表示运行全部步骤（「运行」按钮的默认行为；同级分支如 decode 与 analyze 都会执行） |
 | `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入引用（上游 key/输出名，或 project/名称/内容哈希）, 分辨率级别)` |
@@ -108,9 +108,9 @@ class AlignOperator(Operator[AlignParams]):
 
 ```
 银河0815.tkproj/
-├── project.json        # 格式版本、模板、参数覆盖、源文件（绝对路径 + 大小 + mtime_ns）、帧选择（剔除 / 基准帧）—— 人可读、可 diff
+├── project.json        # 格式版本、模板、参数覆盖、源文件（绝对路径 + 大小 + mtime_ns）、帧选择（剔除 / 基准帧）、蒙版笔刷（归一化坐标的矢量笔迹）—— 人可读、可 diff
 ├── project.db          # SQLite（标准库 sqlite3，WAL）：事件日志、步骤状态、任务记录（帧元数据与质量指标在产物中）
-├── inputs/             # 用户输入的大体积部分（如蒙版笔刷位图）—— 权威数据，非缓存
+├── inputs/             # 用户输入的大体积部分（预留；M3 的蒙版笔刷是矢量，体积小，直接存在 project.json）—— 权威数据，非缓存
 ├── cache/
 │   ├── artifacts/<key>/   # 内容寻址产物（manifest.json 最后写入，作为完成标志）
 │   ├── artifacts/.tmp/    # 运行中的工作目录，成功后整体改名为 <key>
@@ -197,6 +197,7 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 | PUT | `/projects/{pid}/selection` | 剔除列表与基准帧（`{excluded, reference}`），作为用户输入持久化并发布 `user.input` 事件 |
 | GET | `/projects/{pid}/frames/{fid}/thumbnail`、`/view`、`/stars?key=&limit=` | 缩略图 / 显示图（JPEG，按产物缓存键长期缓存）、星表（全分辨率坐标） |
 | GET | `/projects/{pid}/results` | 结果：最终图（有合成时为合成，否则为天空堆栈）、可单独查看的各层（compose / sky / ground）、导出文件列表 |
+| GET / PUT | `/projects/{pid}/inputs/mask-strokes` | 蒙版笔刷（M3）：`{strokes: [{label: sky / ground / erase, radius, points}]}`，坐标归一化到 0–1、半径为宽度的比例；PUT 整体替换，发布 `user.input` 事件，天地分离及其下游随之过期 |
 | GET | `/projects/{pid}/mask/overlay.png?key=` | 天空蒙版叠加图（M3，地景着色的 RGBA PNG，与帧显示图同尺寸）；帧列表给出地址 |
 | GET | `/projects/{pid}/images/{key}/{output}.dzi`、`…/{output}_files/{level}/{col}_{row}.jpg` | 全分辨率 DZI（自动拉伸显示）。首次请求时按条带生成全部瓦片，存于 `cache/tiles/` |
 | GET | `/projects/{pid}/exports/{key}/{name}` | 下载导出文件 |
@@ -206,7 +207,7 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 | 方法 | 路径 | 说明 | 里程碑 |
 |---|---|---|---|
 | GET | `/projects/{pid}/images/{aid}/histogram`、`/pixel` | 直方图、像素探针 | M1 收尾 / P1 |
-| GET / PUT | `/projects/{pid}/inputs/{kind}` | 用户输入（蒙版笔刷、流星审核、面板分组…） | M3 |
+| GET / PUT | `/projects/{pid}/inputs/{kind}` | 其余用户输入（流星审核、面板分组…），形式同 `inputs/mask-strokes` | M4 / M6 |
 | GET | `/presets`、`/settings` | 预设与全局设置 | M3 |
 
 约定：JSON 字段 `snake_case`；错误统一 `{ "error": { "code", "message_key", "params", "detail" } }`，前端按 `message_key` 翻译。

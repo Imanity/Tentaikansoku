@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 FORMAT_VERSION = 1
 
@@ -30,6 +30,34 @@ class FrameSelection(BaseModel):
     reference: str | None = None
 
 
+MAX_STROKES = 1000
+MAX_STROKE_POINTS = 5000
+_COORD_MARGIN = 0.25  # 允许笔刷略超出画面，便于涂到边缘
+
+
+class MaskStroke(BaseModel):
+    """蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。
+
+    坐标归一化：``x`` 除以宽度、``y`` 除以高度，原点为图像左上角，与分辨率无关。
+    """
+
+    label: Literal["sky", "ground", "erase"] = Field(
+        description="sky：加天空；ground：加地景；erase：擦除此前笔刷的约束"
+    )
+    radius: float = Field(gt=0, le=0.25, description="笔刷半径，占图像宽度的比例")
+    points: list[tuple[float, float]] = Field(
+        min_length=1, max_length=MAX_STROKE_POINTS, description="笔迹点 (x, y)，归一化坐标"
+    )
+
+    @field_validator("points")
+    @classmethod
+    def _inside(cls, points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        lo, hi = -_COORD_MARGIN, 1.0 + _COORD_MARGIN
+        if any(not (lo <= x <= hi and lo <= y <= hi) for x, y in points):
+            raise ValueError(f"笔迹点坐标应在 [{lo}, {hi}] 内（归一化坐标）")
+        return points
+
+
 class ProjectFile(BaseModel):
     format_version: int = FORMAT_VERSION
     id: str
@@ -44,6 +72,11 @@ class ProjectFile(BaseModel):
     )
     selection: FrameSelection = Field(
         default_factory=lambda: FrameSelection(), description="用户对帧的人工选择"
+    )
+    mask_strokes: list[MaskStroke] = Field(
+        default_factory=list,
+        max_length=MAX_STROKES,
+        description="天空蒙版的人工修正笔刷（按绘制顺序）",
     )
 
     def save(self, path: Path) -> None:

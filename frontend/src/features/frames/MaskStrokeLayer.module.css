@@ -1,0 +1,44 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  max-width: none;
+  opacity: 0.5;
+}
+
+/* 编辑时覆盖在查看器之上，接管指针：左键涂抹、右键 / 中键拖动、滚轮缩放 */
+.surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: none;
+  touch-action: none;
+}
+
+.brush {
+  position: absolute;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
+  pointer-events: none;
+}
+
+.surface[data-tool='sky'] .brush {
+  border-color: rgb(110 195 255);
+}
+
+.surface[data-tool='ground'] .brush {
+  border-color: rgb(255 110 110);
+}
+
+.surface[data-tool='erase'] .brush {
+  border-style: dashed;
+}

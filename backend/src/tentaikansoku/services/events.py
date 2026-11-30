@@ -65,7 +65,7 @@ class PreviewReadyPayload(BaseModel):
     url: str
 
 
-UserInputKind = Literal["sources", "selection"]
+UserInputKind = Literal["sources", "selection", "mask_strokes"]
 
 
 class UserInputPayload(BaseModel):

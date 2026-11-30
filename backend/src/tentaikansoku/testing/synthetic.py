@@ -251,6 +251,12 @@ class SkySpec:
     ground_lights: int = 4
     seed: int = 0
     render: RenderOptions = RenderOptions(gradient=0.0)
+    cloud_span: tuple[float, float] = (0.0, 0.0)
+    """压在地平线上的低云所在的列范围（画面宽度的比例）；起止相同表示没有低云。"""
+    cloud_height: float = 0.07
+    """低云在地平线以上的厚度（画面高度的比例，沿列起伏 ±30%）。"""
+    cloud_level: float = 0.75
+    """低云亮度相对天空背景的倍数。低云静止、遮住星点，在序列里像地景一样不动，但它属于天空。"""
 
     @property
     def camera(self) -> CameraModel:
@@ -329,8 +335,25 @@ def sky_mask_truth(spec: SkySpec) -> npt.NDArray[np.bool_]:
     return ~_skyline_below(spec)
 
 
+def low_cloud_mask(spec: SkySpec) -> npt.NDArray[np.bool_]:
+    """低云覆盖的像素（属于天空）：``cloud_span`` 内各列地平线以上 ``cloud_height`` 的一段。"""
+    cloud = np.zeros((spec.height, spec.width), dtype=bool)
+    lo, hi = (round(f * spec.width) for f in spec.cloud_span)
+    if not spec.horizon or hi <= lo:
+        return cloud
+    below = _skyline_below(spec)
+    first_ground = np.where(below.any(axis=0), np.argmax(below, axis=0), spec.height)
+    cols = np.arange(spec.width)
+    thickness = spec.cloud_height * spec.height * (1.0 + 0.3 * np.sin(cols / (spec.width / 24)))
+    rows = np.arange(spec.height)[:, None]
+    cloud = (rows < first_ground[None, :]) & (rows >= first_ground[None, :] - thickness[None, :])
+    cloud[:, :lo] = False
+    cloud[:, hi:] = False
+    return cloud
+
+
 def _ground(spec: SkySpec) -> Float64Array:
-    """静止地景：暗而有起伏的纹理（大小斑块）+ 少量固定灯光，天空为 NaN。"""
+    """静止部分：暗而有起伏的地景纹理（大小斑块）+ 少量固定灯光 + 可选的低云，其余为 NaN。"""
     below = _skyline_below(spec)
     rng = np.random.default_rng(spec.seed + 2)
     coarse = cv2.GaussianBlur(rng.random((spec.height, spec.width)), (0, 0), 6.0)
@@ -340,7 +363,15 @@ def _ground(spec: SkySpec) -> Float64Array:
         y = int(rng.integers(spec.height // 2, spec.height))
         x = int(rng.integers(0, spec.width))
         cv2.circle(texture, (x, y), 2, float(rng.uniform(0.3, 0.9)), -1)
-    return np.where(below, np.clip(texture, 0.0, 1.0), np.nan)
+    static = np.where(below, np.clip(texture, 0.0, 1.0), np.nan)
+    cloud = low_cloud_mask(spec)
+    if cloud.any():
+        puffs = cv2.GaussianBlur(
+            np.random.default_rng(spec.seed + 3).random((spec.height, spec.width)), (0, 0), 8.0
+        )
+        value = spec.render.background * (spec.cloud_level + 0.6 * (puffs - puffs.mean()))
+        static = np.where(cloud, value, static)
+    return static
 
 
 def _camera_rotation(spec: SkySpec, index: int) -> Float64Array:

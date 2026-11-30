@@ -7,7 +7,8 @@
 2. 用 Otsu 阈值把活动度转为「像天空」得分，加一点「天空在上方」的先验；
 3. 动态规划求每列一个地平线位置（最大化「上方像天空、下方像地景」，约束相邻列跳变）；
 4. 在地平线附近的窄带内逐像素按得分精修（处理树木等不规则轮廓），再去掉小碎块；
-5. 上采样到输入分辨率，用导向滤波（以亮度为引导）得到贴合边缘的软蒙版。
+5. （有用户笔刷时）笔刷为硬约束，在笔刷附近用图割（GrabCut）局部重新分割，边缘自动贴合；
+6. 上采样到输入分辨率，用导向滤波（以亮度为引导）得到贴合边缘的软蒙版。
 
 蒙版 1.0 = 天空、0.0 = 地景（AGENTS.md §6）。
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -26,10 +28,128 @@ from tentaikansoku.core.display import stretch_params
 from tentaikansoku.core.errors import InvalidInputError
 
 Float32Array = npt.NDArray[np.float32]
+LabelArray = npt.NDArray[np.uint8]
 
 _MAD_TO_SIGMA = 1.4826
 _MIN_FRAMES = 3
 _NO_GROUND_FRACTION = 0.005
+
+StrokeLabel = Literal["sky", "ground", "erase"]
+LABEL_NONE = 0
+LABEL_SKY = 1
+LABEL_GROUND = 2
+_LABEL_VALUES: dict[str, int] = {"sky": LABEL_SKY, "ground": LABEL_GROUND, "erase": LABEL_NONE}
+_GRABCUT_ITERATIONS = 3
+_GRABCUT_MIN_SAMPLES = 50
+
+
+@dataclass(frozen=True)
+class Stroke:
+    """用户笔刷（项目输入 ``project.mask_strokes`` 的一笔），与分辨率无关。
+
+    坐标归一化：``x`` 除以宽度、``y`` 除以高度，以图像左上角为原点（像素 ``i`` 的中心在
+    ``(i + 0.5) / 宽``）。``radius`` 是笔刷半径占图像宽度的比例。
+    """
+
+    label: StrokeLabel
+    """sky：加天空；ground：加地景；erase：擦除此前笔刷的约束。"""
+    radius: float
+    points: tuple[tuple[float, float], ...]
+
+
+def rasterize_strokes(strokes: Sequence[Stroke], width: int, height: int) -> LabelArray:
+    """按顺序把笔刷画成约束图：后画的覆盖先画的，橡皮恢复为「无约束」。
+
+    Returns:
+        ``(height, width)`` uint8：``LABEL_NONE`` / ``LABEL_SKY`` / ``LABEL_GROUND``。
+    """
+    labels = np.zeros((height, width), dtype=np.uint8)
+    shift = 4  # 亚像素：坐标放大 16 倍
+    for stroke in strokes:
+        value = _LABEL_VALUES.get(stroke.label)
+        if value is None:
+            raise InvalidInputError(f"未知笔刷类型：{stroke.label}")
+        if stroke.radius <= 0:
+            raise InvalidInputError("笔刷半径必须为正")
+        if not stroke.points:
+            continue
+        pts = np.asarray(stroke.points, dtype=np.float64) * (width, height) - 0.5
+        fixed = np.round(pts * (1 << shift)).astype(np.int32)
+        radius = max(0.5, stroke.radius * width)
+        cv2.circle(
+            labels,
+            tuple(int(v) for v in fixed[0]),
+            round(radius * (1 << shift)),
+            value,
+            -1,
+            cv2.LINE_8,
+            shift,
+        )
+        if len(fixed) > 1:
+            cv2.polylines(
+                labels, [fixed], False, value, max(1, round(2 * radius)), cv2.LINE_8, shift
+            )
+    return labels
+
+
+def refine_with_strokes(
+    binary: LabelArray, image: npt.NDArray[np.uint8], labels: LabelArray, reach: float
+) -> LabelArray:
+    """以笔刷为硬约束，在笔刷附近用 GrabCut 重新分割。
+
+    笔刷周围 ``reach`` 像素内的像素设为「可能天空 / 可能地景」（初值取自动结果），笔刷像素为
+    「确定」，其余区域保持自动结果不变。GrabCut 按颜色模型与边缘对比度求最小割：与笔刷颜色
+    相近、相连的区域随笔刷一起翻转，边界落在明显的明暗边缘上。
+
+    Args:
+        binary: ``(h, w)`` uint8，自动分割结果，1 = 天空。
+        image: ``(h, w, 3)`` uint8，拉伸后的显示图（颜色与边缘依据）。
+        labels: ``(h, w)`` uint8 约束图，见 :func:`rasterize_strokes`。
+        reach: 笔刷影响范围（像素，从笔刷边缘算起）。
+
+    Returns:
+        ``(h, w)`` uint8，1 = 天空；笔刷像素一定等于笔刷的类别。
+    """
+    if binary.shape != labels.shape or image.shape[:2] != binary.shape:
+        raise InvalidInputError("蒙版、约束图与图像尺寸不一致")
+    stroke = labels != LABEL_NONE
+    out = binary.copy()
+    if not stroke.any():
+        return out
+    distance = cv2.distanceTransform((~stroke).astype(np.uint8), cv2.DIST_L2, 5)
+    editable = distance <= reach
+    sky = binary.astype(bool)
+    gc = np.where(sky, cv2.GC_FGD, cv2.GC_BGD).astype(np.uint8)
+    gc[editable] = np.where(sky[editable], cv2.GC_PR_FGD, cv2.GC_PR_BGD)
+    gc[labels == LABEL_SKY] = cv2.GC_FGD
+    gc[labels == LABEL_GROUND] = cv2.GC_BGD
+
+    # 只在可编辑区域的外接框（留出建模用的边距）内计算
+    ys, xs = np.nonzero(editable)
+    margin = math.ceil(reach / 2) + 4
+    y0, y1 = max(0, int(ys.min()) - margin), min(binary.shape[0], int(ys.max()) + margin + 1)
+    x0, x1 = max(0, int(xs.min()) - margin), min(binary.shape[1], int(xs.max()) + margin + 1)
+    sub = np.ascontiguousarray(gc[y0:y1, x0:x1])
+    fg = np.isin(sub, (cv2.GC_FGD, cv2.GC_PR_FGD))
+    if fg.sum() >= _GRABCUT_MIN_SAMPLES and (~fg).sum() >= _GRABCUT_MIN_SAMPLES:
+        bgd_model = np.zeros((1, 65), np.float64)
+        fgd_model = np.zeros((1, 65), np.float64)
+        try:
+            cv2.grabCut(
+                np.ascontiguousarray(image[y0:y1, x0:x1]),
+                sub,
+                (0, 0, 0, 0),  # 以蒙版初始化时矩形不使用
+                bgd_model,
+                fgd_model,
+                _GRABCUT_ITERATIONS,
+                cv2.GC_INIT_WITH_MASK,
+            )
+        except cv2.error:  # 颜色模型无法建立（样本退化）：只施加笔刷本身
+            sub = np.ascontiguousarray(gc[y0:y1, x0:x1])
+        out[y0:y1, x0:x1] = np.isin(sub, (cv2.GC_FGD, cv2.GC_PR_FGD))
+    out[labels == LABEL_SKY] = 1
+    out[labels == LABEL_GROUND] = 0
+    return out
 
 
 @dataclass(frozen=True)
@@ -37,12 +157,16 @@ class SegmentResult:
     mask: Float32Array
     """``(h, w)`` float32 软蒙版，与输入同分辨率；1 = 天空。"""
     horizon: npt.NDArray[np.int32]
-    """``(w,)`` 每列地平线所在行（该行起为地景）；等于 ``h`` 表示该列没有地景。"""
+    """``(w,)`` 每列地平线所在行（该行起为地景）；等于 ``h`` 表示该列没有地景。
+
+    这是自动求得的地平线（动态规划结果），不含窄带精修与笔刷修正。"""
     confidence: float
     """0–1：天空 / 地景两类得分的可分程度（Otsu 类间方差占比）。"""
     has_ground: bool
     used_motion: bool
     """是否用了时间活动度（帧数不足时只能用亮度，置信度较低）。"""
+    edited_fraction: float = 0.0
+    """用户笔刷改变了自动结果的像素占比（工作分辨率下）。"""
 
 
 def _noise(hp: Float32Array) -> float:
@@ -183,11 +307,24 @@ def _remove_specks(binary: npt.NDArray[np.uint8], min_area: int) -> npt.NDArray[
     return out
 
 
+def _guide_image(gray: Float32Array, color: Float32Array | None) -> npt.NDArray[np.uint8]:
+    """GrabCut 用的 8 位三通道显示图：有颜色时用颜色，否则把亮度复制成三通道。"""
+    params = stretch_params(gray)
+    if color is None:
+        view = np.repeat(params.apply(gray)[..., None], 3, axis=2)
+    else:
+        view = params.apply(color)
+    return np.asarray(np.clip(view * 255.0 + 0.5, 0, 255), dtype=np.uint8)
+
+
 def segment_sky(
     frames: Sequence[Float32Array],
     *,
     work_width: int = 768,
     edge_radius: int | None = None,
+    strokes: Sequence[Stroke] = (),
+    stroke_reach: float = 0.1,
+    color: Float32Array | None = None,
 ) -> SegmentResult:
     """由一组未对齐的亮度帧分割天空与地景。
 
@@ -195,6 +332,10 @@ def segment_sky(
         frames: ``(h, w)`` float32 线性亮度（代理分辨率），固定机位、同尺寸。
         work_width: 计算特征与地平线时缩小到的宽度。
         edge_radius: 导向滤波半径（输入分辨率像素）；默认约为宽度的 1/400。
+        strokes: 用户笔刷（硬约束），见 :func:`refine_with_strokes`。
+        stroke_reach: 笔刷影响范围，占图像宽度的比例。
+        color: ``(h, w, 3)`` float32 线性 RGB（如各帧平均），笔刷精修时作为颜色依据；
+            缺省时只用亮度。
 
     Returns:
         :class:`SegmentResult`，蒙版与输入同分辨率。
@@ -202,6 +343,10 @@ def segment_sky(
     if not frames:
         raise InvalidInputError("天地分离需要至少一帧")
     h, w = frames[0].shape
+    if color is not None and color.shape != (h, w, 3):
+        raise InvalidInputError("颜色图应为 (h, w, 3)，且与亮度帧同尺寸")
+    if stroke_reach < 0:
+        raise InvalidInputError("笔刷影响范围不能为负")
     scale = min(1.0, work_width / w)
     size = (max(16, round(w * scale)), max(16, round(h * scale)))
     small = [
@@ -212,7 +357,8 @@ def segment_sky(
     smooth = max(2.0, sw / 120)
 
     used_motion = len(small) >= _MIN_FRAMES
-    brightness = np.log(np.median(np.stack(small), axis=0) + 1e-4).astype(np.float32)
+    median_small = np.median(np.stack(small), axis=0).astype(np.float32)
+    brightness = np.log(median_small + 1e-4).astype(np.float32)
     bright_score = _drop_score(brightness, star_size=round(sw / 50), smooth=smooth / 2)
     _, bright_sep = _otsu(brightness)
     if used_motion:
@@ -238,16 +384,38 @@ def segment_sky(
     band = max(3, sh // 30)
     in_band = np.abs(rows - horizon_small[None, :]) < band
     binary = np.where(in_band, score > 0, dp_sky).astype(np.uint8)
-    binary = _remove_specks(binary, min_area=max(16, (sw * sh) // 2000))
+    min_area = max(16, (sw * sh) // 2000)
+    binary = _remove_specks(binary, min_area=min_area)
+
+    edited_fraction = 0.0
+    ground_strokes = False
+    if strokes:
+        labels_small = rasterize_strokes(strokes, sw, sh)
+        ground_strokes = bool((labels_small == LABEL_GROUND).any())
+        if (labels_small != LABEL_NONE).any():
+            small_color = (
+                None
+                if color is None
+                else np.asarray(cv2.resize(color, size, interpolation=cv2.INTER_AREA), np.float32)
+            )
+            auto = binary
+            binary = refine_with_strokes(
+                auto, _guide_image(median_small, small_color), labels_small, stroke_reach * sw
+            )
+            binary = _remove_specks(binary, min_area=min_area)
+            binary[labels_small == LABEL_SKY] = 1  # 去碎块不能推翻笔刷
+            binary[labels_small == LABEL_GROUND] = 0
+            edited_fraction = float(np.mean(binary != auto))
 
     ground_fraction = 1.0 - float(binary.mean())
-    if ground_fraction < _NO_GROUND_FRACTION:
+    if ground_fraction < _NO_GROUND_FRACTION and not ground_strokes:
         return SegmentResult(
             mask=np.ones((h, w), dtype=np.float32),
             horizon=np.full(w, h, dtype=np.int32),
             confidence=separation,
             has_ground=False,
             used_motion=used_motion,
+            edited_fraction=edited_fraction,
         )
 
     coarse = np.asarray(
@@ -258,6 +426,10 @@ def segment_sky(
     guide = stretch_params(median).apply(median)
     radius = edge_radius if edge_radius is not None else max(2, round(w / 400))
     soft = np.clip(guided_filter(guide, coarse, radius), 0.0, 1.0).astype(np.float32)
+    if strokes:  # 笔刷是硬约束：软化后仍保持笔刷处的类别
+        labels = rasterize_strokes(strokes, w, h)
+        soft[labels == LABEL_SKY] = 1.0
+        soft[labels == LABEL_GROUND] = 0.0
 
     xs = np.clip(((np.arange(w) + 0.5) * sw / w - 0.5).round().astype(np.intp), 0, sw - 1)
     horizon = np.minimum(np.round(horizon_small[xs] / scale), h).astype(np.int32)
@@ -267,6 +439,7 @@ def segment_sky(
         confidence=separation,
         has_ground=True,
         used_motion=used_motion,
+        edited_fraction=edited_fraction,
     )
 
 

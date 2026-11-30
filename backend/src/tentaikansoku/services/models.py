@@ -14,6 +14,7 @@ from tentaikansoku.pipeline.frames import FrameMetadata, SkippedSource
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.operator import Scale
 from tentaikansoku.services.events import JobStatus
+from tentaikansoku.storage.project_file import MaskStroke
 
 
 def preview_url(project_id: str, cache_key: str, name: str) -> str:
@@ -139,6 +140,10 @@ class FrameEntry(BaseModel):
 class FrameSelectionInfo(BaseModel):
     excluded: list[str]
     reference: str | None
+
+
+class MaskStrokesInfo(BaseModel):
+    strokes: list[MaskStroke] = Field(description="蒙版笔刷（按绘制顺序），归一化坐标")
 
 
 class FrameList(BaseModel):

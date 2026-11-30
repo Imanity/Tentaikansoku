@@ -3,7 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, ApiError, unwrap } from './client';
 import { withToken } from './token';
-import type { FrameList, FrameSelectionInfo, StarsInfo } from './types';
+import type {
+  FrameList,
+  FrameSelectionInfo,
+  MaskStroke,
+  MaskStrokeLabel,
+  MaskStrokesInfo,
+  StarsInfo,
+} from './types';
 
 export const queryKeys = {
   project: (projectId: string) => ['project', projectId] as const,
@@ -16,6 +23,7 @@ export const queryKeys = {
   frames: (projectId: string) => ['frames', projectId] as const,
   stars: (url: string) => ['stars', url] as const,
   results: (projectId: string) => ['results', projectId] as const,
+  maskStrokes: (projectId: string) => ['maskStrokes', projectId] as const,
 };
 
 // ---------------------------------------------------------------- 查询
@@ -117,6 +125,39 @@ export function useResults(projectId: string, enabled = true) {
   });
 }
 
+/** 天空蒙版的人工修正笔刷（项目输入 project.mask_strokes）。 */
+export function useMaskStrokes(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.maskStrokes(projectId),
+    queryFn: async () =>
+      asStrokesInfo(
+        await unwrap(
+          api.GET('/api/projects/{project_id}/inputs/mask-strokes', {
+            params: { path: { project_id: projectId } },
+          }),
+        ),
+      ),
+    enabled,
+  });
+}
+
+interface WireStroke {
+  label: MaskStrokeLabel;
+  radius: number;
+  points: readonly (readonly number[])[];
+}
+
+/** 响应里的笔迹点类型被放宽为 number[]，这里还原为 [x, y]。 */
+export function asStrokesInfo(info: { strokes: readonly WireStroke[] }): MaskStrokesInfo {
+  return {
+    strokes: info.strokes.map((s) => ({
+      label: s.label,
+      radius: s.radius,
+      points: s.points.map((p): [number, number] => [p[0] ?? 0, p[1] ?? 0]),
+    })),
+  };
+}
+
 /** 星表 URL 由帧列表给出（含产物缓存键），同一 URL 的内容不变。 */
 export function useStars(url: string | null) {
   return useQuery({
@@ -211,6 +252,26 @@ export function useSetSources(projectId: string) {
       qc.setQueryData(queryKeys.sources(projectId), sources);
       void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
       void qc.invalidateQueries({ queryKey: queryKeys.frames(projectId) });
+    },
+  });
+}
+
+/** 整体替换蒙版笔刷；天地分离及其下游随之过期。 */
+export function useSetMaskStrokes(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (strokes: MaskStroke[]) =>
+      asStrokesInfo(
+        await unwrap(
+          api.PUT('/api/projects/{project_id}/inputs/mask-strokes', {
+            params: { path: { project_id: projectId } },
+            body: { strokes },
+          }),
+        ),
+      ),
+    onSuccess: (info) => {
+      qc.setQueryData(queryKeys.maskStrokes(projectId), info);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
     },
   });
 }

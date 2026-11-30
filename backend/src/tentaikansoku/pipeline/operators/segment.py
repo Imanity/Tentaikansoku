@@ -1,4 +1,4 @@
-"""segment：天地分离（algorithms.md §5，经典方法 v1）。"""
+"""segment：天地分离（algorithms.md §5，经典方法 v1 + 笔刷约束精修）。"""
 
 from __future__ import annotations
 
@@ -10,15 +10,17 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from tentaikansoku.core.display import auto_stretch
-from tentaikansoku.core.segment import segment_sky
+from tentaikansoku.core.segment import LABEL_GROUND, LABEL_SKY, rasterize_strokes, segment_sky
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
-from tentaikansoku.pipeline.segmentation import SkyMask
+from tentaikansoku.pipeline.segmentation import MaskStrokesInput, SkyMask
 
 SegmentMode = Literal["auto", "all_sky"]
 _LOW_CONFIDENCE = 0.5
 _OVERLAY_RGBA = (255, 120, 40, 120)  # 地景着色：橙色、半透明
+_GROUND_TINT = (255.0, 120.0, 40.0)
+_STROKE_TINTS = {LABEL_SKY: (60.0, 170.0, 255.0), LABEL_GROUND: (230.0, 50.0, 50.0)}
 
 
 class SegmentParams(BaseModel):
@@ -40,9 +42,32 @@ class SegmentParams(BaseModel):
         0,
         ge=0,
         le=64,
-        title="边缘贴合半径",
-        description="导向滤波半径（代理图像素），决定软边缘的宽度与贴合程度；0 表示自动。",
+        title="羽化宽度",
+        description="天空与地景之间软过渡的宽度（导向滤波半径，代理图像素）。"
+        "越大过渡越宽，越能贴合树枝等细碎轮廓；0 表示自动（约为画面宽度的 1/400）。",
+        json_schema_extra={"x-ui": {"basic": True, "widget": "slider", "step": 1}},
     )
+    stroke_reach: float = Field(
+        0.1,
+        ge=0.02,
+        le=0.5,
+        title="笔刷影响范围",
+        description="蒙版笔刷是硬约束：画到的地方一定是所选类别。笔刷周围这个范围（占画面宽度的"
+        "比例）内，与笔刷颜色相近、相连的区域会一起重新判定，边界贴合到明暗边缘；范围外不变。",
+        json_schema_extra={"x-ui": {"widget": "slider", "step": 0.01}},
+    )
+
+
+def _preview(view: np.ndarray, mask: np.ndarray, labels: np.ndarray | None) -> np.ndarray:
+    """预览图：地景着色；有笔刷时把笔刷叠加上去（蓝 = 加天空，红 = 加地景）。"""
+    preview = np.repeat(view[..., None], 3, axis=2).astype(np.float32)
+    alpha = np.asarray(0.45 * (1.0 - mask), np.float32)[..., None]
+    preview = np.asarray(preview * (1 - alpha) + np.array(_GROUND_TINT, np.float32) * alpha)
+    if labels is not None:
+        for value, tint in _STROKE_TINTS.items():
+            hit = labels == value
+            preview[hit] = 0.4 * preview[hit] + 0.6 * np.array(tint, np.float32)
+    return np.clip(preview, 0, 255).astype(np.uint8)
 
 
 def _overlay(mask: np.ndarray) -> np.ndarray:
@@ -58,16 +83,18 @@ def _overlay(mask: np.ndarray) -> np.ndarray:
 
 class SegmentOperator(Operator[SegmentParams]):
     id: ClassVar[str] = "segment"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     title: ClassVar[str] = "天地分离"
     description: ClassVar[str] = (
         "分出天空与地景，输出全序列共用的软蒙版。线索：天空中星点随时间移动而地景静止；"
         "看不到星的地平线附近，地景剪影比其上方的天空暗。"
+        "用户的蒙版笔刷（加天空 / 加地景）作为硬约束，在笔刷附近重新分割，边缘自动贴合。"
     )
     params_model = SegmentParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
         "frames": FrameIndex,
         "proxies": ProxyFrames,
+        "strokes": MaskStrokesInput,
     }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"mask": SkyMask}
 
@@ -76,6 +103,7 @@ class SegmentOperator(Operator[SegmentParams]):
     ) -> Mapping[str, Artifact]:
         index = get_input(inputs, "frames", FrameIndex)
         proxies = get_input(inputs, "proxies", ProxyFrames)
+        strokes = get_input(inputs, "strokes", MaskStrokesInput).to_core()
         by_id = {p.id: p for p in proxies.frames}
         ordered = [by_id[f.id] for f in index.frames if f.id in by_id]  # 按拍摄时间
         if not ordered:
@@ -83,23 +111,41 @@ class SegmentOperator(Operator[SegmentParams]):
         n = len(ordered)
         count = min(n, params.max_frames)
         picks = sorted({round(i * (n - 1) / max(1, count - 1)) for i in range(count)})
-        ctx.log.info("开始天地分离", frames=len(picks), mode=params.mode)
+        ctx.log.info("开始天地分离", frames=len(picks), mode=params.mode, strokes=len(strokes))
 
         frames = []
+        color_sum: np.ndarray | None = None
         for k, i in enumerate(picks):
             ctx.check_cancelled()
             rgb = np.load(proxies.path(ordered[i].file)).astype(np.float32) / 65535.0
             frames.append(np.ascontiguousarray(rgb.mean(axis=2), dtype=np.float32))
+            color_sum = rgb if color_sum is None else color_sum + rgb
             ctx.progress(k + 1, len(picks), "读取代理图")
+        assert color_sum is not None
+        color = (color_sum / np.float32(len(picks))).astype(np.float32)  # 笔刷精修的颜色依据
+        del color_sum
         mh, mw = frames[0].shape
         first = next(f for f in index.frames if f.id == ordered[0].id)
         full_w, full_h = first.width, first.height
 
+        edited = 0.0
+        labels = None
         if params.mode == "all_sky":
             mask, confidence, has_ground = np.ones((mh, mw), np.float32), 1.0, False
+            if strokes:
+                ctx.log.warning("分割方式为 all_sky（整幅都当天空），蒙版笔刷不生效")
         else:
-            result = segment_sky(frames, edge_radius=params.edge_radius or None)
+            result = segment_sky(
+                frames,
+                edge_radius=params.edge_radius or None,
+                strokes=strokes,
+                stroke_reach=params.stroke_reach,
+                color=color,
+            )
             mask, confidence, has_ground = result.mask, result.confidence, result.has_ground
+            edited = result.edited_fraction
+            if strokes:
+                labels = rasterize_strokes(strokes, mw, mh)
             if not result.used_motion:
                 ctx.log.warning("帧数太少，无法利用星点移动，只按亮度分割，结果可能不准")
         np.save(ctx.workdir / "mask.npy", np.round(mask * 255).astype(np.uint8))
@@ -110,20 +156,19 @@ class SegmentOperator(Operator[SegmentParams]):
         ground_fraction = float(1.0 - mask.mean())
         ctx.metric("ground_fraction", ground_fraction)
         ctx.metric("confidence", confidence)
+        ctx.metric("stroke_count", len(strokes))
+        ctx.metric("stroke_edited_fraction", edited)
         median = np.median(np.stack(frames), axis=0).astype(np.float32)
-        view = auto_stretch(median)
-        preview = np.repeat(view[..., None], 3, axis=2).astype(np.float32)
-        tint = np.array([255.0, 120.0, 40.0], dtype=np.float32)
-        alpha = (0.45 * (1.0 - mask))[..., None]
-        preview = preview * (1 - alpha) + tint * alpha
-        ctx.preview("mask", np.clip(preview, 0, 255).astype(np.uint8))
-        if has_ground and confidence < _LOW_CONFIDENCE:
+        ctx.preview("mask", _preview(auto_stretch(median), mask, labels))
+        if has_ground and confidence < _LOW_CONFIDENCE and not strokes:
             ctx.log.warning("天地分离置信度较低，建议检查蒙版", confidence=round(confidence, 2))
         ctx.log.info(
             "天地分离完成",
             has_ground=has_ground,
             ground_fraction=round(ground_fraction, 3),
             confidence=round(confidence, 2),
+            strokes=len(strokes),
+            edited_fraction=round(edited, 4),
         )
         return {
             "mask": SkyMask(

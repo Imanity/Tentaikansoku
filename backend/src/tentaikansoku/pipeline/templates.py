@@ -16,7 +16,11 @@ FIXED = PipelineTemplate(
         StepSpec(
             id="segment",
             operator="segment",
-            inputs={"frames": "ingest.frames", "proxies": "decode.proxies"},
+            inputs={
+                "frames": "ingest.frames",
+                "proxies": "decode.proxies",
+                "strokes": "project.mask_strokes",
+            },
         ),
         StepSpec(
             id="align",

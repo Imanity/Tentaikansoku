@@ -7,6 +7,8 @@
 | 地景 | foreground / ground | 画面中的地面景物（山、树、建筑） |
 | 天地分离 | sky segmentation | 区分天空与地景，产出天空蒙版 |
 | 蒙版 / 软蒙版 | mask / soft mask | `float32` 图，1 = 天空，0 = 地景，中间值为过渡 |
+| 蒙版笔刷 | mask stroke | 用户在帧视图上画的「加天空 / 加地景 / 橡皮」笔迹（项目输入 `project.mask_strokes`）。是硬约束：画到处一定是所选类别；笔刷附近由图割重新判定、边缘自动贴合 |
+| 羽化宽度 | feather width | 天空与地景之间软过渡的宽度（天地分离的导向滤波半径） |
 | 地平线 | horizon / skyline | 天空与地景的分界线 |
 | 帧 | frame | 序列中的单张照片 |
 | 序列 | sequence | 同一机位连续拍摄的一组帧 |

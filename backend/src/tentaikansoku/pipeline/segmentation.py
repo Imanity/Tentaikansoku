@@ -1,4 +1,4 @@
-"""天地分离产物：天空蒙版（代理分辨率，下游按需上采样到全分辨率）。"""
+"""天地分离产物：蒙版笔刷（项目输入）与天空蒙版（代理分辨率，下游按需上采样到全分辨率）。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,22 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import Field
 
+from tentaikansoku.core.segment import Stroke
 from tentaikansoku.pipeline.artifacts import Artifact, register_artifact
+from tentaikansoku.storage.project_file import MaskStroke
+
+
+@register_artifact
+class MaskStrokesInput(Artifact):
+    """项目输入 ``project.mask_strokes``：用户在蒙版上画的「加天空 / 加地景 / 橡皮」笔刷。"""
+
+    kind: ClassVar[str] = "mask_strokes"
+    strokes: list[MaskStroke] = Field(default_factory=list)
+
+    def to_core(self) -> list[Stroke]:
+        return [
+            Stroke(label=s.label, radius=s.radius, points=tuple(s.points)) for s in self.strokes
+        ]
 
 
 @register_artifact

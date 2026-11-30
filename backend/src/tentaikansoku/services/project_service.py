@@ -20,6 +20,7 @@ from tentaikansoku.pipeline.frames import SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.registry import OperatorRegistry
+from tentaikansoku.pipeline.segmentation import MaskStrokesInput
 from tentaikansoku.pipeline.templates import TEMPLATES, get_template
 from tentaikansoku.services.errors import ConflictError, InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
@@ -308,7 +309,8 @@ def project_inputs(project_file: ProjectFile) -> dict[str, Artifact]:
     selection = FrameSelectionInput(
         excluded=list(project_file.selection.excluded), reference=project_file.selection.reference
     )
-    return {"sources": sources, "selection": selection}
+    strokes = MaskStrokesInput(strokes=list(project_file.mask_strokes))
+    return {"sources": sources, "selection": selection, "mask_strokes": strokes}
 
 
 def _derive_status(key: str, cached: bool, state: StepStateRow | None) -> StepStatus:

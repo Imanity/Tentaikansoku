@@ -60,7 +60,7 @@ Tentaikansoku/
 │   │   │   ├── stars/         # 星点检测（sep）
 │   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
-│   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）
+│   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── hotpixels.py   # 热像素 / 坏点：多帧平均分数检测、去马赛克前同色中值修复
 │   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
 │   │   │   ├── tiles.py       # DZI 金字塔切片
@@ -68,7 +68,7 @@ Tentaikansoku/
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers
 │   │   │   ├── frames.py      # 帧相关产物：SourceList（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
-│   │   │   ├── segmentation.py # 天空蒙版产物 SkyMask
+│   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
 │   │   │   ├── operators/     # 各算子：ingest / decode / analyze / segment / align / stack_sky / stack_ground / compose / export；demo
 │   │   │   └── templates.py   # 场景模板
 │   │   ├── services/          # 项目服务、帧服务、结果服务（DZI / 导出）、产物读取、任务管理、事件总线、文件浏览
@@ -85,7 +85,7 @@ Tentaikansoku/
 │       ├── app/               # 入口组件、路由、主题
 │       ├── api/               # generated/（禁止手改）、client、queries（TanStack Query）、events（WebSocket）、token
 │       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/ results/（M3 起加 review/ …）
-│       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约）
+│       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约；maskEditStore：蒙版笔刷草稿）
 │       ├── lib/  i18n/  test/
 └── scripts/dev.ps1            # 一键启动前后端（开发模式）
 ```

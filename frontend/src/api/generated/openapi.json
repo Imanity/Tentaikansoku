@@ -1101,6 +1101,160 @@
         }
       }
     },
+    "/api/projects/{project_id}/inputs/mask-strokes": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get Mask Strokes",
+        "description": "天空蒙版的人工修正笔刷（项目输入 ``project.mask_strokes``）。",
+        "operationId": "getMaskStrokes",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaskStrokesInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Set Mask Strokes",
+        "description": "整体替换蒙版笔刷。天地分离及其下游随之过期，重新运行后生效。",
+        "operationId": "setMaskStrokes",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMaskStrokesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaskStrokesInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/frames/{frame_id}/thumbnail": {
       "get": {
         "tags": [
@@ -3422,6 +3576,72 @@
         ],
         "title": "LogPayload"
       },
+      "MaskStroke": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "enum": [
+              "sky",
+              "ground",
+              "erase"
+            ],
+            "title": "Label",
+            "description": "sky：加天空；ground：加地景；erase：擦除此前笔刷的约束"
+          },
+          "radius": {
+            "type": "number",
+            "maximum": 0.25,
+            "exclusiveMinimum": 0.0,
+            "title": "Radius",
+            "description": "笔刷半径，占图像宽度的比例"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Points",
+            "description": "笔迹点 (x, y)，归一化坐标"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "radius",
+          "points"
+        ],
+        "title": "MaskStroke",
+        "description": "蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。\n\n坐标归一化：``x`` 除以宽度、``y`` 除以高度，原点为图像左上角，与分辨率无关。"
+      },
+      "MaskStrokesInfo": {
+        "properties": {
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/MaskStroke"
+            },
+            "type": "array",
+            "title": "Strokes",
+            "description": "蒙版笔刷（按绘制顺序），归一化坐标"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strokes"
+        ],
+        "title": "MaskStrokesInfo"
+      },
       "MetricEvent": {
         "properties": {
           "seq": {
@@ -3887,6 +4107,21 @@
         },
         "type": "object",
         "title": "RunRequest"
+      },
+      "SetMaskStrokesRequest": {
+        "properties": {
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/MaskStroke"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Strokes",
+            "description": "全部蒙版笔刷（按绘制顺序），整体替换；空列表表示清除"
+          }
+        },
+        "type": "object",
+        "title": "SetMaskStrokesRequest"
       },
       "SetSelectionRequest": {
         "properties": {
@@ -4497,7 +4732,8 @@
             "type": "string",
             "enum": [
               "sources",
-              "selection"
+              "selection",
+              "mask_strokes"
             ],
             "title": "Kind"
           },

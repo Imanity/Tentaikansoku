@@ -1,9 +1,10 @@
 import OpenSeadragon from 'openseadragon';
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { StarsInfo } from '@/api/types';
 
 import classes from './DeepZoomImage.module.css';
+import { type OverlayContext, type OverlayTransform, ViewerOverlay } from './viewerOverlay';
 
 export interface ViewerApi {
   zoomBy: (factor: number) => void;
@@ -21,15 +22,9 @@ interface DeepZoomImageProps {
   /** 与显示图同尺寸的半透明叠加图（如天空蒙版），随视口一起缩放平移。 */
   overlayUrl?: string | undefined;
   apiRef?: RefObject<ViewerApi | null>;
+  /** 额外的叠加层（如蒙版笔刷编辑），通过 useViewerOverlay() 取得视口变换与缩放平移。 */
+  children?: ReactNode;
   label: string;
-}
-
-interface OverlayTransform {
-  x: number;
-  y: number;
-  scale: number;
-  /** 显示图宽度（像素）。 */
-  width: number;
 }
 
 /** OpenSeadragon 大图查看（缩放 / 平移）+ 星点 SVG 叠加层。 */
@@ -40,6 +35,7 @@ export function DeepZoomImage({
   stars,
   overlayUrl,
   apiRef,
+  children,
   label,
 }: DeepZoomImageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -66,7 +62,8 @@ export function DeepZoomImage({
       const size = item.getContentSize();
       const p0 = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0));
       const p1 = item.imageToViewerElementCoordinates(new OpenSeadragon.Point(size.x, 0));
-      setTransform({ x: p0.x, y: p0.y, scale: (p1.x - p0.x) / size.x, width: size.x });
+      const scale = (p1.x - p0.x) / size.x;
+      setTransform({ x: p0.x, y: p0.y, scale, width: size.x, height: size.y });
     };
     for (const name of ['open', 'animation', 'resize', 'update-viewport'] as const) {
       viewer.addHandler(name, update);
@@ -102,6 +99,24 @@ export function DeepZoomImage({
     });
     return () => cancelAnimationFrame(handle);
   }, [url, source]);
+
+  const context = useMemo<OverlayContext | null>(() => {
+    if (!transform) return null;
+    return {
+      transform,
+      zoomAt: (factor, x, y) => {
+        const viewport = viewerRef.current?.viewport;
+        if (!viewport) return;
+        viewport.zoomBy(factor, viewport.pointFromPixel(new OpenSeadragon.Point(x, y)));
+        viewport.applyConstraints();
+      },
+      panBy: (dx, dy) => {
+        const viewport = viewerRef.current?.viewport;
+        if (!viewport) return;
+        viewport.panBy(viewport.deltaPointsFromPixels(new OpenSeadragon.Point(-dx, -dy)));
+      },
+    };
+  }, [transform]);
 
   const scaleToView = transform ? transform.width / fullWidth : 0;
   const circles = useMemo(() => {
@@ -139,6 +154,7 @@ export function DeepZoomImage({
           </g>
         </svg>
       )}
+      <ViewerOverlay value={context}>{children}</ViewerOverlay>
     </div>
   );
 }

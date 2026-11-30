@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from tentaikansoku.pipeline.operator import Scale
 from tentaikansoku.pipeline.templates import DEFAULT_TEMPLATE
+from tentaikansoku.storage.project_file import MAX_STROKES, MaskStroke
 
 
 class CreateProjectRequest(BaseModel):
@@ -41,6 +42,14 @@ class SetSourcesRequest(BaseModel):
     )
     prefer_raw: bool = Field(
         True, description="同一文件夹中同名的 RAW 与 JPEG / TIFF 只保留 RAW（RAW+JPG 同时拍摄时）"
+    )
+
+
+class SetMaskStrokesRequest(BaseModel):
+    strokes: list[MaskStroke] = Field(
+        default_factory=list,
+        max_length=MAX_STROKES,
+        description="全部蒙版笔刷（按绘制顺序），整体替换；空列表表示清除",
     )
 
 

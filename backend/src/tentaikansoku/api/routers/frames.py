@@ -8,9 +8,19 @@ from fastapi import APIRouter, Path, Query
 from fastapi.responses import FileResponse
 
 from tentaikansoku.api.errors import ERROR_RESPONSES
-from tentaikansoku.api.schemas import SetSelectionRequest, SetSourcesRequest
+from tentaikansoku.api.schemas import (
+    SetMaskStrokesRequest,
+    SetSelectionRequest,
+    SetSourcesRequest,
+)
 from tentaikansoku.api.state import State
-from tentaikansoku.services.models import FrameList, FrameSelectionInfo, SourcesInfo, StarsInfo
+from tentaikansoku.services.models import (
+    FrameList,
+    FrameSelectionInfo,
+    MaskStrokesInfo,
+    SourcesInfo,
+    StarsInfo,
+)
 
 router = APIRouter(prefix="/projects", tags=["frames"], responses=ERROR_RESPONSES)
 
@@ -40,6 +50,19 @@ def list_frames(project_id: str, state: State) -> FrameList:
 def set_selection(project_id: str, body: SetSelectionRequest, state: State) -> FrameSelectionInfo:
     project = state.projects.get(project_id)
     return state.frames.set_selection(project, body.excluded, body.reference)
+
+
+@router.get("/{project_id}/inputs/mask-strokes", operation_id="getMaskStrokes")
+def get_mask_strokes(project_id: str, state: State) -> MaskStrokesInfo:
+    """天空蒙版的人工修正笔刷（项目输入 ``project.mask_strokes``）。"""
+    return state.frames.mask_strokes(state.projects.get(project_id))
+
+
+@router.put("/{project_id}/inputs/mask-strokes", operation_id="setMaskStrokes")
+def set_mask_strokes(project_id: str, body: SetMaskStrokesRequest, state: State) -> MaskStrokesInfo:
+    """整体替换蒙版笔刷。天地分离及其下游随之过期，重新运行后生效。"""
+    project = state.projects.get(project_id)
+    return state.frames.set_mask_strokes(project, body.strokes)
 
 
 @router.get(

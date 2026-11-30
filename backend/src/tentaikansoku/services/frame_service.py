@@ -22,14 +22,16 @@ from tentaikansoku.services.models import (
     FrameList,
     FrameQualityInfo,
     FrameSelectionInfo,
+    MaskStrokesInfo,
     SourceFileInfo,
     SourcesInfo,
     StarsInfo,
 )
 from tentaikansoku.services.project_service import OpenProject
-from tentaikansoku.storage.project_file import FrameSelection, SourceEntry
+from tentaikansoku.storage.project_file import FrameSelection, MaskStroke, SourceEntry
 
 MAX_SOURCES = 10_000
+MAX_STROKE_POINTS_TOTAL = 100_000
 FRAME_ID = re.compile(r"^[0-9a-f]{16}$")
 
 
@@ -128,6 +130,33 @@ class FrameService:
             actor="user",
         )
         return FrameSelectionInfo(excluded=unique, reference=reference)
+
+    # ---------------------------------------------------------------- 蒙版笔刷
+    def mask_strokes(self, project: OpenProject) -> MaskStrokesInfo:
+        return MaskStrokesInfo(strokes=list(project.file.mask_strokes))
+
+    def set_mask_strokes(self, project: OpenProject, strokes: list[MaskStroke]) -> MaskStrokesInfo:
+        """以 ``strokes`` 整体替换蒙版笔刷（项目输入 ``project.mask_strokes``）。"""
+        total = sum(len(s.points) for s in strokes)
+        if total > MAX_STROKE_POINTS_TOTAL:
+            raise InvalidRequestError(
+                f"笔迹点太多：{total}",
+                message_key="errors.too_many_stroke_points",
+                params={"count": total, "max": MAX_STROKE_POINTS_TOTAL},
+            )
+        with project.lock:
+            project.file.mask_strokes = list(strokes)
+            project.file.save(project.layout.project_file)
+        counts = {label: sum(s.label == label for s in strokes) for label in ("sky", "ground")}
+        self._bus.publish(
+            project.id,
+            UserInputPayload(
+                kind="mask_strokes",
+                summary={"strokes": len(strokes), "points": total, **counts},
+            ),
+            actor="user",
+        )
+        return self.mask_strokes(project)
 
     # ---------------------------------------------------------------- 帧列表
     def frames(self, project: OpenProject) -> FrameList:

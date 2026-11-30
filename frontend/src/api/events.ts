@@ -42,6 +42,9 @@ export function useProjectEvents(projectId: string | undefined): void {
         void queryClient.invalidateQueries({ queryKey: queryKeys.sources(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.results(projectId) });
       }
+      if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'mask_strokes')) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.maskStrokes(projectId) });
+      }
     };
 
     const connect = () => {
