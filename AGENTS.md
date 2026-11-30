@@ -209,7 +209,7 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 ## 10. Git 约定
 
 - Conventional Commits，带范围，描述用中文：`feat(backend): 新增对齐算子`、`fix(frontend): ...`、`docs: ...`、`test(core): ...`、`chore: ...`。
-- 主分支 `main`；功能分支 `feat/<topic>`、`fix/<topic>`。
+- **直接在 `main` 上提交并推送**，不建功能分支、不开 PR（2026-11-30 起；M0–M3 早期用过 `feat/*` 分支 + PR #1–#5）。推送 `main` 会触发 CI，推送后确认 CI 通过，失败要立即修复。
 - 不提交：样例 RAW、项目缓存、模型权重、`.env`、任何本地路径配置。
 - 仅在用户要求时提交 / 推送。
 
