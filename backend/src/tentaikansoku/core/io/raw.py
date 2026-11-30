@@ -5,6 +5,7 @@
 - 解码时 ``user_flip=0``，先按 ``sizes.crop_*`` 裁掉无效区（裁切坐标是传感器方向），
   再按 ``sizes.flip`` 转为显示方向。
 - 输出为线性 sRGB 原色、相机（或日光）白平衡、16 bit。
+- 给出坏点表时，在去马赛克前原地修复 CFA 数据（``raw_image_visible`` 是 LibRaw 缓冲区的视图）。
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import numpy.typing as npt
 import rawpy
 
 from tentaikansoku.core.errors import DecodeError, UnsupportedFormatError
+from tentaikansoku.core.hotpixels import HotPixelMap, repair_cfa
 from tentaikansoku.core.io.orientation import apply_flip, flipped_size
 
 WhiteBalance = Literal["camera", "daylight"]
@@ -91,8 +93,35 @@ def raw_geometry(path: Path) -> RawGeometry:
         return _geometry(raw)
 
 
+def _is_bayer(raw: rawpy.RawPy) -> bool:
+    pattern = raw.raw_pattern
+    return raw.raw_type == rawpy.RawType.Flat and pattern is not None and pattern.shape == (2, 2)
+
+
+def _active_cfa(raw: rawpy.RawPy, crop: CropBox) -> npt.NDArray[np.uint16]:
+    """有效区内的 CFA 数据（LibRaw 缓冲区的视图，修改会影响后续 ``postprocess``）。"""
+    visible: npt.NDArray[np.uint16] = raw.raw_image_visible
+    return visible[crop.top : crop.top + crop.height, crop.left : crop.left + crop.width]
+
+
+def read_cfa(path: Path) -> npt.NDArray[np.uint16] | None:
+    """读取有效区内的 Bayer CFA 原始数据（不去马赛克），用于热像素检测。
+
+    Returns:
+        ``(H, W)`` uint16，传感器方向，已裁掉无效区；非 Bayer（X-Trans、线性 DNG 等）返回 ``None``。
+    """
+    with _open(path) as raw:
+        if not _is_bayer(raw):
+            return None
+        return np.array(_active_cfa(raw, _geometry(raw).crop), dtype=np.uint16, copy=True)
+
+
 def decode_raw(
-    path: Path, *, white_balance: WhiteBalance = "camera", half_size: bool = False
+    path: Path,
+    *,
+    white_balance: WhiteBalance = "camera",
+    half_size: bool = False,
+    hot_pixels: HotPixelMap | None = None,
 ) -> npt.NDArray[np.uint16]:
     """解码为线性 RGB。
 
@@ -100,12 +129,17 @@ def decode_raw(
         path: RAW 文件。
         white_balance: ``camera`` 使用相机记录的白平衡，``daylight`` 使用日光白平衡。
         half_size: 为 True 时跳过去马赛克、2×2 合并（快一倍，尺寸减半）。
+        hot_pixels: 坏点表；有效区尺寸一致的 Bayer RAW 会在去马赛克前修复，其余情况忽略。
 
     Returns:
         ``(H, W, 3)`` uint16，线性，显示方向。``half_size`` 时尺寸约为全分辨率的一半。
     """
     with _open(path) as raw:
         geo = _geometry(raw)
+        if hot_pixels is not None and len(hot_pixels) and _is_bayer(raw):
+            c = geo.crop
+            if hot_pixels.sensor_shape == (c.height, c.width):
+                repair_cfa(_active_cfa(raw, c), hot_pixels.coords)
         rgb = raw.postprocess(
             gamma=(1, 1),
             no_auto_bright=True,

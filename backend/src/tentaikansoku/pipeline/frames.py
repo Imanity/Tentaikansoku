@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal
 
+import numpy as np
 from pydantic import BaseModel, Field
 
+from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import ImageMetadata, SourceKind
 from tentaikansoku.core.quality import QualityFlag
 from tentaikansoku.pipeline.artifacts import Artifact, register_artifact
@@ -91,10 +93,23 @@ class FrameIndex(Artifact):
     skipped: list[SkippedSource] = Field(default_factory=list)
 
 
+class HotPixelInfo(BaseModel):
+    """``decode`` 从序列中检测到的坏点表（algorithms.md §2.1）。"""
+
+    file: str = Field(
+        description="坏点坐标 .npy（(K, 2) int32，(y, x)，传感器方向有效区内），相对产物目录"
+    )
+    sensor_width: int = Field(description="有效区宽度（传感器方向）")
+    sensor_height: int = Field(description="有效区高度（传感器方向）")
+    count: int = Field(description="坏点数")
+    frames: int = Field(description="参与检测的帧数")
+
+
 class DecodeSettings(BaseModel):
     """解码选项。代理图与下游全分辨率解码使用同一份，保证一致（ADR-0006）。"""
 
     white_balance: WhiteBalance = "camera"
+    hot_pixels: HotPixelInfo | None = Field(None, description="坏点表；None 表示未检测或不修复")
 
 
 class ProxyFrame(BaseModel):
@@ -113,6 +128,14 @@ class ProxyFrames(Artifact):
     kind: ClassVar[str] = "proxy_frames"
     settings: DecodeSettings
     frames: list[ProxyFrame]
+
+    def hot_pixel_map(self) -> HotPixelMap | None:
+        """读取坏点表，供全分辨率解码在去马赛克前修复；没有时返回 ``None``。"""
+        info = self.settings.hot_pixels
+        if info is None or info.count == 0:
+            return None
+        coords = np.load(self.path(info.file)).astype(np.int32)
+        return HotPixelMap(coords=coords, sensor_shape=(info.sensor_height, info.sensor_width))
 
 
 class FrameQuality(BaseModel):

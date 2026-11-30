@@ -61,6 +61,7 @@ Tentaikansoku/
 │   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）
+│   │   │   ├── hotpixels.py   # 热像素 / 坏点：多帧平均分数检测、去马赛克前同色中值修复
 │   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
 │   │   │   ├── tiles.py       # DZI 金字塔切片
 │   │   │   └── display.py  stats.py  errors.py

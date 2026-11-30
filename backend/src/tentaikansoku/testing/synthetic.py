@@ -5,6 +5,8 @@
 - v0：平面随机星场 + 绕某点的整体旋转 + 背景梯度 + 噪声（:func:`sequence_frame`）。
 - v1（M2）：天球星场 + 绕极轴的周日旋转 + 广角相机（焦距、径向畸变）+ 静止地景与地平线
   （:class:`SkySpec` / :func:`sky_frame`），真值为每帧的三维旋转。
+- Bayer CFA 序列（M3）：移动的星 + 静止的点光源 + 热 / 暖 / 暗像素 + 散粒与读出噪声
+  （:class:`CfaSpec` / :func:`cfa_sequence`），真值为坏点坐标，用于热像素检测。
 
 后续加入流星 / 飞机 / 卫星、大气折射（见 docs/design/algorithms.md §14）。
 """
@@ -371,3 +373,128 @@ def sky_frame(
         x, y, flux, spec.width, spec.height, options=spec.render, rng=rng, ground=ground
     )
     return image, sky_truth(spec, index, reference=reference)
+
+
+@dataclass(frozen=True)
+class CfaSpec:
+    """Bayer（RGGB）原始数据序列，数值为 14 bit DN（含黑电平）。"""
+
+    width: int = 384
+    height: int = 288
+    frames: int = 12
+    black: int = 512
+    background: float = 300.0
+    """背景（DN，绿通道；红、蓝按 0.6 / 0.5 缩放），上方再加一层渐变。"""
+    read_noise: float = 6.0
+    """读出噪声 σ（DN）；散粒噪声按信号的泊松分布另加。"""
+    hot: int = 120
+    """强热像素个数：每帧高出 15–150 σ。"""
+    warm: int = 120
+    """暖像素个数：每帧高出 2–5 σ（单帧里埋在噪声中，要靠多帧平均才能检出）。"""
+    dead: int = 20
+    """暗点个数：恒为黑电平。"""
+    lights: int = 12
+    """静止点光源（地面灯光），高斯 PSF σ = 1 px，各颜色同时发光。"""
+    stars: int = 80
+    star_step: float = 4.0
+    """星每帧水平移动的像素数。"""
+    seed: int = 0
+
+
+@dataclass(frozen=True)
+class CfaTruth:
+    hot: npt.NDArray[np.int32]
+    """``(K, 2)`` 热 / 暖像素 ``(y, x)``（含 ``warm``）。"""
+    warm: npt.NDArray[np.int32]
+    """``(K, 2)`` 暖像素 ``(y, x)``。"""
+    dead: npt.NDArray[np.int32]
+    lights: Float64Array
+    """``(L, 2)`` 点光源中心 ``(x, y)``。"""
+    clean: Float32Array
+    """``(H, W)`` 第 0 帧不含噪声与坏点的期望值（DN，含黑电平），用于检查修复结果。"""
+
+
+_BAYER_GAIN = np.array([[0.6, 1.0], [1.0, 0.5]], dtype=np.float64)  # RGGB
+
+
+def _psf_layer(
+    xs: Float64Array, ys: Float64Array, flux: Float64Array, width: int, height: int
+) -> Float64Array:
+    """在 ``(H, W)`` 上叠加高斯点源（σ = 1 px）。"""
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float64)
+    out = np.zeros((height, width), dtype=np.float64)
+    for x, y, f in zip(xs, ys, flux, strict=True):
+        x0, x1 = max(0, int(x) - 5), min(width, int(x) + 6)
+        y0, y1 = max(0, int(y) - 5), min(height, int(y) + 6)
+        d2 = (xx[y0:y1, x0:x1] - x) ** 2 + (yy[y0:y1, x0:x1] - y) ** 2
+        out[y0:y1, x0:x1] += f / (2 * math.pi) * np.exp(-d2 / 2)
+    return out
+
+
+def _unique_cells(
+    rng: np.random.Generator, count: int, width: int, height: int, taken: set[tuple[int, int]]
+) -> npt.NDArray[np.int32]:
+    """随机取 ``count`` 个互不相邻（含同色邻居）的像素 ``(y, x)``，避开边缘。"""
+    cells: list[tuple[int, int]] = []
+    while len(cells) < count:
+        y, x = int(rng.integers(3, height - 3)), int(rng.integers(3, width - 3))
+        if any((y + dy, x + dx) in taken for dy in range(-2, 3) for dx in range(-2, 3)):
+            continue
+        taken.add((y, x))
+        cells.append((y, x))
+    return np.array(cells, dtype=np.int32).reshape(-1, 2)
+
+
+def cfa_sequence(spec: CfaSpec) -> tuple[list[npt.NDArray[np.uint16]], CfaTruth]:
+    """生成 Bayer 原始数据序列及坏点真值。
+
+    星每帧水平移动 ``star_step`` 像素；点光源与坏点位置固定。暖像素的超出量按该处噪声 σ 计算。
+    """
+    rng = np.random.default_rng(spec.seed)
+    h, w = spec.height, spec.width
+    gain = np.tile(_BAYER_GAIN, (h // 2 + 1, w // 2 + 1))[:h, :w]
+    gradient = np.linspace(1.6, 1.0, h)[:, None] * np.ones((1, w))
+    taken: set[tuple[int, int]] = set()
+    light_xy = np.stack(
+        [rng.uniform(10, w - 10, spec.lights), rng.uniform(h * 0.6, h - 10, spec.lights)], axis=1
+    )
+    for x, y in light_xy:  # 点光源附近不放坏点，避免真值互相干扰
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                taken.add((round(y) + dy, round(x) + dx))
+    static = spec.background * gradient + _psf_layer(
+        light_xy[:, 0], light_xy[:, 1], rng.uniform(3000, 30000, spec.lights), w, h
+    )
+    hot = _unique_cells(rng, spec.hot, w, h, taken)
+    warm = _unique_cells(rng, spec.warm, w, h, taken)
+    dead = _unique_cells(rng, spec.dead, w, h, taken)
+    hot_sigma = rng.uniform(15, 150, spec.hot)
+    warm_sigma = rng.uniform(2, 5, spec.warm)
+    star_x = rng.uniform(0, w, spec.stars)
+    star_y = rng.uniform(5, h * 0.6, spec.stars)
+    star_flux = rng.uniform(1000, 20000, spec.stars)
+
+    frames: list[npt.NDArray[np.uint16]] = []
+    clean0: Float64Array | None = None
+    for i in range(spec.frames):
+        sx = (star_x + i * spec.star_step) % w
+        signal = (static + _psf_layer(sx, star_y, star_flux, w, h)) * gain
+        if clean0 is None:
+            clean0 = signal + spec.black
+        sigma = np.sqrt(spec.read_noise**2 + signal)
+        value = rng.poisson(signal).astype(np.float64) + rng.normal(0, spec.read_noise, (h, w))
+        for cells, strength in ((hot, hot_sigma), (warm, warm_sigma)):
+            ys, xs = cells[:, 0], cells[:, 1]
+            value[ys, xs] += strength * sigma[ys, xs]
+        value += spec.black
+        value[dead[:, 0], dead[:, 1]] = spec.black
+        frames.append(np.clip(np.rint(value), 0, 16383).astype(np.uint16))
+    assert clean0 is not None
+    truth = CfaTruth(
+        hot=np.concatenate([hot, warm]),
+        warm=warm,
+        dead=dead,
+        lights=light_xy,
+        clean=clean0.astype(np.float32),
+    )
+    return frames, truth
