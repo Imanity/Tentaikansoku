@@ -112,6 +112,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Presets
+         * @description 内置预设：每个预设绑定一个模板，是一组跨步骤的参数覆盖。
+         */
+        get: operations["listPresets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/recent": {
         parameters: {
             query?: never;
@@ -174,6 +194,66 @@ export interface paths {
         get: operations["getProject"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Preset
+         * @description 选择预设：覆盖全部步骤参数（清空各步骤的手动修改），此后不再按焦距自动推荐。
+         */
+        put: operations["setPreset"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/review-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Review Policy
+         * @description 一键处理的暂停策略（审核检查点）。
+         */
+        put: operations["setReviewPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/steps/{step_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Review
+         * @description 审核通过该步骤当前的结果；之后一键处理不再在此暂停（结果变化后需重新审核）。
+         */
+        post: operations["approveReview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -793,11 +873,21 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "done" | "failed" | "cancelled";
+            status: "done" | "failed" | "cancelled" | "paused";
             /** Duration S */
             duration_s: number;
             /** Error */
             error?: string | null;
+            /**
+             * Failed Step
+             * @description failed 时：出错的步骤
+             */
+            failed_step?: string | null;
+            /**
+             * Review Step
+             * @description paused 时：等待审核的步骤
+             */
+            review_step?: string | null;
         };
         /** JobInfo */
         JobInfo: {
@@ -821,7 +911,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "queued" | "running" | "done" | "failed" | "cancelled";
+            status: "queued" | "running" | "done" | "failed" | "cancelled" | "paused";
             /** Plan */
             plan: string[];
             /**
@@ -1042,6 +1132,31 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** PresetInfo */
+        PresetInfo: {
+            /** Id */
+            id: string;
+            /** Template */
+            template: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /**
+             * Params
+             * @description 步骤 ID → 参数覆盖
+             */
+            params: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /**
+             * Max Focal 35Mm
+             * @description 推荐条件：35mm 等效焦距不超过此值（None 表示不限）
+             */
+            max_focal_35mm?: number | null;
+        };
         /** PreviewInfo */
         PreviewInfo: {
             /** Name */
@@ -1106,6 +1221,29 @@ export interface components {
              * @description 当前最新事件序号；前端据此订阅事件流
              */
             last_seq: number;
+            /**
+             * Preset
+             * @description 当前预设 ID
+             */
+            preset?: string | null;
+            /**
+             * Preset Auto
+             * @description 预设是否按焦距自动推荐（用户未手动选择）
+             * @default false
+             */
+            preset_auto?: boolean;
+            /**
+             * Preset Focal 35Mm
+             * @description 自动推荐时依据的等效焦距
+             */
+            preset_focal_35mm?: number | null;
+            /**
+             * Review Policy
+             * @description 一键处理的暂停策略
+             * @default smart
+             * @enum {string}
+             */
+            review_policy?: "smart" | "always" | "never";
         };
         /** RecentProject */
         RecentProject: {
@@ -1187,6 +1325,23 @@ export interface components {
              * @description 全部蒙版笔刷（按绘制顺序），整体替换；空列表表示清除
              */
             strokes?: components["schemas"]["MaskStroke"][];
+        };
+        /** SetPresetRequest */
+        SetPresetRequest: {
+            /**
+             * Preset
+             * @description 预设 ID，须适用于项目的模板（见 GET /presets）
+             */
+            preset: string;
+        };
+        /** SetReviewPolicyRequest */
+        SetReviewPolicyRequest: {
+            /**
+             * Policy
+             * @description smart：只在结果需要审核时暂停；always：每个可审核步骤都暂停；never：从不暂停
+             * @enum {string}
+             */
+            policy: "smart" | "always" | "never";
         };
         /** SetSelectionRequest */
         SetSelectionRequest: {
@@ -1273,8 +1428,24 @@ export interface components {
             previews: components["schemas"]["PreviewInfo"][];
             /** Error */
             error?: string | null;
+            /**
+             * Error Hint
+             * @description 失败时的可能原因与建议操作
+             */
+            error_hint?: string | null;
             /** Duration S */
             duration_s?: number | null;
+            /**
+             * Reviewable
+             * @description 可审核步骤（一键处理可能在此暂停）
+             * @default false
+             */
+            reviewable?: boolean;
+            /**
+             * Review Reason
+             * @description 算子请求审核的原因（结果可能不可靠）；已批准或无请求时为空
+             */
+            review_reason?: string | null;
         };
         /** StepParams */
         StepParams: {
@@ -1284,14 +1455,14 @@ export interface components {
             operator: string;
             /**
              * Values
-             * @description 生效的完整参数（默认值 + 覆盖项）
+             * @description 生效的完整参数（默认值 ← 预设 ← 覆盖项）
              */
             values: {
                 [key: string]: unknown;
             };
             /**
              * Overrides
-             * @description 与默认值不同的参数
+             * @description 与预设值不同的参数（用户覆盖项）
              */
             overrides: {
                 [key: string]: unknown;
@@ -1447,7 +1618,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "sources" | "selection" | "mask_strokes";
+            kind: "sources" | "selection" | "mask_strokes" | "preset" | "review";
             /** Summary */
             summary?: {
                 [key: string]: unknown;
@@ -1664,6 +1835,26 @@ export interface operations {
             };
         };
     };
+    listPresets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetInfo"][];
+                };
+            };
+        };
+    };
     listRecentProjects: {
         parameters: {
             query?: never;
@@ -1837,6 +2028,189 @@ export interface operations {
             header?: never;
             path: {
                 project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setPreset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPresetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setReviewPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetReviewPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approveReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                step_id: string;
             };
             cookie?: never;
         };

@@ -73,7 +73,7 @@ def create_app(
         bus=bus,
         projects=project_service,
         jobs=job_manager,
-        frames=FrameService(reader, bus),
+        frames=FrameService(reader, bus, project_service),
         results=ResultService(reader),
     )
 

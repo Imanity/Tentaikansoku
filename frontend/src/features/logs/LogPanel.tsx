@@ -7,6 +7,7 @@ import { withToken } from '@/api/token';
 import type { LogLevel, StepInfo } from '@/api/types';
 import { formatTime } from '@/lib/format';
 import { type LogEntry, useEventStore } from '@/stores/eventStore';
+import { useLogFilterStore } from '@/stores/logFilterStore';
 
 import classes from './LogPanel.module.css';
 
@@ -36,14 +37,18 @@ function formatData(data: Record<string, unknown>): string {
 interface LogPanelProps {
   projectId: string;
   steps: StepInfo[];
+  /** 点击日志中的帧 ID 时跳转到该帧。 */
+  onSelectFrame?: (frameId: string) => void;
 }
 
-/** 实时日志：按级别 / 步骤过滤、全文搜索、自动滚动、导出 JSON Lines。 */
-export function LogPanel({ projectId, steps }: LogPanelProps) {
+/** 实时日志：按级别 / 步骤过滤、全文搜索、自动滚动、导出 JSON Lines；帧 ID 可点击跳转。 */
+export function LogPanel({ projectId, steps, onSelectFrame }: LogPanelProps) {
   const { t } = useTranslation();
   const logs = useEventStore((s) => s.logs);
-  const [minLevel, setMinLevel] = useState<LogLevel>('info');
-  const [step, setStep] = useState<string>('');
+  const minLevel = useLogFilterStore((s) => s.minLevel);
+  const setMinLevel = useLogFilterStore((s) => s.setMinLevel);
+  const step = useLogFilterStore((s) => s.step);
+  const setStep = useLogFilterStore((s) => s.setStep);
   const [query, setQuery] = useState('');
   const [autoscroll, setAutoscroll] = useState(true);
   const viewport = useRef<HTMLDivElement>(null);
@@ -141,7 +146,23 @@ export function LogPanel({ projectId, steps }: LogPanelProps) {
               <span className={classes.step}>{titleOf(e.step)}</span>
               <span className={classes.msg}>
                 {e.msg}
-                {e.frameId && <span className={classes.data}> frame={e.frameId}</span>}
+                {e.frameId && (
+                  <span className={classes.data}>
+                    {' frame='}
+                    {onSelectFrame ? (
+                      <Anchor
+                        component="button"
+                        size="xs"
+                        ff="monospace"
+                        onClick={() => e.frameId && onSelectFrame(e.frameId)}
+                      >
+                        {e.frameId}
+                      </Anchor>
+                    ) : (
+                      e.frameId
+                    )}
+                  </span>
+                )}
                 {Object.keys(e.data).length > 0 && (
                   <span className={classes.data}> {formatData(e.data)}</span>
                 )}

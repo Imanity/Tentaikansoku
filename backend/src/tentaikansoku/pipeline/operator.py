@@ -82,6 +82,13 @@ class OpContext(Protocol):
         """若任务已被取消则抛出 :class:`Cancelled`。长循环中应定期调用。"""
         ...
 
+    def request_review(self, reason: str) -> None:
+        """结果可能不可靠，请求人工审核（一键处理按暂停策略决定是否停下，product.md §6）。
+
+        只对 ``reviewable = True`` 的算子生效。``reason`` 直接显示给用户：说明问题与建议操作。
+        """
+        ...
+
     def map[T, R](
         self,
         fn: Callable[..., R],
@@ -89,12 +96,14 @@ class OpContext(Protocol):
         *,
         label: str,
         max_parallel: int | None = None,
+        on_result: Callable[[int, R], None] | None = None,
         **kwargs: Any,
     ) -> list[R]:
         """并行执行 ``fn(item, **kwargs)``，按输入顺序返回结果，自动上报进度并响应取消。
 
         ``fn`` 必须是模块级函数，参数与返回值可 pickle；大数组请经文件传递。
         ``max_parallel`` 限制同时在途的任务数（单任务内存大时用它控制峰值）。
+        ``on_result(序号, 结果)`` 在主进程中、每完成一项时调用（完成顺序），可用于渐进预览。
         工作函数内可用 :func:`tentaikansoku.pipeline.workers.log` 记录日志。
         """
         ...
@@ -110,6 +119,8 @@ class Operator[P: BaseModel](ABC):
     params_model: ClassVar[type[BaseModel]]
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {}
     outputs: ClassVar[Mapping[str, type[Artifact]]]
+    reviewable: ClassVar[bool] = False
+    """可审核步骤：一键处理的暂停策略为「总是」时在此暂停；「智能」时仅在请求审核时暂停。"""
 
     @abstractmethod
     def run(

@@ -45,6 +45,10 @@ export function useProjectEvents(projectId: string | undefined): void {
       if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'mask_strokes')) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.maskStrokes(projectId) });
       }
+      // 预设变化（含按焦距自动推荐）会改变各步骤的生效参数
+      if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'preset')) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.allStepParams(projectId) });
+      }
     };
 
     const connect = () => {

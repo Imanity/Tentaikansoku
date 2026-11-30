@@ -28,6 +28,8 @@ export type FrameAlignmentInfo = Schemas['FrameAlignmentInfo'];
 export type ResultsInfo = Schemas['ResultsInfo'];
 export type ExportFileInfo = Schemas['ExportFileInfo'];
 export type MaskStroke = Schemas['MaskStroke'];
+export type PresetInfo = Schemas['PresetInfo'];
+export type ReviewPolicy = NonNullable<ProjectSummary['review_policy']>;
 export type MaskStrokeLabel = MaskStroke['label'];
 export type MaskStrokesInfo = Schemas['MaskStrokesInfo'];
 

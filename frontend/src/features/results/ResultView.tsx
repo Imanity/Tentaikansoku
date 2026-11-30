@@ -10,6 +10,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import {
+  IconArrowsLeftRight,
   IconDownload,
   IconFocusCentered,
   IconStack2,
@@ -19,24 +20,72 @@ import {
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useResults } from '@/api/queries';
+import { useFrames, useResults } from '@/api/queries';
 import { withToken } from '@/api/token';
 import { DeepZoomImage, type ViewerApi } from '@/features/viewer/DeepZoomImage';
 import { formatBytes } from '@/lib/format';
+import { useEventStore } from '@/stores/eventStore';
+
+import { CompareLayer } from './CompareLayer';
 
 interface ResultViewProps {
   projectId: string;
+  /** 天空堆栈步骤：运行中时显示它的渐进预览。 */
+  stackStepId: string | null;
 }
 
-/** 中央「堆栈结果」视图：全分辨率 DZI 查看 + 导出文件下载。 */
-export default function ResultView({ projectId }: ResultViewProps) {
+/** 中央「堆栈结果」视图：全分辨率 DZI 查看、前后对比、导出文件下载；堆栈运行中显示渐进预览。 */
+export default function ResultView({ projectId, stackStepId }: ResultViewProps) {
   const { t } = useTranslation();
   const results = useResults(projectId);
+  const frames = useFrames(projectId);
   const apiRef = useRef<ViewerApi | null>(null);
   const [layerName, setLayerName] = useState<string | null>(null);
+  const [compare, setCompare] = useState(false);
   const layers = results.data?.layers ?? [];
   const image = layers.find((l) => l.layer === layerName) ?? results.data?.image;
   const exports = results.data?.exports ?? [];
+  const reference = frames.data?.frames.find((f) => f.id === frames.data?.aligned_reference);
+  const beforeUrl = reference?.view_url ? withToken(reference.view_url) : null;
+
+  const activeJob = useEventStore((s) => s.activeJob);
+  const live = useEventStore((s) => (stackStepId ? s.liveStatus[stackStepId] : undefined));
+  const progress = useEventStore((s) =>
+    stackStepId ? s.previews[stackStepId]?.progress : undefined,
+  );
+  const framesDone = useEventStore((s) =>
+    stackStepId ? s.metrics[stackStepId]?.progress_frames : undefined,
+  );
+  const framesTotal = useEventStore((s) =>
+    stackStepId ? s.metrics[stackStepId]?.progress_total : undefined,
+  );
+  const progressive =
+    activeJob !== null &&
+    progress !== undefined &&
+    progress.seq > (activeJob.startSeq ?? 0) &&
+    (live === 'running' || live === 'done');
+
+  if (progressive) {
+    return (
+      <Stack h="100%" gap={0}>
+        <Group px="sm" py={6} gap="xs" wrap="nowrap">
+          <Badge size="sm" variant="light">
+            {t('result.progressive')}
+          </Badge>
+          <Text size="xs" c="dimmed">
+            {t('result.progressiveFrames', { done: framesDone ?? 0, total: framesTotal ?? 0 })}
+          </Text>
+        </Group>
+        <Center style={{ flex: 1, minHeight: 0 }} p="xs">
+          <img
+            src={withToken(`${progress.url}?v=${progress.seq}`)}
+            alt={t('result.progressive')}
+            style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+          />
+        </Center>
+      </Stack>
+    );
+  }
 
   if (!image) {
     return (
@@ -107,6 +156,17 @@ export default function ResultView({ projectId }: ResultViewProps) {
               <IconFocusCentered size={18} />
             </ActionIcon>
           </Tooltip>
+          <Tooltip label={t('result.compareHint')}>
+            <ActionIcon
+              variant={compare ? 'light' : 'subtle'}
+              onClick={() => setCompare(!compare)}
+              aria-label={t('result.compare')}
+              aria-pressed={compare}
+              disabled={!beforeUrl}
+            >
+              <IconArrowsLeftRight size={18} />
+            </ActionIcon>
+          </Tooltip>
           {exports.map((file) => (
             <Button
               key={file.name}
@@ -130,7 +190,9 @@ export default function ResultView({ projectId }: ResultViewProps) {
           fullWidth={image.width}
           apiRef={apiRef}
           label={t('result.title')}
-        />
+        >
+          {compare && beforeUrl && <CompareLayer beforeUrl={beforeUrl} />}
+        </DeepZoomImage>
       </div>
       <Text size="xs" c="dimmed" px="sm" py={4}>
         {t('result.hint')}

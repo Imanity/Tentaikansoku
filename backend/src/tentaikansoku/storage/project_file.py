@@ -64,14 +64,26 @@ class ProjectFile(BaseModel):
     name: str
     created_at: datetime
     template: str
+    preset: str | None = Field(None, description="当前预设 ID；None 表示只用算子默认值")
+    preset_auto: bool = Field(
+        True, description="预设是否由程序按焦距自动选择（用户手动选过后为 False，不再自动更改）"
+    )
+    preset_focal_35mm: float | None = Field(None, description="自动推荐预设时依据的等效焦距")
     params: dict[str, dict[str, Any]] = Field(
-        default_factory=dict, description="步骤 ID → 与默认值不同的参数（覆盖项）"
+        default_factory=dict, description="步骤 ID → 与预设值不同的参数（用户覆盖项）"
     )
     sources: list[SourceEntry] = Field(
         default_factory=list, description="源文件（只读引用，按文件名排序）"
     )
     selection: FrameSelection = Field(
         default_factory=lambda: FrameSelection(), description="用户对帧的人工选择"
+    )
+    review_policy: Literal["smart", "always", "never"] = Field(
+        "smart",
+        description="一键处理的暂停策略：smart 只在需要审核时暂停；always 每个可审核步骤都暂停",
+    )
+    approved_reviews: list[str] = Field(
+        default_factory=list, description="用户审核通过的步骤结果（缓存键），按时间先后"
     )
     mask_strokes: list[MaskStroke] = Field(
         default_factory=list,

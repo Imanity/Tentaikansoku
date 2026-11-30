@@ -179,6 +179,13 @@ def test_running_without_sources_fails_cleanly(client: TestClient, workspace: Pa
     job = run_and_wait(client, pid)
     assert job["status"] == "failed"
     assert "尚未添加源文件" in job["error"]
+    # VIS-07：失败的步骤与原因留在概要里，界面据此定位
+    steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    assert steps["ingest"]["status"] == "failed"
+    assert "尚未添加源文件" in steps["ingest"]["error"]
+    events = client.get(f"/api/projects/{pid}/events").json()
+    finished = [e for e in events if e["type"] == "job.finished"][-1]["payload"]
+    assert finished["failed_step"] == "ingest"
 
 
 def test_frame_files_validate_ids(client: TestClient, workspace: Path) -> None:

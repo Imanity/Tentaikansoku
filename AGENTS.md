@@ -58,7 +58,7 @@ Tentaikansoku/
 │   │   ├── core/              # 纯算法：numpy 进 numpy 出
 │   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像、EXIF、方向、帧指纹、JPEG 编码
 │   │   │   ├── stars/         # 星点检测（sep）
-│   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换
+│   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换；地景平移估计（translation）
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── hotpixels.py   # 热像素 / 坏点：多帧平均分数检测、去马赛克前同色中值修复
@@ -70,6 +70,8 @@ Tentaikansoku/
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
 │   │   │   ├── operators/     # 各算子：ingest / decode / analyze / segment / align / stack_sky / stack_ground / compose / export；demo
+│   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐）
+│   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
 │   │   │   └── templates.py   # 场景模板
 │   │   ├── services/          # 项目服务、帧服务、结果服务（DZI / 导出）、产物读取、任务管理、事件总线、文件浏览
 │   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目
@@ -77,15 +79,16 @@ Tentaikansoku/
 │   │   ├── testing/           # 合成星场生成器、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
 │   │   ├── config.py  logs.py  cli.py
-│   ├── scripts/               # 开发 / 验收脚本（capture_acceptance.py：采集步骤预览与指标）
+│   ├── scripts/               # 开发 / 验收脚本（capture_acceptance.py：采集步骤预览与指标；make_synthetic_photos.py：端到端测试用的合成照片）
 │   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
 ├── frontend/                  # React + TypeScript Web UI（pnpm 项目）
 │   ├── scripts/gen-api.mjs    # 导出后端 OpenAPI 并生成 TS 类型
+│   ├── e2e/                   # Playwright 端到端测试（启动后端 8766 与 Vite 5174，用合成照片跑 S1）
 │   └── src/
 │       ├── app/               # 入口组件、路由、主题
 │       ├── api/               # generated/（禁止手改）、client、queries（TanStack Query）、events（WebSocket）、token
-│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/ results/（M3 起加 review/ …）
-│       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约；maskEditStore：蒙版笔刷草稿）
+│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/ results/ check/
+│       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约；maskEditStore：蒙版笔刷草稿；logFilterStore：日志过滤）
 │       ├── lib/  i18n/  test/
 └── scripts/dev.ps1            # 一键启动前后端（开发模式）
 ```
@@ -107,13 +110,16 @@ pnpm install
 pnpm dev                       # UI: http://127.0.0.1:5173（/api 代理到 8765，含 WebSocket）
 pnpm gen:api                   # 后端 schema 变化后必须执行，生成 src/api/generated/
 pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
+pnpm e2e                       # Playwright 端到端（约 15 秒）；本机可设 PW_CHANNEL=chrome 用已安装的浏览器，
+                               # 否则先执行 pnpm exec playwright install chromium
 ```
 
 环境备注（Windows）：
 - 若 `uv` 不在 PATH，可用 `%APPDATA%\Python\Python312\Scripts\uv.exe` 或 `python -m uv`；`dev.ps1` 与 `gen-api.mjs` 已自动兜底。
 - 控制台是 GBK 代码页时，Python 输出的中文会显示乱码，数据本身是 UTF-8；需要时设置 `PYTHONIOENCODING=utf-8`。
 - 控制台可能不是 UTF-8（GitHub Actions 的 Windows 是 cp1252）：会被**第三方工具打印**的名字（如 import-linter 契约名）一律用 ASCII；我们自己的入口（`cli.main`、`configure_logging`）已调用 `ensure_safe_stdio()`，打印中文不会崩溃。
-- 开发服务的环境变量：`TKS_PORT`、`TKS_TOKEN`、`TKS_DEV`、`TKS_DATA_DIR`、`TKS_MAX_WORKERS`、`TKS_MEMORY_LIMIT_GB`、`TKS_LOG_LEVEL`（见 `config.py`）。
+- 开发服务的环境变量：`TKS_PORT`、`TKS_TOKEN`、`TKS_DEV`、`TKS_DEV_FRONTEND_PORT`、`TKS_DATA_DIR`、`TKS_MAX_WORKERS`、`TKS_MEMORY_LIMIT_GB`、`TKS_LOG_LEVEL`（见 `config.py`）。
+- Vite 8 不允许同一项目同时跑两个开发服务；端到端测试的 Vite 用 `--bypass-lock`，可与本机正在运行的 5173 并存。
 - 运行中的 `tks serve` 会占用 `.venv/Scripts/tks.exe`：此时改 `pyproject.toml` 再执行 `uv run` 会因无法重装本包而失败，先停服务。
 
 ## 5. 架构铁律（要违反，先写 ADR 并获得用户同意）
@@ -187,7 +193,8 @@ pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
 - 修 bug 先写能复现的测试。
 - 合成数据生成器在 `tentaikansoku.testing.synthetic`，带真值；新算法优先扩展它而不是依赖真实照片。需要「文件」时用 `tentaikansoku.testing.files.write_synthetic_jpeg`（可附 EXIF）。
 - API / WebSocket 集成测试用 `tests/conftest.py` 的 `client` 夹具（串行模式、带令牌）；需要真实进程池的放进 `test_process_pool.py`。
-- 前端：关键交互用 Vitest + Testing Library，渲染用 `src/test/render.tsx`（`MantineProvider env="test"` 关闭过渡）；端到端（Playwright）在 M3 引入。
+- 前端：关键交互用 Vitest + Testing Library，渲染用 `src/test/render.tsx`（`MantineProvider env="test"` 关闭过渡，带 QueryClient）。openapi-fetch 在创建客户端时就取走了 `fetch`，组件测试要模拟后端时 mock `@/api/queries` 的 hooks，不要 spy 全局 `fetch`。
+- 端到端：`frontend/e2e/`（Playwright），覆盖 S1 四个阶段、≤ 5 次点击与「只重算下游」；CI 中单独一个 job。界面文案固定为中文，测试直接用中文定位。
 - 提交前本地跑通 lint + typecheck + test。
 - **里程碑验收必须对关键步骤截图**，与验收结果一并提交（做法见 `docs/acceptance/README.md`）：
   - 用 `backend/scripts/capture_acceptance.py` 在运行中的服务上跑一遍管线，保存各步骤预览与指标；

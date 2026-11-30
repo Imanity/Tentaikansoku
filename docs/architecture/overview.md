@@ -102,13 +102,15 @@ class AlignOperator(Operator[AlignParams]):
 
 `idle → queued → running → done | cached | needs_review | failed | cancelled`，参数变动后 `→ stale`。
 
+`needs_review`（M3，ADR-0008）：可审核步骤（天地分离、星点对齐）的结果请求了审核（产物目录中的 `review.json`），或暂停策略为「总是」，且这份结果（缓存键）尚未被批准。一键处理在此暂停时任务以 `paused` 结束（`job.finished` 带 `review_step`），批准后再运行即从缓存继续。
+
 ## 4. 项目与存储
 
 ### 4.1 项目目录
 
 ```
 银河0815.tkproj/
-├── project.json        # 格式版本、模板、参数覆盖、源文件（绝对路径 + 大小 + mtime_ns）、帧选择（剔除 / 基准帧）、蒙版笔刷（归一化坐标的矢量笔迹）—— 人可读、可 diff
+├── project.json        # 格式版本、模板、参数覆盖、源文件（绝对路径 + 大小 + mtime_ns）、帧选择（剔除 / 基准帧）、蒙版笔刷（归一化坐标的矢量笔迹）、预设与暂停策略、审核通过的结果（缓存键）—— 人可读、可 diff
 ├── project.db          # SQLite（标准库 sqlite3，WAL）：事件日志、步骤状态、任务记录（帧元数据与质量指标在产物中）
 ├── inputs/             # 用户输入的大体积部分（预留；M3 的蒙版笔刷是矢量，体积小，直接存在 project.json）—— 权威数据，非缓存
 ├── cache/
@@ -197,6 +199,10 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 | PUT | `/projects/{pid}/selection` | 剔除列表与基准帧（`{excluded, reference}`），作为用户输入持久化并发布 `user.input` 事件 |
 | GET | `/projects/{pid}/frames/{fid}/thumbnail`、`/view`、`/stars?key=&limit=` | 缩略图 / 显示图（JPEG，按产物缓存键长期缓存）、星表（全分辨率坐标） |
 | GET | `/projects/{pid}/results` | 结果：最终图（有合成时为合成，否则为天空堆栈）、可单独查看的各层（compose / sky / ground）、导出文件列表 |
+| GET | `/presets` | 内置预设（M3）：每个预设绑定模板，是一组跨步骤的参数覆盖；`max_focal_35mm` 为推荐条件 |
+| PUT | `/projects/{pid}/preset` | 选择预设：覆盖全部步骤参数（清空手动修改），此后不再按焦距自动推荐；生效参数 = 默认值 ← 预设 ← 用户覆盖项 |
+| PUT | `/projects/{pid}/review-policy` | 一键处理的暂停策略：smart / always / never（ADR-0008） |
+| POST | `/projects/{pid}/steps/{step}/approve` | 审核通过该步骤当前的结果（缓存键）；之后一键处理不再在此暂停 |
 | GET / PUT | `/projects/{pid}/inputs/mask-strokes` | 蒙版笔刷（M3）：`{strokes: [{label: sky / ground / erase, radius, points}]}`，坐标归一化到 0–1、半径为宽度的比例；PUT 整体替换，发布 `user.input` 事件，天地分离及其下游随之过期 |
 | GET | `/projects/{pid}/mask/overlay.png?key=` | 天空蒙版叠加图（M3，地景着色的 RGBA PNG，与帧显示图同尺寸）；帧列表给出地址 |
 | GET | `/projects/{pid}/images/{key}/{output}.dzi`、`…/{output}_files/{level}/{col}_{row}.jpg` | 全分辨率 DZI（自动拉伸显示）。首次请求时按条带生成全部瓦片，存于 `cache/tiles/` |
@@ -208,7 +214,7 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 |---|---|---|---|
 | GET | `/projects/{pid}/images/{aid}/histogram`、`/pixel` | 直方图、像素探针 | M1 收尾 / P1 |
 | GET / PUT | `/projects/{pid}/inputs/{kind}` | 其余用户输入（流星审核、面板分组…），形式同 `inputs/mask-strokes` | M4 / M6 |
-| GET | `/presets`、`/settings` | 预设与全局设置 | M3 |
+| GET | `/settings` | 全局设置（内存上限、并行度、缓存位置） | M5 |
 
 约定：JSON 字段 `snake_case`；错误统一 `{ "error": { "code", "message_key", "params", "detail" } }`，前端按 `message_key` 翻译。
 

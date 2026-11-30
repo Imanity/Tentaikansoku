@@ -67,3 +67,7 @@
   height: 240px;
   min-height: 0;
 }
+
+.banner:not(:empty) {
+  padding: 6px 8px 0;
+}

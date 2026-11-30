@@ -29,17 +29,21 @@ import { PreviewViewer } from '@/features/viewer/PreviewViewer';
 import { errorMessage } from '@/i18n';
 import { readLocal, writeLocal } from '@/lib/storage';
 import { type ActiveJob, useEventStore } from '@/stores/eventStore';
+import { useLogFilterStore } from '@/stores/logFilterStore';
+import { useMaskEditStore } from '@/stores/maskEditStore';
 
 import { ProjectHeader } from './ProjectHeader';
 import classes from './ProjectPage.module.css';
+import { StatusBanner } from './StatusBanner';
 import { StepPanel } from './StepPanel';
 
 // 查看器（OpenSeadragon）与图表（ECharts）体积较大，按需加载
 const FrameViewer = lazy(() => import('@/features/frames/FrameViewer'));
 const QualityChart = lazy(() => import('@/features/frames/QualityChart'));
 const ResultView = lazy(() => import('@/features/results/ResultView'));
+const CheckView = lazy(() => import('@/features/check/CheckView'));
 
-type CenterView = 'frame' | 'quality' | 'result' | 'preview';
+type CenterView = 'frame' | 'quality' | 'check' | 'result' | 'preview';
 const SHOW_STARS_KEY = 'tks.viewer.showStars';
 const SHOW_MASK_KEY = 'tks.viewer.showMask';
 
@@ -56,7 +60,8 @@ export function ProjectPage() {
   const lastSeq = useEventStore((s) => s.lastSeq);
   const cancel = useCancelJob(projectId);
   const [selected, setSelected] = useState<string | null>(null);
-  const [logsOpen, setLogsOpen] = useState(true);
+  const logsOpen = useLogFilterStore((s) => s.open);
+  const setLogsOpen = useLogFilterStore((s) => s.setOpen);
   const hasFrames = project.data?.steps.some((s) => s.operator === 'ingest') ?? false;
   const hasResult = project.data?.steps.some((s) => s.operator === 'stack_sky') ?? false;
   const frames = useFrames(projectId, hasFrames);
@@ -85,6 +90,20 @@ export function ProjectPage() {
   const toggleMask = () => {
     writeLocal(SHOW_MASK_KEY, String(!showMask));
     setShowMask(!showMask);
+  };
+  const setMaskEditing = useMaskEditStore((s) => s.setActive);
+  const editMask = () => {
+    setView('frame');
+    setMaskEditing(true);
+  };
+  const showMaskOnFrame = () => {
+    setView('frame');
+    writeLocal(SHOW_MASK_KEY, 'true');
+    setShowMask(true);
+  };
+  const goToFrame = (id: string) => {
+    setFrameId(id);
+    setView('frame');
   };
   const updateSelection = useFrameShortcuts({
     projectId,
@@ -173,9 +192,24 @@ export function ProjectPage() {
               // 让方向键回到帧切换，而不是在视图按钮间移动
               (document.activeElement as HTMLElement | null)?.blur();
             }}
-            data={(['frame', 'quality', 'result', 'preview'] as const)
+            data={(['frame', 'quality', 'check', 'result', 'preview'] as const)
               .filter((v) => v === 'preview' || (v === 'result' ? hasResult : hasFrames))
               .map((v) => ({ value: v, label: t(`viewer.tabs.${v}`) }))}
+          />
+        </div>
+        <div className={classes.banner}>
+          <StatusBanner
+            projectId={projectId}
+            steps={summary.steps}
+            statusOf={statusOf}
+            running={activeJob !== null}
+            onSelectStep={(id) => {
+              setSelected(id);
+              setView('preview');
+            }}
+            onSelectFrame={goToFrame}
+            onEditMask={editMask}
+            onShowQuality={() => setView('quality')}
           />
         </div>
         <div className={classes.centerBody}>
@@ -205,8 +239,21 @@ export function ProjectPage() {
                 selected={currentFrame?.id ?? null}
                 onSelect={(id) => setFrameId(id)}
               />
+            ) : centerView === 'check' ? (
+              <CheckView
+                steps={summary.steps}
+                statusOf={statusOf}
+                list={frameList}
+                onEditMask={editMask}
+                onShowMask={showMaskOnFrame}
+                onShowQuality={() => setView('quality')}
+                onSelectFrame={goToFrame}
+              />
             ) : centerView === 'result' ? (
-              <ResultView projectId={projectId} />
+              <ResultView
+                projectId={projectId}
+                stackStepId={summary.steps.find((s) => s.operator === 'stack_sky')?.id ?? null}
+              />
             ) : (
               <PreviewViewer step={selectedStep} />
             )}
@@ -241,7 +288,7 @@ export function ProjectPage() {
           <Tooltip label={t('logs.title')}>
             <ActionIcon
               variant="subtle"
-              onClick={() => setLogsOpen((v) => !v)}
+              onClick={() => setLogsOpen(!logsOpen)}
               aria-label={t('logs.title')}
               aria-expanded={logsOpen}
             >
@@ -259,7 +306,7 @@ export function ProjectPage() {
         />
         {logsOpen && (
           <div className={classes.logs}>
-            <LogPanel projectId={projectId} steps={summary.steps} />
+            <LogPanel projectId={projectId} steps={summary.steps} onSelectFrame={selectFrame} />
           </div>
         )}
       </section>

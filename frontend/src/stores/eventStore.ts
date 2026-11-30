@@ -32,6 +32,8 @@ export interface LivePreview {
 export interface ActiveJob {
   id: string;
   plan: string[];
+  /** job.started 事件的序号：之后的预览才属于本次任务（回放前未知时为 0）。 */
+  startSeq?: number;
 }
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
@@ -71,7 +73,7 @@ export function reduceEvents(state: EventData, events: readonly ProjectEvent[]):
     const step = ev.step ?? null;
     switch (ev.type) {
       case 'job.started':
-        activeJob = { id: ev.job_id ?? '', plan: ev.payload.plan };
+        activeJob = { id: ev.job_id ?? '', plan: ev.payload.plan, startSeq: ev.seq };
         progress = {};
         liveStatus = {};
         break;

@@ -374,6 +374,11 @@ def _ground(spec: SkySpec) -> Float64Array:
     return static
 
 
+def ground_truth(spec: SkySpec) -> Float64Array:
+    """各帧共有的静止部分（地景纹理、灯光、低云）的无噪声真值；天空为 NaN。"""
+    return _ground(spec)
+
+
 def _camera_rotation(spec: SkySpec, index: int) -> Float64Array:
     """第 ``index`` 帧时，参考时刻的相机方向 → 该帧相机方向的旋转（周日运动）。"""
     m = spec.world_to_camera()

@@ -51,7 +51,12 @@ class StepInfo(BaseModel):
     depends_on: list[str]
     previews: list[PreviewInfo]
     error: str | None = None
+    error_hint: str | None = Field(None, description="失败时的可能原因与建议操作")
     duration_s: float | None = None
+    reviewable: bool = Field(False, description="可审核步骤（一键处理可能在此暂停）")
+    review_reason: str | None = Field(
+        None, description="算子请求审核的原因（结果可能不可靠）；已批准或无请求时为空"
+    )
 
 
 class JobInfo(BaseModel):
@@ -67,6 +72,17 @@ class JobInfo(BaseModel):
     error: str | None = None
 
 
+class PresetInfo(BaseModel):
+    id: str
+    template: str
+    title: str
+    description: str
+    params: dict[str, dict[str, Any]] = Field(description="步骤 ID → 参数覆盖")
+    max_focal_35mm: float | None = Field(
+        None, description="推荐条件：35mm 等效焦距不超过此值（None 表示不限）"
+    )
+
+
 class ProjectSummary(BaseModel):
     id: str
     name: str
@@ -75,13 +91,19 @@ class ProjectSummary(BaseModel):
     steps: list[StepInfo]
     active_job: JobInfo | None = None
     last_seq: int = Field(description="当前最新事件序号；前端据此订阅事件流")
+    preset: str | None = Field(None, description="当前预设 ID")
+    preset_auto: bool = Field(False, description="预设是否按焦距自动推荐（用户未手动选择）")
+    preset_focal_35mm: float | None = Field(None, description="自动推荐时依据的等效焦距")
+    review_policy: Literal["smart", "always", "never"] = Field(
+        "smart", description="一键处理的暂停策略"
+    )
 
 
 class StepParams(BaseModel):
     step: str
     operator: str
-    values: dict[str, Any] = Field(description="生效的完整参数（默认值 + 覆盖项）")
-    overrides: dict[str, Any] = Field(description="与默认值不同的参数")
+    values: dict[str, Any] = Field(description="生效的完整参数（默认值 ← 预设 ← 覆盖项）")
+    overrides: dict[str, Any] = Field(description="与预设值不同的参数（用户覆盖项）")
 
 
 class RecentProject(BaseModel):

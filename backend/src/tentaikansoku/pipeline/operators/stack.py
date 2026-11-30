@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import shutil
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -24,6 +25,7 @@ import zarr
 from pydantic import BaseModel, Field
 from zarr.codecs import BloscCodec
 
+from tentaikansoku.core.align.transform import ScaledTransform
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
@@ -31,7 +33,12 @@ from tentaikansoku.core.stack.combine import StackMethod, combine, resolve_metho
 from tentaikansoku.core.stack.warp import warp_strips
 from tentaikansoku.core.stats import estimate_noise
 from tentaikansoku.pipeline import workers
-from tentaikansoku.pipeline.alignment import CameraSpec, TransformSet, TransformSpec
+from tentaikansoku.pipeline.alignment import (
+    CameraSpec,
+    FrameAlignment,
+    TransformSet,
+    TransformSpec,
+)
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
 from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames, WhiteBalance
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
@@ -119,6 +126,68 @@ def _warp_frame(
     ):
         arr[index, y0:y1] = block
     workers.log("debug", "已重采样", frame=Path(source).name)
+
+
+class ProgressivePreview:
+    """渐进预览（STK-09）：每完成一帧，把它的代理图重采样到基准帧（代理分辨率）累加，
+    定时发布当前均值。随帧数增加噪声下降、星点变得锐利，用户在全分辨率堆栈完成前就能看到效果。
+    """
+
+    def __init__(
+        self,
+        ctx: OpContext,
+        proxies: ProxyFrames,
+        frames: list[FrameAlignment],
+        camera: CameraSpec | None,
+        mask_path: str | None,
+        reference: str,
+        interval_s: float = 1.0,
+    ) -> None:
+        self._ctx = ctx
+        self._proxies = proxies
+        self._frames = frames
+        self._camera = camera
+        self._by_id = {p.id: p for p in proxies.frames}
+        ref = self._by_id.get(reference) or proxies.frames[0]
+        self._width, self._height = ref.width, ref.height
+        self._mask = None if mask_path is None else np.load(mask_path).astype(np.float32) / 255.0
+        self._sum = np.zeros((self._height, self._width, 3), dtype=np.float32)
+        self._count = np.zeros((self._height, self._width), dtype=np.float32)
+        self._interval = interval_s
+        self._last = 0.0
+        self._done = 0
+
+    def add(self, index: int, _result: object = None) -> None:
+        """``ctx.map`` 的 ``on_result`` 回调：第 ``index`` 帧已完成全分辨率重采样。"""
+        frame = self._frames[index]
+        proxy = self._by_id.get(frame.id)
+        if proxy is None or frame.transform is None:
+            return
+        image = np.load(self._proxies.path(proxy.file))
+        transform = ScaledTransform(frame.transform.to_core(self._camera), proxy.scale)
+        for y0, y1, block in warp_strips(
+            image,
+            transform,
+            self._width,
+            self._height,
+            strip=self._height,
+            interpolation="linear",
+            source_mask=self._mask,
+        ):
+            valid = block.min(axis=2) > 0
+            self._sum[y0:y1][valid] += block[valid]
+            self._count[y0:y1][valid] += 1
+        self._done += 1
+        now = time.monotonic()
+        if now - self._last >= self._interval or self._done == len(self._frames):
+            self._last = now
+            self._publish()
+
+    def _publish(self) -> None:
+        mean = self._sum / np.maximum(self._count, 1)[..., None] / np.float32(65535.0)
+        self._ctx.preview("progress", auto_stretch(mean.astype(np.float32)))
+        self._ctx.metric("progress_frames", self._done)
+        self._ctx.metric("progress_total", len(self._frames))
 
 
 def stack_tile(
@@ -274,11 +343,15 @@ class StackSkyOperator(Operator[StackParams]):
             fill_value=0,
             compressors=[BloscCodec(cname="zstd", clevel=1, shuffle="bitshuffle")],
         )
+        progressive = ProgressivePreview(
+            ctx, proxies, usable, transforms.camera, mask_path, transforms.reference
+        )
         try:
             ctx.map(
                 _warp_frame,
                 [(i, sources[f.id], f.transform) for i, f in enumerate(usable) if f.transform],
                 label="解码与重采样",
+                on_result=progressive.add,
                 max_parallel=warp_parallel,
                 store=str(store),
                 camera=transforms.camera,

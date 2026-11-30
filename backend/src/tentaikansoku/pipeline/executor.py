@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import Executor as PoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +18,9 @@ from tentaikansoku.pipeline.graph import Graph, GraphNode
 from tentaikansoku.pipeline.observer import ExecutionObserver
 from tentaikansoku.pipeline.operator import Cancelled, Scale
 
-RunStatus = Literal["done", "failed", "cancelled"]
+RunStatus = Literal["done", "failed", "cancelled", "paused"]
+ReviewGate = Callable[[str, str], bool]
+"""``(步骤 ID, 缓存键) → 是否在此暂停等待审核``。由服务层按暂停策略与批准记录实现。"""
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,8 @@ class RunResult:
     status: RunStatus
     error: str | None = None
     failed_step: str | None = None
+    review_step: str | None = None
+    """``paused`` 时：等待审核的步骤。"""
 
 
 class Executor:
@@ -42,6 +46,7 @@ class Executor:
         pool: PoolExecutor | None = None,
         parallelism: int = 1,
         memory_budget: int = DEFAULT_MEMORY_BUDGET,
+        review_gate: ReviewGate | None = None,
     ) -> None:
         self._job_id = job_id
         self._cache = cache
@@ -51,6 +56,7 @@ class Executor:
         self._pool = pool
         self._parallelism = parallelism
         self._memory_budget = memory_budget
+        self._review_gate = review_gate
         self._loaded: dict[str, dict[str, Artifact]] = {}
 
     def run(
@@ -59,6 +65,7 @@ class Executor:
         """运行到 ``target``（``None`` 表示全部步骤）。
 
         ``force`` 为 True 时目标步骤即使命中缓存也重新计算（``target`` 为 ``None`` 时无效）。
+        有审核闸门时，步骤完成（或命中缓存）后若需要审核且后面还有步骤，就在此暂停。
         """
         plan = graph.plan(target)
         keys = graph.cache_keys(scale)
@@ -72,6 +79,8 @@ class Executor:
                 return RunResult("cancelled")
             if self._cache.has(key) and not (force and target is not None and step == target):
                 self._observer.on_step_status(step, "cached", cache_key=key)
+                if self._pause_for_review(step, key, plan[i + 1 :]):
+                    return RunResult("paused", review_step=step)
                 continue
 
             node = graph.nodes[step]
@@ -96,7 +105,15 @@ class Executor:
             self._observer.on_step_status(
                 step, "done", cache_key=key, duration_s=time.perf_counter() - started
             )
+            if self._pause_for_review(step, key, plan[i + 1 :]):
+                return RunResult("paused", review_step=step)
         return RunResult("done")
+
+    def _pause_for_review(self, step: str, key: str, rest: list[str]) -> bool:
+        if not rest or self._review_gate is None or not self._review_gate(step, key):
+            return False
+        self._observer.on_step_status(step, "needs_review", cache_key=key)
+        return True
 
     def _run_step(
         self, graph: Graph, node: GraphNode, key: str, keys: Mapping[str, str], scale: Scale

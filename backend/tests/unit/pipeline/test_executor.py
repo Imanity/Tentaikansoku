@@ -128,3 +128,29 @@ def test_cancel_stops_running_step(tmp_path: Path, test_registry: OperatorRegist
     assert result.status == "cancelled"
     assert obs.final_status("s") == "cancelled"
     assert not ArtifactCache(tmp_path / "artifacts").has(graph.cache_keys("full")["s"])
+
+
+def test_review_gate_pauses_before_downstream(tmp_path: Path) -> None:
+    graph = Graph.build(DEMO, FAST, build_default_registry())
+    asked: list[str] = []
+
+    def gate(step: str, key: str) -> bool:
+        asked.append(step)
+        return step == "generate"
+
+    obs = RecordingObserver()
+    executor = Executor(
+        job_id="job",
+        cache=ArtifactCache(tmp_path / "artifacts"),
+        previews_root=tmp_path / "previews",
+        observer=obs,
+        cancel_event=threading.Event(),
+        review_gate=gate,
+    )
+    result = executor.run(graph, "stack", "full")
+    assert (result.status, result.review_step) == ("paused", "generate")
+    assert obs.final_status("generate") == "needs_review"
+    assert obs.final_status("stack") == "queued"  # 没有运行
+    # 最后一步之后不再询问：运行到 generate 为止时不会暂停
+    assert executor.run(graph, "generate", "full").status == "done"
+    assert asked == ["generate"]

@@ -13,20 +13,35 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from tentaikansoku.core.errors import TentaikansokuError
+from tentaikansoku.core.io.metadata import read_metadata
 from tentaikansoku.pipeline.alignment import FrameSelectionInput
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.cache import ArtifactCache
 from tentaikansoku.pipeline.frames import SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError
 from tentaikansoku.pipeline.observer import StepStatus
+from tentaikansoku.pipeline.presets import (
+    DEFAULT_PRESETS,
+    PRESETS,
+    Preset,
+    get_preset,
+    merge_params,
+    presets_for,
+    recommend_preset,
+)
 from tentaikansoku.pipeline.registry import OperatorRegistry
+from tentaikansoku.pipeline.review import ReviewPolicy, needs_review, read_review
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput
 from tentaikansoku.pipeline.templates import TEMPLATES, get_template
+from tentaikansoku.services.error_hints import error_hint
 from tentaikansoku.services.errors import ConflictError, InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
+from tentaikansoku.services.events import UserInputPayload
 from tentaikansoku.services.models import (
     JobInfo,
     OperatorInfo,
+    PresetInfo,
     PreviewInfo,
     ProjectSummary,
     RecentProject,
@@ -37,10 +52,11 @@ from tentaikansoku.services.models import (
 )
 from tentaikansoku.storage.db import ProjectDB, StepStateRow
 from tentaikansoku.storage.layout import PROJECT_FILE, PROJECT_SUFFIX, ProjectLayout
-from tentaikansoku.storage.project_file import ProjectFile, ProjectFileError
+from tentaikansoku.storage.project_file import ProjectFile, ProjectFileError, SourceEntry
 from tentaikansoku.storage.recent import RecentProjects
 
 _INVALID_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_MAX_APPROVED_REVIEWS = 200
 _MAX_NAME = 100
 
 
@@ -74,6 +90,9 @@ class ProjectService:
             TemplateInfo(id=t.id, title=t.title, description=t.description)
             for t in TEMPLATES.values()
         ]
+
+    def presets(self) -> list[PresetInfo]:
+        return [_preset_info(p) for p in PRESETS.values()]
 
     def operators(self) -> list[OperatorInfo]:
         return [
@@ -119,7 +138,11 @@ class ProjectService:
         layout = ProjectLayout(root)
         layout.create_dirs()
         project_file = ProjectFile(
-            id=uuid.uuid4().hex, name=name, created_at=datetime.now(UTC), template=template_id
+            id=uuid.uuid4().hex,
+            name=name,
+            created_at=datetime.now(UTC),
+            template=template_id,
+            preset=DEFAULT_PRESETS.get(template_id),
         )
         project_file.save(layout.project_file)
         return self._register(layout, project_file)
@@ -147,7 +170,10 @@ class ProjectService:
             self._recent.add(existing.layout.root, existing.file.name)
             return existing
         layout.create_dirs()
-        return self._register(layout, project_file)
+        project = self._register(layout, project_file)
+        if project.file.preset is None:  # 预设功能之前建的项目：按照片补上推荐预设
+            self.auto_preset(project)
+        return project
 
     def _register(self, layout: ProjectLayout, project_file: ProjectFile) -> OpenProject:
         db = ProjectDB(layout.db_file)
@@ -193,7 +219,7 @@ class ProjectService:
         try:
             return Graph.build(
                 get_template(project.file.template),
-                project.file.params,
+                merge_params(_preset_params(project.file), project.file.params),
                 self._registry,
                 project_inputs=project_inputs(project.file),
             )
@@ -212,17 +238,18 @@ class ProjectService:
     def set_step_params(
         self, project: OpenProject, step_id: str, values: Mapping[str, Any]
     ) -> StepParams:
-        """以 ``values`` 替换该步骤参数（缺省字段取默认值），只持久化与默认值不同的项。"""
+        """以 ``values`` 替换该步骤参数（缺省字段取预设值），只持久化与预设值不同的项。"""
         op = self._node(project, step_id).operator
+        preset_values = dict(_preset_params(project.file).get(step_id, {}))
         try:
-            params = op.parse_params(values)
+            params = op.parse_params({**preset_values, **values})
         except ValidationError as exc:
             raise InvalidRequestError(
                 f"参数不合法：{exc}",
                 message_key="errors.invalid_params",
                 params={"step": step_id, "errors": exc.errors(include_url=False)},
             ) from exc
-        defaults = op.params_model().model_dump(mode="json")
+        defaults = op.parse_params(preset_values).model_dump(mode="json")
         dumped = params.model_dump(mode="json")
         overrides = {k: v for k, v in dumped.items() if defaults.get(k) != v}
         with project.lock:
@@ -232,6 +259,95 @@ class ProjectService:
                 project.file.params.pop(step_id, None)
             project.file.save(project.layout.project_file)
         return self.step_params(project, step_id)
+
+    # ---------------------------------------------------------------- 预设
+    def set_preset(self, project: OpenProject, preset_id: str) -> None:
+        """用户选择预设：覆盖全部步骤参数（清空用户覆盖项），此后不再按焦距自动更改。"""
+        preset = self._check_preset(project, preset_id)
+        with project.lock:
+            project.file.preset = preset.id
+            project.file.preset_auto = False
+            project.file.preset_focal_35mm = None
+            project.file.params = {}
+            project.file.save(project.layout.project_file)
+        self._bus.publish(
+            project.id,
+            UserInputPayload(kind="preset", summary={"preset": preset.id, "auto": False}),
+            actor="user",
+        )
+
+    def auto_preset(self, project: OpenProject) -> None:
+        """按第一张照片的等效焦距推荐预设；用户手动选过预设时不做任何事。"""
+        if not project.file.preset_auto:
+            return
+        focal_35mm = _first_focal_35mm(project.file.sources)
+        preset = recommend_preset(project.file.template, focal_35mm)
+        if preset is None:
+            return
+        with project.lock:
+            changed = project.file.preset != preset.id
+            project.file.preset = preset.id
+            project.file.preset_focal_35mm = focal_35mm
+            project.file.save(project.layout.project_file)
+        if changed:
+            self._bus.publish(
+                project.id,
+                UserInputPayload(
+                    kind="preset",
+                    summary={"preset": preset.id, "auto": True, "focal_35mm": focal_35mm},
+                ),
+                actor="auto",
+            )
+
+    # ---------------------------------------------------------------- 审核
+    def approve_review(self, project: OpenProject, step_id: str) -> None:
+        """「看起来没问题，继续」：批准该步骤当前参数下的结果（缓存键）。"""
+        node = self._node(project, step_id)
+        if not node.operator.reviewable:
+            raise InvalidRequestError(
+                f"步骤 {step_id} 不需要审核",
+                message_key="errors.step_not_reviewable",
+                params={"step": step_id},
+            )
+        key = self.graph(project).cache_keys("full")[step_id]
+        if not project.cache.has(key):
+            raise ConflictError(
+                f"步骤 {step_id} 还没有当前参数下的结果",
+                message_key="errors.nothing_to_review",
+                params={"step": step_id},
+            )
+        with project.lock:
+            approved = [k for k in project.file.approved_reviews if k != key] + [key]
+            project.file.approved_reviews = approved[-_MAX_APPROVED_REVIEWS:]
+            project.file.save(project.layout.project_file)
+        self._bus.publish(
+            project.id,
+            UserInputPayload(kind="review", summary={"step": step_id, "approved": True}),
+            actor="user",
+        )
+
+    def set_review_policy(self, project: OpenProject, policy: ReviewPolicy) -> None:
+        with project.lock:
+            project.file.review_policy = policy
+            project.file.save(project.layout.project_file)
+        self._bus.publish(
+            project.id, UserInputPayload(kind="review", summary={"policy": policy}), actor="user"
+        )
+
+    def _check_preset(self, project: OpenProject, preset_id: str) -> Preset:
+        try:
+            preset = get_preset(preset_id)
+        except KeyError as exc:
+            raise InvalidRequestError(
+                str(exc), message_key="errors.unknown_preset", params={"preset": preset_id}
+            ) from exc
+        if preset not in presets_for(project.file.template):
+            raise InvalidRequestError(
+                f"预设 {preset_id} 不适用于模板 {project.file.template}",
+                message_key="errors.unknown_preset",
+                params={"preset": preset_id},
+            )
+        return preset
 
     def _node(self, project: OpenProject, step_id: str) -> Any:
         graph = self.graph(project)
@@ -259,7 +375,16 @@ class ProjectService:
             node = graph.nodes[step_id]
             key = keys[step_id]
             state = states.get(step_id)
-            status = live.get(step_id) or _derive_status(key, cache.has(key), state)
+            cached = cache.has(key)
+            request = read_review(cache, key) if cached and node.operator.reviewable else None
+            pending = cached and needs_review(
+                reviewable=node.operator.reviewable,
+                policy=project.file.review_policy,
+                approved=key in project.file.approved_reviews,
+                request=request,
+            )
+            derived = "needs_review" if pending else _derive_status(key, cached, state)
+            status = live.get(step_id) or derived
             same_key = state is not None and state.last_key == key
             steps.append(
                 StepInfo(
@@ -271,7 +396,12 @@ class ProjectService:
                     depends_on=graph.upstream(step_id),
                     previews=self._previews(project, key),
                     error=state.error if same_key and state is not None else None,
+                    error_hint=error_hint(state.error)
+                    if same_key and state is not None and status == "failed"
+                    else None,
                     duration_s=state.duration_s if same_key and state is not None else None,
+                    reviewable=node.operator.reviewable,
+                    review_reason=request.reason if pending and request is not None else None,
                 )
             )
         template = graph.template
@@ -285,6 +415,10 @@ class ProjectService:
             steps=steps,
             active_job=active_job,
             last_seq=project.db.last_seq(),
+            preset=project.file.preset,
+            preset_auto=project.file.preset_auto,
+            preset_focal_35mm=project.file.preset_focal_35mm,
+            review_policy=project.file.review_policy,
         )
 
     def _previews(self, project: OpenProject, key: str) -> list[PreviewInfo]:
@@ -301,6 +435,33 @@ class ProjectService:
         if not path.is_file():
             raise NotFoundError(f"预览不存在：{key}/{name}", message_key="errors.preview_not_found")
         return path
+
+
+def _first_focal_35mm(sources: list[SourceEntry]) -> float | None:
+    """第一个源文件 EXIF 中的 35mm 等效焦距；读不到时为 None。"""
+    if not sources:
+        return None
+    try:
+        return read_metadata(Path(sources[0].path)).focal_length_35mm
+    except TentaikansokuError:
+        return None
+
+
+def _preset_params(project_file: ProjectFile) -> dict[str, dict[str, Any]]:
+    if project_file.preset is None or project_file.preset not in PRESETS:
+        return {}
+    return {step: dict(v) for step, v in PRESETS[project_file.preset].params.items()}
+
+
+def _preset_info(preset: Preset) -> PresetInfo:
+    return PresetInfo(
+        id=preset.id,
+        template=preset.template,
+        title=preset.title,
+        description=preset.description,
+        params={step: dict(v) for step, v in preset.params.items()},
+        max_focal_35mm=preset.max_focal_35mm,
+    )
 
 
 def project_inputs(project_file: ProjectFile) -> dict[str, Artifact]:

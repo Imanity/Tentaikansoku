@@ -78,6 +78,30 @@ class RotationTransform:
 IDENTITY = HomographyTransform(np.eye(3))
 
 
+class ScaledTransform:
+    """把全分辨率坐标下的变换用于缩放后的图像（如代理图）：坐标按像素中心换算。"""
+
+    def __init__(self, transform: Transform, scale: float) -> None:
+        self._t = transform
+        self._s = scale
+
+    def _to_full(self, v: npt.ArrayLike) -> Float64Array:
+        return (np.asarray(v, dtype=np.float64) + 0.5) / self._s - 0.5
+
+    def _to_scaled(self, v: Float64Array) -> Float64Array:
+        return (v + 0.5) * self._s - 0.5
+
+    def to_reference(self, x: npt.ArrayLike, y: npt.ArrayLike) -> tuple[Float64Array, Float64Array]:
+        rx, ry = self._t.to_reference(self._to_full(x), self._to_full(y))
+        return self._to_scaled(rx), self._to_scaled(ry)
+
+    def from_reference(
+        self, x: npt.ArrayLike, y: npt.ArrayLike
+    ) -> tuple[Float64Array, Float64Array]:
+        fx, fy = self._t.from_reference(self._to_full(x), self._to_full(y))
+        return self._to_scaled(fx), self._to_scaled(fy)
+
+
 def transform_matrix(transform: HomographyTransform | RotationTransform) -> Float64Array:
     """变换的 3×3 矩阵：单应 H 或旋转 R（序列化用）。"""
     return transform.h if isinstance(transform, HomographyTransform) else transform.r

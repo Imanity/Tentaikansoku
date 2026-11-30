@@ -17,6 +17,8 @@ node_modules/
 frontend/dist/
 *.tsbuildinfo
 .vite/
+frontend/test-results/
+frontend/playwright-report/
 
 # ---- 项目数据（绝不入库）----
 *.tkproj/

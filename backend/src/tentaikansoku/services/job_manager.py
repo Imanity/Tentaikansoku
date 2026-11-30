@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -19,6 +20,7 @@ from tentaikansoku.pipeline.executor import Executor
 from tentaikansoku.pipeline.graph import Graph, GraphError
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.operator import LogLevel, Scale
+from tentaikansoku.pipeline.review import needs_review, read_review
 from tentaikansoku.services.errors import ConflictError, InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.events import (
@@ -303,11 +305,14 @@ class JobManager:
                 pool=self._pool,
                 parallelism=self._max_workers,
                 memory_budget=self._memory_budget,
+                review_gate=_review_gate(project, graph),
             ).run(graph, job.target, job.scale, force=job.force)
             outcome, error = result.status, result.error
+            failed_step, review_step = result.failed_step, result.review_step
         except Exception as exc:  # noqa: BLE001 —— 执行器自身故障也要以失败结束任务
             _log.exception("任务执行异常", job_id=job.id)
             outcome, error = "failed", f"{type(exc).__name__}: {exc}"
+            failed_step = review_step = None
 
         finished_at = _now()
         project.db.update_job(
@@ -318,7 +323,11 @@ class JobManager:
         self._bus.publish(
             project.id,
             JobFinishedPayload(
-                status=outcome, duration_s=time.perf_counter() - started, error=error
+                status=outcome,
+                duration_s=time.perf_counter() - started,
+                error=error,
+                failed_step=failed_step,
+                review_step=review_step,
             ),
             job_id=job.id,
         )
@@ -332,3 +341,17 @@ class JobManager:
         finished = [jid for jid, j in self._jobs.items() if j.finished_at is not None]
         for jid in finished[: max(0, len(finished) - _KEEP_FINISHED_JOBS)]:
             del self._jobs[jid]
+
+
+def _review_gate(project: OpenProject, graph: Graph) -> Callable[[str, str], bool]:
+    """一键处理的审核闸门：按项目的暂停策略与批准记录决定是否在步骤后暂停。"""
+
+    def gate(step_id: str, key: str) -> bool:
+        return needs_review(
+            reviewable=graph.nodes[step_id].operator.reviewable,
+            policy=project.file.review_policy,
+            approved=key in project.file.approved_reviews,
+            request=read_review(project.cache, key),
+        )
+
+    return gate

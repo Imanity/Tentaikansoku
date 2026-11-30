@@ -265,6 +265,32 @@
         }
       }
     },
+    "/api/presets": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "List Presets",
+        "description": "内置预设：每个预设绑定一个模板，是一组跨步骤的参数覆盖。",
+        "operationId": "listPresets",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PresetInfo"
+                  },
+                  "type": "array",
+                  "title": "Response Listpresets"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/recent": {
       "get": {
         "tags": [
@@ -477,6 +503,254 @@
             "schema": {
               "type": "string",
               "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/preset": {
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Set Preset",
+        "description": "选择预设：覆盖全部步骤参数（清空各步骤的手动修改），此后不再按焦距自动推荐。",
+        "operationId": "setPreset",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPresetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/review-policy": {
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Set Review Policy",
+        "description": "一键处理的暂停策略（审核检查点）。",
+        "operationId": "setReviewPolicy",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReviewPolicyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/steps/{step_id}/approve": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Approve Review",
+        "description": "审核通过该步骤当前的结果；之后一键处理不再在此暂停（结果变化后需重新审核）。",
+        "operationId": "approveReview",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step Id"
             }
           }
         ],
@@ -3243,7 +3517,8 @@
             "enum": [
               "done",
               "failed",
-              "cancelled"
+              "cancelled",
+              "paused"
             ],
             "title": "Status"
           },
@@ -3261,6 +3536,30 @@
               }
             ],
             "title": "Error"
+          },
+          "failed_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Step",
+            "description": "failed 时：出错的步骤"
+          },
+          "review_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Step",
+            "description": "paused 时：等待审核的步骤"
           }
         },
         "type": "object",
@@ -3311,7 +3610,8 @@
               "running",
               "done",
               "failed",
-              "cancelled"
+              "cancelled",
+              "paused"
             ],
             "title": "Status"
           },
@@ -3805,6 +4105,56 @@
         ],
         "title": "OperatorInfo"
       },
+      "PresetInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "template": {
+            "type": "string",
+            "title": "Template"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "params": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Params",
+            "description": "步骤 ID → 参数覆盖"
+          },
+          "max_focal_35mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Focal 35Mm",
+            "description": "推荐条件：35mm 等效焦距不超过此值（None 表示不限）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "template",
+          "title",
+          "description",
+          "params"
+        ],
+        "title": "PresetInfo"
+      },
       "PreviewInfo": {
         "properties": {
           "name": {
@@ -3951,6 +4301,47 @@
             "type": "integer",
             "title": "Last Seq",
             "description": "当前最新事件序号；前端据此订阅事件流"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset",
+            "description": "当前预设 ID"
+          },
+          "preset_auto": {
+            "type": "boolean",
+            "title": "Preset Auto",
+            "description": "预设是否按焦距自动推荐（用户未手动选择）",
+            "default": false
+          },
+          "preset_focal_35mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset Focal 35Mm",
+            "description": "自动推荐时依据的等效焦距"
+          },
+          "review_policy": {
+            "type": "string",
+            "enum": [
+              "smart",
+              "always",
+              "never"
+            ],
+            "title": "Review Policy",
+            "description": "一键处理的暂停策略",
+            "default": "smart"
           }
         },
         "type": "object",
@@ -4122,6 +4513,39 @@
         },
         "type": "object",
         "title": "SetMaskStrokesRequest"
+      },
+      "SetPresetRequest": {
+        "properties": {
+          "preset": {
+            "type": "string",
+            "title": "Preset",
+            "description": "预设 ID，须适用于项目的模板（见 GET /presets）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "preset"
+        ],
+        "title": "SetPresetRequest"
+      },
+      "SetReviewPolicyRequest": {
+        "properties": {
+          "policy": {
+            "type": "string",
+            "enum": [
+              "smart",
+              "always",
+              "never"
+            ],
+            "title": "Policy",
+            "description": "smart：只在结果需要审核时暂停；always：每个可审核步骤都暂停；never：从不暂停"
+          }
+        },
+        "type": "object",
+        "required": [
+          "policy"
+        ],
+        "title": "SetReviewPolicyRequest"
       },
       "SetSelectionRequest": {
         "properties": {
@@ -4333,6 +4757,18 @@
             ],
             "title": "Error"
           },
+          "error_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Hint",
+            "description": "失败时的可能原因与建议操作"
+          },
           "duration_s": {
             "anyOf": [
               {
@@ -4343,6 +4779,24 @@
               }
             ],
             "title": "Duration S"
+          },
+          "reviewable": {
+            "type": "boolean",
+            "title": "Reviewable",
+            "description": "可审核步骤（一键处理可能在此暂停）",
+            "default": false
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason",
+            "description": "算子请求审核的原因（结果可能不可靠）；已批准或无请求时为空"
           }
         },
         "type": "object",
@@ -4371,13 +4825,13 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Values",
-            "description": "生效的完整参数（默认值 + 覆盖项）"
+            "description": "生效的完整参数（默认值 ← 预设 ← 覆盖项）"
           },
           "overrides": {
             "additionalProperties": true,
             "type": "object",
             "title": "Overrides",
-            "description": "与默认值不同的参数"
+            "description": "与预设值不同的参数（用户覆盖项）"
           }
         },
         "type": "object",
@@ -4733,7 +5187,9 @@
             "enum": [
               "sources",
               "selection",
-              "mask_strokes"
+              "mask_strokes",
+              "preset",
+              "review"
             ],
             "title": "Kind"
           },

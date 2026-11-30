@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from tentaikansoku.pipeline.operator import Scale
@@ -43,6 +45,16 @@ class SetSourcesRequest(BaseModel):
     prefer_raw: bool = Field(
         True, description="同一文件夹中同名的 RAW 与 JPEG / TIFF 只保留 RAW（RAW+JPG 同时拍摄时）"
     )
+
+
+class SetReviewPolicyRequest(BaseModel):
+    policy: Literal["smart", "always", "never"] = Field(
+        description="smart：只在结果需要审核时暂停；always：每个可审核步骤都暂停；never：从不暂停"
+    )
+
+
+class SetPresetRequest(BaseModel):
+    preset: str = Field(description="预设 ID，须适用于项目的模板（见 GET /presets）")
 
 
 class SetMaskStrokesRequest(BaseModel):

@@ -17,6 +17,7 @@ import numpy.typing as npt
 from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.observer import ExecutionObserver
 from tentaikansoku.pipeline.operator import Cancelled, LogLevel, Scale
+from tentaikansoku.pipeline.review import write_review
 
 _PREVIEW_NAME = re.compile(r"^[a-z0-9_\-]+$")
 _PROGRESS_INTERVAL_S = 0.1
@@ -154,6 +155,10 @@ class StepContext:
         if self._cancel.is_set():
             raise Cancelled
 
+    def request_review(self, reason: str) -> None:
+        write_review(self._workdir, reason)
+        self._observer.on_log(self._step_id, "warning", "需要审核", {"reason": reason})
+
     # ---- 并行 ----
     def map[T, R](
         self,
@@ -162,6 +167,7 @@ class StepContext:
         *,
         label: str,
         max_parallel: int | None = None,
+        on_result: Callable[[int, R], None] | None = None,
         **kwargs: Any,
     ) -> list[R]:
         total = len(items)
@@ -169,24 +175,30 @@ class StepContext:
             return []
         self.progress(0, total, label)
         if self._pool is None:
-            return self._map_serial(fn, items, label, kwargs)
+            return self._map_serial(fn, items, label, kwargs, on_result)
         limit = total if max_parallel is None else max(1, max_parallel)
-        return self._map_pool(self._pool, fn, items, label, kwargs, limit)
+        return self._map_pool(self._pool, fn, items, label, kwargs, limit, on_result)
 
     def _serial_sink(self, record: workers.WorkerLogRecord) -> None:
         self._observer.on_log(self._step_id, _as_level(record.level), record.msg, record.data)
 
     def _map_serial[T, R](
-        self, fn: Callable[..., R], items: Sequence[T], label: str, kwargs: dict[str, Any]
+        self,
+        fn: Callable[..., R],
+        items: Sequence[T],
+        label: str,
+        kwargs: dict[str, Any],
+        on_result: Callable[[int, R], None] | None,
     ) -> list[R]:
         results: list[R] = []
         for i, item in enumerate(items):
             self.check_cancelled()
-            results.append(
-                workers.run_task(
-                    fn, self._job_id, self._step_id, item, kwargs, sink=self._serial_sink
-                )
+            result = workers.run_task(
+                fn, self._job_id, self._step_id, item, kwargs, sink=self._serial_sink
             )
+            results.append(result)
+            if on_result is not None:
+                on_result(i, result)
             self.progress(i + 1, len(items), label)
         return results
 
@@ -198,6 +210,7 @@ class StepContext:
         label: str,
         kwargs: dict[str, Any],
         limit: int,
+        on_result: Callable[[int, R], None] | None,
     ) -> list[R]:
         """在进程池中执行；同时在途的任务不超过 ``limit``（控制内存峰值）。"""
         total = len(items)
@@ -221,7 +234,10 @@ class StepContext:
             while pending:
                 done, pending = wait(pending, timeout=_MAP_POLL_S, return_when=FIRST_COMPLETED)
                 for fut in done:
-                    results[index_of[fut]] = fut.result()
+                    i = index_of[fut]
+                    results[i] = fut.result()
+                    if on_result is not None:
+                        on_result(i, results[i])
                 if done:
                     self.progress(len(results), total, label)
                 self.check_cancelled()

@@ -1,5 +1,5 @@
 // TanStack Query 封装：组件只通过这些 hooks 访问后端。
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, ApiError, unwrap } from './client';
 import { withToken } from './token';
@@ -9,6 +9,8 @@ import type {
   MaskStroke,
   MaskStrokeLabel,
   MaskStrokesInfo,
+  ProjectSummary,
+  ReviewPolicy,
   StarsInfo,
 } from './types';
 
@@ -24,6 +26,8 @@ export const queryKeys = {
   stars: (url: string) => ['stars', url] as const,
   results: (projectId: string) => ['results', projectId] as const,
   maskStrokes: (projectId: string) => ['maskStrokes', projectId] as const,
+  presets: ['presets'] as const,
+  allStepParams: (projectId: string) => ['stepParams', projectId] as const,
 };
 
 // ---------------------------------------------------------------- 查询
@@ -63,6 +67,14 @@ export function useStepParams(projectId: string, step: string | null) {
         }),
       ),
     enabled: step !== null,
+  });
+}
+
+export function usePresets() {
+  return useQuery({
+    queryKey: queryKeys.presets,
+    queryFn: () => unwrap(api.GET('/api/presets')),
+    staleTime: Infinity,
   });
 }
 
@@ -254,6 +266,55 @@ export function useSetSources(projectId: string) {
       void qc.invalidateQueries({ queryKey: queryKeys.frames(projectId) });
     },
   });
+}
+
+/** 选择预设：覆盖全部步骤参数（各步骤的手动修改被清空）。 */
+export function useSetPreset(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (preset: string) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/preset', {
+          params: { path: { project_id: projectId } },
+          body: { preset },
+        }),
+      ),
+    onSuccess: (summary) => onSummary(qc, summary, true),
+  });
+}
+
+/** 一键处理的暂停策略。 */
+export function useSetReviewPolicy(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (policy: ReviewPolicy) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/review-policy', {
+          params: { path: { project_id: projectId } },
+          body: { policy },
+        }),
+      ),
+    onSuccess: (summary) => onSummary(qc, summary, false),
+  });
+}
+
+/** 审核通过某步骤当前的结果（「看起来没问题，继续」）。 */
+export function useApproveReview(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (step: string) =>
+      unwrap(
+        api.POST('/api/projects/{project_id}/steps/{step_id}/approve', {
+          params: { path: { project_id: projectId, step_id: step } },
+        }),
+      ),
+    onSuccess: (summary) => onSummary(qc, summary, false),
+  });
+}
+
+function onSummary(qc: QueryClient, summary: ProjectSummary, paramsChanged: boolean): void {
+  qc.setQueryData(queryKeys.project(summary.id), summary);
+  if (paramsChanged) void qc.invalidateQueries({ queryKey: queryKeys.allStepParams(summary.id) });
 }
 
 /** 整体替换蒙版笔刷；天地分离及其下游随之过期。 */

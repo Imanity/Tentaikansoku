@@ -83,7 +83,7 @@ def _overlay(mask: np.ndarray) -> np.ndarray:
 
 class SegmentOperator(Operator[SegmentParams]):
     id: ClassVar[str] = "segment"
-    version: ClassVar[int] = 2
+    version: ClassVar[int] = 3  # M3：置信度低时请求审核
     title: ClassVar[str] = "天地分离"
     description: ClassVar[str] = (
         "分出天空与地景，输出全序列共用的软蒙版。线索：天空中星点随时间移动而地景静止；"
@@ -97,6 +97,7 @@ class SegmentOperator(Operator[SegmentParams]):
         "strokes": MaskStrokesInput,
     }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"mask": SkyMask}
+    reviewable: ClassVar[bool] = True
 
     def run(
         self, ctx: OpContext, inputs: Mapping[str, Artifact], params: SegmentParams
@@ -129,6 +130,7 @@ class SegmentOperator(Operator[SegmentParams]):
         full_w, full_h = first.width, first.height
 
         edited = 0.0
+        used_motion = True
         labels = None
         if params.mode == "all_sky":
             mask, confidence, has_ground = np.ones((mh, mw), np.float32), 1.0, False
@@ -144,10 +146,9 @@ class SegmentOperator(Operator[SegmentParams]):
             )
             mask, confidence, has_ground = result.mask, result.confidence, result.has_ground
             edited = result.edited_fraction
+            used_motion = result.used_motion
             if strokes:
                 labels = rasterize_strokes(strokes, mw, mh)
-            if not result.used_motion:
-                ctx.log.warning("帧数太少，无法利用星点移动，只按亮度分割，结果可能不准")
         np.save(ctx.workdir / "mask.npy", np.round(mask * 255).astype(np.uint8))
         ok, buf = cv2.imencode(".png", _overlay(mask))
         if ok:
@@ -160,8 +161,16 @@ class SegmentOperator(Operator[SegmentParams]):
         ctx.metric("stroke_edited_fraction", edited)
         median = np.median(np.stack(frames), axis=0).astype(np.float32)
         ctx.preview("mask", _preview(auto_stretch(median), mask, labels))
-        if has_ground and confidence < _LOW_CONFIDENCE and not strokes:
-            ctx.log.warning("天地分离置信度较低，建议检查蒙版", confidence=round(confidence, 2))
+        if has_ground and not strokes and not used_motion:
+            ctx.request_review(
+                "帧数太少（少于 3 帧），无法利用星点移动，只按亮度分割，结果可能不准。"
+                "请在帧视图中检查蒙版（M），必要时用「编辑蒙版」的笔刷修正。"
+            )
+        elif has_ground and not strokes and confidence < _LOW_CONFIDENCE:
+            ctx.request_review(
+                f"天地分离置信度较低（{confidence:.2f}）：天空与地景不易区分（如低云、雾带、"
+                "被照亮的前景）。请在帧视图中检查蒙版（M），必要时用「编辑蒙版」的笔刷修正。"
+            )
         ctx.log.info(
             "天地分离完成",
             has_ground=has_ground,

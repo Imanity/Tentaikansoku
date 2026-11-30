@@ -27,7 +27,7 @@ from tentaikansoku.services.models import (
     SourcesInfo,
     StarsInfo,
 )
-from tentaikansoku.services.project_service import OpenProject
+from tentaikansoku.services.project_service import OpenProject, ProjectService
 from tentaikansoku.storage.project_file import FrameSelection, MaskStroke, SourceEntry
 
 MAX_SOURCES = 10_000
@@ -36,9 +36,10 @@ FRAME_ID = re.compile(r"^[0-9a-f]{16}$")
 
 
 class FrameService:
-    def __init__(self, reader: ArtifactReader, bus: EventBus) -> None:
+    def __init__(self, reader: ArtifactReader, bus: EventBus, projects: ProjectService) -> None:
         self._reader = reader
         self._bus = bus
+        self._projects = projects
 
     # ---------------------------------------------------------------- 源文件
     def sources(self, project: OpenProject) -> SourcesInfo:
@@ -99,6 +100,8 @@ class FrameService:
             ),
             actor="user",
         )
+        # 按第一张照片的等效焦距推荐预设（用户手动选过预设时不变）
+        self._projects.auto_preset(project)
         return info
 
     # ---------------------------------------------------------------- 选择

@@ -60,6 +60,7 @@ _SKY_STAR_MIN = 0.95  # 星点所在处蒙版值至少为此（避开地景与�
 _STATIC_PX = 0.7  # 与基准帧位置几乎重合
 _STATIC_MIN_MOTION_PX = 2.0  # 而该处天球应已移动超过此值 → 静止源（地景）
 _PREVIEW_WIDTH = 1600
+_REVIEW_FAILED_FRACTION = 0.25  # 失败帧超过此比例时请求审核
 _RESIDUAL_GAIN = 100.0
 
 
@@ -220,7 +221,7 @@ def _residual_preview(
 
 class AlignOperator(Operator[AlignParams]):
     id: ClassVar[str] = "align"
-    version: ClassVar[int] = 2  # M3：只用天空蒙版内的星
+    version: ClassVar[int] = 3  # M3：只用天空蒙版内的星；失败帧多时请求审核
     title: ClassVar[str] = "星点对齐"
     description: ClassVar[str] = (
         "把每帧的星点与基准帧匹配并估计几何变换。广角固定机位默认使用三维旋转模型，"
@@ -234,6 +235,7 @@ class AlignOperator(Operator[AlignParams]):
         "mask": SkyMask,
     }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"transforms": TransformSet}
+    reviewable: ClassVar[bool] = True
 
     def run(
         self, ctx: OpContext, inputs: Mapping[str, Artifact], params: AlignParams
@@ -375,6 +377,13 @@ class AlignOperator(Operator[AlignParams]):
             ctx.metric("k1", fitted_camera.k1)
             ctx.metric("k2", fitted_camera.k2)
         ctx.metric("failed_count", len(failed))
+        attempted = len(failed) + len(ok_rms)
+        if attempted and len(failed) / attempted > _REVIEW_FAILED_FRACTION:
+            ctx.request_review(
+                f"{len(failed)} 帧对齐失败（占 {len(failed) / attempted:.0%}），"
+                "可能是云、拖线或基准帧不佳。建议在质量曲线中查看失败的帧（红点），"
+                "剔除坏帧或更换基准帧后再继续。"
+            )
         ctx.preview(
             "residuals",
             _residual_preview(ref.width, ref.height, transforms, refined),

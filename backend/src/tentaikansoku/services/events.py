@@ -15,8 +15,9 @@ from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.operator import LogLevel, Scale
 
 Actor = Literal["user", "auto", "agent"]
-JobStatus = Literal["queued", "running", "done", "failed", "cancelled"]
-JobOutcome = Literal["done", "failed", "cancelled"]
+JobStatus = Literal["queued", "running", "done", "failed", "cancelled", "paused"]
+JobOutcome = Literal["done", "failed", "cancelled", "paused"]
+"""paused：停在需要审核的步骤（见 ``review_step``），审核通过后再运行即从缓存继续。"""
 
 
 # ---------------------------------------------------------------- payloads
@@ -30,6 +31,8 @@ class JobFinishedPayload(BaseModel):
     status: JobOutcome
     duration_s: float
     error: str | None = None
+    failed_step: str | None = Field(None, description="failed 时：出错的步骤")
+    review_step: str | None = Field(None, description="paused 时：等待审核的步骤")
 
 
 class StepStatusPayload(BaseModel):
@@ -65,7 +68,7 @@ class PreviewReadyPayload(BaseModel):
     url: str
 
 
-UserInputKind = Literal["sources", "selection", "mask_strokes"]
+UserInputKind = Literal["sources", "selection", "mask_strokes", "preset", "review"]
 
 
 class UserInputPayload(BaseModel):
