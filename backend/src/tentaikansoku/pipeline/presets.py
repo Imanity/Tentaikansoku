@@ -33,8 +33,8 @@ FIXED_WIDE = Preset(
     template="fixed",
     title="固定机位·广角",
     description="35mm 等效焦距 ≤ 28mm 的超广角 / 广角星空风光。对齐时联合估计焦距与镜头畸变，"
-    "四角星点也能对准。",
-    params={"align": {"model": "auto", "fit_distortion": True}},
+    "四角星点也能对准；轻度缩星，突出银河。",
+    params={"align": {"model": "auto", "fit_distortion": True}, "stars": {"strength": 0.4}},
     max_focal_35mm=28.0,
 )
 
@@ -62,8 +62,24 @@ METEOR_SHOWER = Preset(
     auto=False,
 )
 
-PRESETS: dict[str, Preset] = {p.id: p for p in (FIXED_WIDE, FIXED_STANDARD, METEOR_SHOWER)}
-DEFAULT_PRESETS: dict[str, str] = {"fixed": FIXED_WIDE.id}
+TRACKING = Preset(
+    id="tracking",
+    template="tracking",
+    title="赤道仪跟踪",
+    description="天空来自跟踪帧、地景来自未跟踪的地景帧（在帧视图中按 G 指定）：按地景帧分割天地，"
+    "天空堆栈排除地景帧并逐帧跟随地景的移动，地平线附近覆盖不足处用地景帧补齐。",
+    params={
+        "align": {"model": "auto", "fit_distortion": True},
+        "segment": {"source": "ground_frames"},
+        "stack": {"ground_motion": "tracked"},
+        "compose": {"fill_source": "ground_frame"},
+    },
+)
+
+PRESETS: dict[str, Preset] = {
+    p.id: p for p in (FIXED_WIDE, FIXED_STANDARD, METEOR_SHOWER, TRACKING)
+}
+DEFAULT_PRESETS: dict[str, str] = {"fixed": FIXED_WIDE.id, "tracking": TRACKING.id}
 """模板 → 没有焦距信息时使用的预设。没有列出的模板不使用预设。"""
 
 

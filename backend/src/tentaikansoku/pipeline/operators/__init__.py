@@ -7,27 +7,35 @@ from typing import Any
 from tentaikansoku.pipeline.operator import Operator
 from tentaikansoku.pipeline.operators.align import AlignOperator
 from tentaikansoku.pipeline.operators.analyze import AnalyzeOperator
+from tentaikansoku.pipeline.operators.calibrate import CalibrateOperator
 from tentaikansoku.pipeline.operators.compose import ComposeOperator
 from tentaikansoku.pipeline.operators.decode import DecodeOperator
 from tentaikansoku.pipeline.operators.demo import DemoGenerateOperator, DemoStackOperator
 from tentaikansoku.pipeline.operators.export import ExportOperator
+from tentaikansoku.pipeline.operators.gradient import GradientRemoveOperator
 from tentaikansoku.pipeline.operators.ground import StackGroundOperator
 from tentaikansoku.pipeline.operators.ingest import IngestOperator
 from tentaikansoku.pipeline.operators.meteor_detect import MeteorDetectOperator
 from tentaikansoku.pipeline.operators.meteor_paste import MeteorPasteOperator
+from tentaikansoku.pipeline.operators.scenario import ScenarioOperator
 from tentaikansoku.pipeline.operators.segment import SegmentOperator
 from tentaikansoku.pipeline.operators.stack import StackSkyOperator
+from tentaikansoku.pipeline.operators.star_reduce import StarReduceOperator
 
 BUILTIN_OPERATORS: list[type[Operator[Any]]] = [
     IngestOperator,
+    CalibrateOperator,
     DecodeOperator,
     AnalyzeOperator,
+    ScenarioOperator,
     SegmentOperator,
     AlignOperator,
     MeteorDetectOperator,
     StackSkyOperator,
     StackGroundOperator,
     ComposeOperator,
+    GradientRemoveOperator,
+    StarReduceOperator,
     MeteorPasteOperator,
     ExportOperator,
     DemoGenerateOperator,

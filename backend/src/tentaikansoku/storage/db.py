@@ -192,6 +192,17 @@ class ProjectDB:
             )
         )
 
+    def unfinished_jobs(self) -> list[tuple[str, str]]:
+        """状态仍为排队 / 运行中的任务 ``(id, created_at)``：程序异常退出时留下的。"""
+        return self._query(
+            lambda c: [
+                (str(r[0]), str(r[1]))
+                for r in c.execute(
+                    "SELECT id, created_at FROM jobs WHERE status IN ('queued', 'running')"
+                ).fetchall()
+            ]
+        )
+
     def update_job(
         self, job_id: str, *, status: str, finished_at: str | None, error: str | None
     ) -> None:

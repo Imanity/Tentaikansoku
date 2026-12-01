@@ -69,7 +69,16 @@ def test_presets_change_cache_keys_only_where_they_differ() -> None:
     }
     wide, standard = keys["fixed_wide"], keys["fixed_standard"]
     changed = [s for s in wide if wide[s] != standard[s]]
-    assert changed == ["align", "meteors", "stack", "compose", "paste", "export"]
+    assert changed == [
+        "align",
+        "meteors",
+        "stack",
+        "compose",
+        "gradient",
+        "stars",
+        "paste",
+        "export",
+    ]
 
 
 def test_merge_params_prefers_overrides() -> None:

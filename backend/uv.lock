@@ -270,6 +270,21 @@ wheels = [
 ]
 
 [[package]]
+name = "lensfunpy"
+version = "1.18.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cd/d8/34979caba2e4058500f4c27b24428f305da8619b0c37a89ec5a5480b5b00/lensfunpy-1.18.0-cp312-cp312-macosx_13_0_x86_64.whl", hash = "sha256:568243e44a55c9a30517a81294c72e6f929e4ec269856edaf884513a8e1378e4", size = 1660384, upload-time = "2026-01-26T01:37:50.107Z" },
+    { url = "https://files.pythonhosted.org/packages/36/13/634dc9f608b1e5e8f9b479d430c64c2b10143e9308e2bdd9d03498ffb524/lensfunpy-1.18.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:63ce75611e7d2c7a4703b24b245f4a459f65558b8fec9dd53948bcefbfe90c8f", size = 1556508, upload-time = "2026-01-26T01:37:52.098Z" },
+    { url = "https://files.pythonhosted.org/packages/11/3e/2121fcf2c142950c52036f231230c5268fcc2a0f25fed8ca3515e3cd2875/lensfunpy-1.18.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:83eaee5b805a069a2081a5beae7ca62dce781f2199785ccf064560207f6255cf", size = 1571475, upload-time = "2026-01-26T01:37:54.251Z" },
+    { url = "https://files.pythonhosted.org/packages/04/8c/b7fca55a2751fdf57581b0d3b019fb44b8aaa9d990e2166c92a22dd0941e/lensfunpy-1.18.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:f8975097cb3cfa645bcbfb64070a261c082a64c333f8cb96172ee6d7e349c419", size = 1583905, upload-time = "2026-01-26T01:37:56.236Z" },
+    { url = "https://files.pythonhosted.org/packages/24/f1/7180bb0138166a0730954d7bb4a15158362f3fb6fc0e3b11c6d80ad64390/lensfunpy-1.18.0-cp312-cp312-win_amd64.whl", hash = "sha256:8d81a1813bfa272dba1bfe89535151a37fe7faff73e6323509db136a2f66f727", size = 2273651, upload-time = "2026-01-26T01:37:57.755Z" },
+]
+
+[[package]]
 name = "librt"
 version = "0.17.0"
 source = { registry = "https://pypi.org/simple" }
@@ -694,6 +709,7 @@ source = { editable = "." }
 dependencies = [
     { name = "exifread" },
     { name = "fastapi" },
+    { name = "lensfunpy" },
     { name = "numpy" },
     { name = "opencv-python-headless" },
     { name = "pydantic" },
@@ -719,6 +735,7 @@ dev = [
 requires-dist = [
     { name = "exifread", specifier = ">=3.5.1" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "lensfunpy", specifier = ">=1.18.0" },
     { name = "numpy", specifier = ">=2.1" },
     { name = "opencv-python-headless", specifier = ">=4.10" },
     { name = "pydantic", specifier = ">=2.9" },

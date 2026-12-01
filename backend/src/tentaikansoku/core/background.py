@@ -1,0 +1,275 @@
+"""背景梯度模型（algorithms.md §9.1）：在天空区域网格取样，稳健拟合低阶二维多项式或 RBF。
+
+光污染、天光、残余暗角都是低频的背景变化。做法：
+
+1. 低分辨率图上把天空分成网格，每格取各通道中值（星点对中值几乎没有影响）；
+2. 用低阶多项式拟合亮度，**只剔除高于模型的格**（银河、星团、云的亮边）并重复，得到稳健的样本集；
+3. 在样本集上逐通道拟合多项式或薄板样条 RBF，得到背景模型。
+
+坐标归一化到 ``[-1, 1]``（长边），多项式阶数与画面尺寸无关。
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+import numpy.typing as npt
+from scipy.interpolate import RBFInterpolator
+
+from tentaikansoku.core.errors import InvalidInputError
+from tentaikansoku.core.segment import Stroke, rasterize_strokes
+
+Float32Array = npt.NDArray[np.float32]
+Float64Array = npt.NDArray[np.float64]
+BackgroundMethod = Literal["polynomial", "rbf"]
+
+_MIN_SKY_FRACTION = 0.75  # 一格里天空像素至少占这么多才取样
+_MIN_SAMPLES = 6
+_REJECT_ORDER = 2  # 剔除亮结构时用的多项式阶数（RBF 时）
+_MAX_REJECT_ORDER = 3
+_LOW_CLIP = 6.0  # 低于模型多少 σ 才剔除
+
+
+@dataclass(frozen=True)
+class BackgroundSamples:
+    """网格样本：``x`` / ``y`` 为归一化坐标（长边 ``[-1, 1]``），``values`` 为 ``(N, C)``。"""
+
+    x: Float64Array
+    y: Float64Array
+    values: Float64Array
+    cell: tuple[int, int, int, int]
+    """``(行数, 列数, 格高, 格宽)``，低分辨率像素。"""
+    rows: npt.NDArray[np.intp]
+    cols: npt.NDArray[np.intp]
+    horizon: npt.NDArray[np.bool_]
+    """紧挨地景（正下方一格不是天空样本）的格：地平线附近的光害穹顶就在这里，不当作亮结构剔除。"""
+
+
+@dataclass(frozen=True)
+class BackgroundModel:
+    """拟合结果：可在任意归一化坐标处求值。"""
+
+    method: BackgroundMethod
+    used: npt.NDArray[np.bool_]
+    """每个样本是否参与了最终拟合（被剔除的是亮结构）。"""
+    order: int
+    coefficients: Float64Array | None
+    """多项式系数 ``(C, 项数)``。"""
+    rbf: tuple[RBFInterpolator, ...] | None
+
+    def evaluate(self, x: Float64Array, y: Float64Array) -> Float64Array:
+        """在归一化坐标处求值，返回 ``(..., C)``。"""
+        shape = np.shape(x)
+        xs = np.asarray(x, dtype=np.float64).ravel()
+        ys = np.asarray(y, dtype=np.float64).ravel()
+        if self.method == "polynomial":
+            assert self.coefficients is not None
+            out = _design(xs, ys, self.order) @ self.coefficients.T
+        else:
+            assert self.rbf is not None
+            points = np.stack([xs, ys], axis=1)
+            out = np.stack([f(points) for f in self.rbf], axis=1)
+        return out.reshape(*shape, -1)
+
+
+def block_mean(image: npt.ArrayLike, factor: int, *, rows_per_chunk: int = 64) -> Float32Array:
+    """按 ``factor × factor`` 块求平均缩小（丢弃不足一块的边缘），按行分段读取，适合内存映射的大图。
+
+    Args:
+        image: ``(H, W)`` 或 ``(H, W, C)``。
+
+    Returns:
+        ``(H // factor, W // factor[, C])`` float32。
+    """
+    data = np.asarray(image) if not isinstance(image, np.ndarray) else image
+    if factor <= 1:
+        return np.asarray(data, dtype=np.float32)
+    h, w = data.shape[0] // factor, data.shape[1] // factor
+    if h == 0 or w == 0:
+        raise InvalidInputError("图像比缩小倍数还小")
+    tail = data.shape[2:]
+    out = np.empty((h, w, *tail), dtype=np.float32)
+    step = max(1, rows_per_chunk)
+    for r0 in range(0, h, step):
+        r1 = min(h, r0 + step)
+        chunk = np.asarray(data[r0 * factor : r1 * factor, : w * factor], dtype=np.float32)
+        chunk = chunk.reshape(r1 - r0, factor, w, factor, *tail)
+        out[r0:r1] = chunk.mean(axis=(1, 3))
+    return out
+
+
+def normalized_grid(height: int, width: int) -> tuple[Float64Array, Float64Array]:
+    """``(H, W)`` 像素中心的归一化坐标：长边映射到 ``[-1, 1]``，短边按比例。"""
+    scale = 2.0 / max(height, width)
+    xs = (np.arange(width, dtype=np.float64) + 0.5 - width / 2) * scale
+    ys = (np.arange(height, dtype=np.float64) + 0.5 - height / 2) * scale
+    return np.meshgrid(xs, ys)
+
+
+def grid_samples(
+    image: Float32Array,
+    sky: npt.NDArray[np.bool_],
+    *,
+    cells: int = 32,
+    exclude: npt.NDArray[np.bool_] | None = None,
+) -> BackgroundSamples:
+    """把天空分成网格取样。
+
+    Args:
+        image: ``(h, w, C)`` float32 线性图（通常是缩小后的结果）。
+        sky: ``(h, w)`` 布尔图，可取样的天空区域。
+        cells: 长边方向的格数。
+        exclude: ``(h, w)`` 布尔图，用户排除的区域（不取样；不影响「紧挨地平线」的判断）。
+    """
+    if image.ndim != 3 or sky.shape != image.shape[:2]:
+        raise InvalidInputError("图像应为 (h, w, C)，天空区域应为 (h, w)")
+    if exclude is not None and exclude.shape != sky.shape:
+        raise InvalidInputError("排除区域应与天空区域同尺寸")
+    h, w, c = image.shape
+    size = max(2, math.ceil(max(h, w) / cells))
+    n_rows, n_cols = h // size, w // size
+    if n_rows < 2 or n_cols < 2:
+        raise InvalidInputError("图像太小，无法取样")
+    crop = image[: n_rows * size, : n_cols * size].astype(np.float32)
+    blocks = crop.reshape(n_rows, size, n_cols, size, c).transpose(0, 2, 1, 3, 4)
+    blocks = blocks.reshape(n_rows, n_cols, size * size, c)
+
+    def per_cell(region: npt.NDArray[np.bool_]) -> npt.NDArray[np.bool_]:
+        cut = region[: n_rows * size, : n_cols * size]
+        return (
+            cut.reshape(n_rows, size, n_cols, size)
+            .transpose(0, 2, 1, 3)
+            .reshape(n_rows, n_cols, -1)
+        )
+
+    in_sky = per_cell(sky)
+    usable = in_sky if exclude is None else per_cell(sky & ~exclude)
+    rows, cols = np.nonzero(usable.mean(axis=2) >= _MIN_SKY_FRACTION)
+    values = np.empty((rows.size, c), dtype=np.float64)
+    for k, (r, q) in enumerate(zip(rows, cols, strict=True)):
+        values[k] = np.median(blocks[r, q][usable[r, q]], axis=0)
+    scale = 2.0 / max(h, w)
+    x = ((cols + 0.5) * size - w / 2) * scale
+    y = ((rows + 0.5) * size - h / 2) * scale
+    sampled = in_sky.mean(axis=2) >= _MIN_SKY_FRACTION  # 按天空判断地平线，与排除区域无关
+    below = np.zeros_like(sampled)
+    below[:-1] = sampled[1:]
+    # 画面最下一行的格也算紧挨地平线（没有地景的画面除外：那时整列都是天空）
+    horizon = ~below[rows, cols] & (rows < n_rows - 1) | (rows == n_rows - 1) & ~sky.all()
+    return BackgroundSamples(
+        x=x.astype(np.float64),
+        y=y.astype(np.float64),
+        values=values,
+        cell=(n_rows, n_cols, size, size),
+        rows=rows,
+        cols=cols,
+        horizon=horizon,
+    )
+
+
+def _design(x: Float64Array, y: Float64Array, order: int) -> Float64Array:
+    """多项式设计矩阵：全部 ``x^i · y^j``（``i + j ≤ order``）。"""
+    terms = [
+        x**i * y**j for total in range(order + 1) for i in range(total + 1) for j in [total - i]
+    ]
+    return np.stack(terms, axis=1)
+
+
+def _fit_polynomial(x: Float64Array, y: Float64Array, v: Float64Array, order: int) -> Float64Array:
+    """逐通道最小二乘，返回 ``(C, 项数)``。"""
+    a = _design(x, y, order)
+    coef, *_ = np.linalg.lstsq(a, v, rcond=None)
+    return np.asarray(coef.T, dtype=np.float64)
+
+
+def reject_structures(
+    samples: BackgroundSamples,
+    *,
+    clip_sigma: float = 2.0,
+    iterations: int = 6,
+    order: int = _REJECT_ORDER,
+) -> npt.NDArray[np.bool_]:
+    """剔除亮结构：用低阶多项式拟合亮度，反复去掉明显高于模型的格（银河、星团、云的亮边）。
+
+    阶数与最终拟合一致（至多 3）：阶数越高，越能把画面边缘的亮梯度当作背景而不是结构。
+
+    只剔除明显高于模型的格：背景模型应贴着“最暗的天空”走。低于模型的格多是暗角或暗星云，
+    只用很宽松的下限处理（误取的地景边缘）。紧挨地平线的格不剔除（光害穹顶就在那里）。
+    """
+    lum = samples.values.mean(axis=1)
+    used = np.ones(lum.size, dtype=bool)
+    order = min(order, _MAX_REJECT_ORDER, _max_order(int(used.sum())))
+    for _ in range(iterations):
+        if used.sum() < _MIN_SAMPLES:
+            break
+        coef = _fit_polynomial(samples.x[used], samples.y[used], lum[used, None], order)
+        model = (_design(samples.x, samples.y, order) @ coef.T)[:, 0]
+        residual = lum - model
+        # σ 只由低于模型的格估计：银河等亮结构面积大，会把对称的 MAD 撑大，使剔除失效
+        below = -residual[used][residual[used] < 0]
+        sigma = 1.4826 * float(np.median(below)) if below.size >= 3 else 0.0
+        sigma = max(sigma, 1e-9)
+        keep = (residual < clip_sigma * sigma) & (residual > -_LOW_CLIP * sigma) | samples.horizon
+        if np.array_equal(keep, used):
+            break
+        if keep.sum() < _MIN_SAMPLES:
+            break
+        used = keep
+    return used
+
+
+def _max_order(n: int) -> int:
+    """样本数能支持的最高阶数（项数不超过样本数的一半）。"""
+    order = 0
+    while (order + 2) * (order + 3) // 2 <= n // 2:
+        order += 1
+    return order
+
+
+def fit_background(
+    samples: BackgroundSamples,
+    *,
+    method: BackgroundMethod = "polynomial",
+    order: int = 2,
+    smoothness: float = 0.5,
+    clip_sigma: float = 2.0,
+) -> BackgroundModel:
+    """拟合背景模型。
+
+    Args:
+        samples: :func:`grid_samples` 的结果。
+        method: ``polynomial``（低阶，稳健，适合光污染的大尺度梯度）或 ``rbf``（薄板样条，
+            能跟随地平线附近局部的光害穹顶，但更容易把大片银河当成背景）。
+        order: 多项式阶数（1–4）。
+        smoothness: RBF 的平滑程度（0–1，越大越平滑）。
+        clip_sigma: 剔除亮结构的阈值。
+    """
+    if samples.values.shape[0] < _MIN_SAMPLES:
+        raise InvalidInputError("天空样本太少，无法拟合背景")
+    used = reject_structures(
+        samples, clip_sigma=clip_sigma, order=order if method == "polynomial" else _REJECT_ORDER
+    )
+    x, y, v = samples.x[used], samples.y[used], samples.values[used]
+    if method == "polynomial":
+        degree = max(0, min(order, _max_order(int(used.sum()))))
+        coef = _fit_polynomial(x, y, v, degree)
+        return BackgroundModel("polynomial", used, degree, coef, None)
+    # 方程 (K + λI)c = v 对 v 是线性的，λ 只需与核矩阵（归一化坐标下为 O(1)）相比：0–1 → 1e-3–10
+    smoothing = 10.0 ** (-3.0 + 4.0 * float(np.clip(smoothness, 0.0, 1.0)))
+    points = np.stack([x, y], axis=1)
+    rbf = tuple(
+        RBFInterpolator(points, v[:, k], kernel="thin_plate_spline", smoothing=smoothing, degree=1)
+        for k in range(v.shape[1])
+    )
+    return BackgroundModel("rbf", used, 1, None, rbf)
+
+
+def exclusion_mask(strokes: Sequence[Stroke], width: int, height: int) -> npt.NDArray[np.bool_]:
+    """把排除区域笔刷（exclude / erase）画成 ``(height, width)`` 布尔图，True = 不取样。"""
+    labels = rasterize_strokes(strokes, width, height, values={"exclude": 1, "erase": 0})
+    out: npt.NDArray[np.bool_] = labels > 0
+    return out

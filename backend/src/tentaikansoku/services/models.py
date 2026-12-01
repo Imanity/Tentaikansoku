@@ -14,7 +14,7 @@ from tentaikansoku.pipeline.frames import FrameMetadata, SkippedSource
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.operator import Scale
 from tentaikansoku.services.events import JobStatus
-from tentaikansoku.storage.project_file import MaskStroke
+from tentaikansoku.storage.project_file import ExclusionStroke, MaskStroke
 
 
 def preview_url(project_id: str, cache_key: str, name: str) -> str:
@@ -81,6 +81,7 @@ class PresetInfo(BaseModel):
     max_focal_35mm: float | None = Field(
         None, description="推荐条件：35mm 等效焦距不超过此值（None 表示不限）"
     )
+    builtin: bool = Field(True, description="内置预设（只读）；False 为用户自定义预设")
 
 
 class ProjectSummary(BaseModel):
@@ -125,6 +126,14 @@ class SourcesInfo(BaseModel):
     total_size: int
 
 
+class CalibrationInfo(BaseModel):
+    """校准帧（暗场 / 平场 / 偏置）。"""
+
+    darks: list[SourceFileInfo] = Field(default_factory=list)
+    flats: list[SourceFileInfo] = Field(default_factory=list)
+    biases: list[SourceFileInfo] = Field(default_factory=list)
+
+
 class FrameQualityInfo(BaseModel):
     star_count: int
     fwhm: float | None = Field(None, description="星点 FWHM 中位数（全分辨率像素）")
@@ -162,6 +171,17 @@ class FrameEntry(BaseModel):
 class FrameSelectionInfo(BaseModel):
     excluded: list[str]
     reference: str | None
+
+
+class CacheUsage(BaseModel):
+    """项目缓存占用（字节）。源文件与导出目录不计入。"""
+
+    total_bytes: int
+    in_use_bytes: int = Field(description="当前参数与最近一次结果所用的产物")
+    unused_bytes: int = Field(description="不再使用的产物（旧参数的结果），可以清理")
+    unused_artifacts: int = 0
+    tiles_bytes: int = Field(description="全分辨率查看用的瓦片，需要时会重新生成")
+    temp_bytes: int = Field(description="未提交的临时文件（异常退出时残留）")
 
 
 class MeteorEntry(BaseModel):
@@ -202,6 +222,10 @@ class MaskStrokesInfo(BaseModel):
     strokes: list[MaskStroke] = Field(description="蒙版笔刷（按绘制顺序），归一化坐标")
 
 
+class GradientExclusionsInfo(BaseModel):
+    strokes: list[ExclusionStroke] = Field(description="梯度排除区域笔刷（按绘制顺序），归一化坐标")
+
+
 class FrameList(BaseModel):
     frames: list[FrameEntry]
     skipped: list[SkippedSource]
@@ -216,6 +240,26 @@ class FrameList(BaseModel):
         None, description="天空蒙版叠加图（代理分辨率 RGBA PNG，地景着色）；与帧显示图同尺寸"
     )
     mask_fresh: bool = False
+    ground_frames: list[str] = Field(
+        default_factory=list, description="指定的地景帧（帧 ID）；为空表示地景来自序列本身"
+    )
+
+
+class ScenarioInfo(BaseModel):
+    """场景识别（PRE-09）：识别结果、推荐模板与当前模板。"""
+
+    scene: Literal["fixed", "tracking", "panorama", "unknown"] = "unknown"
+    confidence: float = 0.0
+    reasons: list[str] = Field(default_factory=list)
+    recommended_template: str | None = None
+    current_template: str
+    fresh: bool = False
+    star_motion_px: float | None = None
+    ground_shift_px: float | None = None
+
+
+class GroundFramesInfo(BaseModel):
+    frames: list[str]
 
 
 class StarsInfo(BaseModel):

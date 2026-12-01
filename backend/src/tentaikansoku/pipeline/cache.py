@@ -54,6 +54,22 @@ def output_ref(key: str, output: str) -> str:
     return f"{key}/{output}"
 
 
+def directory_size(path: Path) -> int:
+    """目录下所有文件的字节数（不存在时为 0）。"""
+    if not path.exists():
+        return 0
+    if path.is_file():
+        return path.stat().st_size
+    total = 0
+    for p in path.rglob("*"):
+        try:
+            if p.is_file():
+                total += p.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
 class ArtifactCache:
     """项目内的产物缓存目录。"""
 
@@ -73,6 +89,18 @@ class ArtifactCache:
 
     def discard(self, workdir: Path) -> None:
         shutil.rmtree(workdir, ignore_errors=True)
+
+    def purge_workdirs(self) -> int:
+        """删除残留的工作目录（程序异常退出时未提交的产物），返回释放的字节数。
+
+        只能在没有任务运行时调用。正式产物目录是提交时整体改名而来的，不受影响。
+        """
+        tmp = self.root / ".tmp"
+        if not tmp.is_dir():
+            return 0
+        freed = directory_size(tmp)
+        shutil.rmtree(tmp, ignore_errors=True)
+        return freed
 
     def commit(self, key: str, workdir: Path, outputs: Mapping[str, Artifact]) -> None:
         """写入 manifest 并把工作目录原子地改名为正式产物目录（已存在则替换）。"""

@@ -236,6 +236,36 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -261,6 +291,36 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -271,7 +331,7 @@
           "pipeline"
         ],
         "summary": "List Presets",
-        "description": "内置预设：每个预设绑定一个模板，是一组跨步骤的参数覆盖。",
+        "description": "内置预设与用户自定义预设：每个预设绑定一个模板，是一组跨步骤的参数覆盖。",
         "operationId": "listPresets",
         "responses": {
           "200": {
@@ -284,6 +344,332 @@
                   },
                   "type": "array",
                   "title": "Response Listpresets"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/presets": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Save Preset",
+        "description": "把项目当前生效的参数（所选预设 + 修改）存为自定义预设。",
+        "operationId": "savePreset",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavePresetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/presets/{preset_id}": {
+      "delete": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Delete Preset",
+        "description": "删除自定义预设（内置预设不能删除）。已选用它的项目保留参数快照，不受影响。",
+        "operationId": "deletePreset",
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,40}$",
+              "title": "Preset Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/presets/{preset_id}/export": {
+      "get": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Export Preset",
+        "description": "导出预设（JSON），可在另一台电脑上导入。",
+        "operationId": "exportPreset",
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]{1,40}$",
+              "title": "Preset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/presets/import": {
+      "post": {
+        "tags": [
+          "pipeline"
+        ],
+        "summary": "Import Preset",
+        "description": "导入预设文件，作为新的自定义预设；参数按各步骤的参数模型校验。",
+        "operationId": "importPreset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -585,6 +971,89 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SetPresetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/template": {
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Set Template",
+        "description": "切换场景模板（固定机位 / 赤道仪跟踪）；预设换成新模板的默认预设。",
+        "operationId": "setTemplate",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTemplateRequest"
               }
             }
           }
@@ -1221,6 +1690,316 @@
         }
       }
     },
+    "/api/projects/{project_id}/scenario": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get Scenario",
+        "description": "场景识别结果（固定机位 / 赤道仪跟踪 / 全景）与推荐的模板。",
+        "operationId": "getScenario",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/inputs/ground-frames": {
+      "put": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Set Ground Frames",
+        "description": "整体替换指定的地景帧（帧 ID）。帧列表的 ``ground_frames`` 给出当前值。",
+        "operationId": "setGroundFrames",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGroundFramesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroundFramesInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/inputs/calibration": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get Calibration",
+        "description": "校准帧（暗场 / 平场 / 偏置，项目输入 ``project.calibration``）。",
+        "operationId": "getCalibration",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrationInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Set Calibration",
+        "description": "整体替换校准帧（文件或文件夹，只收 RAW）。校准步骤及其下游随之过期。",
+        "operationId": "setCalibration",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCalibrationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrationInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/frames": {
       "get": {
         "tags": [
@@ -1328,6 +2107,160 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FrameSelectionInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/inputs/gradient-exclusions": {
+      "get": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Get Gradient Exclusions",
+        "description": "背景梯度去除的排除区域（项目输入 ``project.gradient_exclusions``）。",
+        "operationId": "getGradientExclusions",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GradientExclusionsInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "frames"
+        ],
+        "summary": "Set Gradient Exclusions",
+        "description": "整体替换排除区域；梯度去除及其下游随之过期。",
+        "operationId": "setGradientExclusions",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetGradientExclusionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GradientExclusionsInfo"
                 }
               }
             }
@@ -2575,6 +3508,162 @@
         }
       }
     },
+    "/api/projects/{project_id}/cache": {
+      "get": {
+        "tags": [
+          "cache"
+        ],
+        "summary": "Get Cache Usage",
+        "description": "项目缓存占用：在用的产物、不再使用的产物、查看用瓦片、未提交的临时文件。",
+        "operationId": "getCacheUsage",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheUsage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/cache/clean": {
+      "post": {
+        "tags": [
+          "cache"
+        ],
+        "summary": "Clean Cache",
+        "description": "清理缓存（有任务运行时返回 409）。源文件与导出目录不受影响。",
+        "operationId": "cleanCache",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanCacheRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheUsage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/jobs": {
       "post": {
         "tags": [
@@ -3061,6 +4150,94 @@
   },
   "components": {
     "schemas": {
+      "CacheUsage": {
+        "properties": {
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          },
+          "in_use_bytes": {
+            "type": "integer",
+            "title": "In Use Bytes",
+            "description": "当前参数与最近一次结果所用的产物"
+          },
+          "unused_bytes": {
+            "type": "integer",
+            "title": "Unused Bytes",
+            "description": "不再使用的产物（旧参数的结果），可以清理"
+          },
+          "unused_artifacts": {
+            "type": "integer",
+            "title": "Unused Artifacts",
+            "default": 0
+          },
+          "tiles_bytes": {
+            "type": "integer",
+            "title": "Tiles Bytes",
+            "description": "全分辨率查看用的瓦片，需要时会重新生成"
+          },
+          "temp_bytes": {
+            "type": "integer",
+            "title": "Temp Bytes",
+            "description": "未提交的临时文件（异常退出时残留）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_bytes",
+          "in_use_bytes",
+          "unused_bytes",
+          "tiles_bytes",
+          "temp_bytes"
+        ],
+        "title": "CacheUsage",
+        "description": "项目缓存占用（字节）。源文件与导出目录不计入。"
+      },
+      "CalibrationInfo": {
+        "properties": {
+          "darks": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFileInfo"
+            },
+            "type": "array",
+            "title": "Darks"
+          },
+          "flats": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFileInfo"
+            },
+            "type": "array",
+            "title": "Flats"
+          },
+          "biases": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFileInfo"
+            },
+            "type": "array",
+            "title": "Biases"
+          }
+        },
+        "type": "object",
+        "title": "CalibrationInfo",
+        "description": "校准帧（暗场 / 平场 / 偏置）。"
+      },
+      "CleanCacheRequest": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "unused",
+              "tiles",
+              "all"
+            ],
+            "title": "Scope",
+            "description": "unused：不再使用的产物与临时文件；tiles：查看用瓦片；all：全部缓存（之后需要重新处理）",
+            "default": "unused"
+          }
+        },
+        "type": "object",
+        "title": "CleanCacheRequest"
+      },
       "CreateProjectRequest": {
         "properties": {
           "parent_dir": {
@@ -3125,6 +4302,54 @@
           "error"
         ],
         "title": "ErrorResponse"
+      },
+      "ExclusionStroke": {
+        "properties": {
+          "radius": {
+            "type": "number",
+            "maximum": 0.25,
+            "exclusiveMinimum": 0.0,
+            "title": "Radius",
+            "description": "笔刷半径，占图像宽度的比例"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Points",
+            "description": "笔迹点 (x, y)，归一化坐标"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "exclude",
+              "erase"
+            ],
+            "title": "Label",
+            "description": "exclude：不在此处取样；erase：擦除此前画的排除区域"
+          }
+        },
+        "type": "object",
+        "required": [
+          "radius",
+          "points",
+          "label"
+        ],
+        "title": "ExclusionStroke",
+        "description": "背景梯度排除区域的一笔（结构化用户输入，algorithms.md §9.1）：画在合成结果上，\n被覆盖的天空不参与背景取样（星云、银河核心等真实的弥漫光）。"
       },
       "ExportFileInfo": {
         "properties": {
@@ -3222,7 +4447,8 @@
             "type": "string",
             "enum": [
               "raw",
-              "raster"
+              "raster",
+              "fits"
             ],
             "title": "Kind"
           },
@@ -3386,6 +4612,14 @@
             "type": "boolean",
             "title": "Mask Fresh",
             "default": false
+          },
+          "ground_frames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ground Frames",
+            "description": "指定的地景帧（帧 ID）；为空表示地景来自序列本身"
           }
         },
         "type": "object",
@@ -3733,6 +4967,39 @@
           "path"
         ],
         "title": "FsRoot"
+      },
+      "GradientExclusionsInfo": {
+        "properties": {
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionStroke"
+            },
+            "type": "array",
+            "title": "Strokes",
+            "description": "梯度排除区域笔刷（按绘制顺序），归一化坐标"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strokes"
+        ],
+        "title": "GradientExclusionsInfo"
+      },
+      "GroundFramesInfo": {
+        "properties": {
+          "frames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frames"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frames"
+        ],
+        "title": "GroundFramesInfo"
       },
       "HTTPValidationError": {
         "properties": {
@@ -4193,16 +5460,6 @@
       },
       "MaskStroke": {
         "properties": {
-          "label": {
-            "type": "string",
-            "enum": [
-              "sky",
-              "ground",
-              "erase"
-            ],
-            "title": "Label",
-            "description": "sky：加天空；ground：加地景；erase：擦除此前笔刷的约束"
-          },
           "radius": {
             "type": "number",
             "maximum": 0.25,
@@ -4229,16 +5486,26 @@
             "minItems": 1,
             "title": "Points",
             "description": "笔迹点 (x, y)，归一化坐标"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "sky",
+              "ground",
+              "erase"
+            ],
+            "title": "Label",
+            "description": "sky：加天空；ground：加地景；erase：擦除此前笔刷的约束"
           }
         },
         "type": "object",
         "required": [
-          "label",
           "radius",
-          "points"
+          "points",
+          "label"
         ],
         "title": "MaskStroke",
-        "description": "蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。\n\n坐标归一化：``x`` 除以宽度、``y`` 除以高度，原点为图像左上角，与分辨率无关。"
+        "description": "蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。"
       },
       "MaskStrokesInfo": {
         "properties": {
@@ -4610,6 +5877,54 @@
         ],
         "title": "OperatorInfo"
       },
+      "PresetExport": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "tentaikansoku.preset",
+            "title": "Format",
+            "default": "tentaikansoku.preset"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version",
+            "description": "文件格式版本",
+            "default": 1
+          },
+          "template": {
+            "type": "string",
+            "title": "Template"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Description",
+            "default": ""
+          },
+          "params": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "template",
+          "title"
+        ],
+        "title": "PresetExport",
+        "description": "导出文件的格式（JSON）。"
+      },
       "PresetInfo": {
         "properties": {
           "id": {
@@ -4648,6 +5963,12 @@
             ],
             "title": "Max Focal 35Mm",
             "description": "推荐条件：35mm 等效焦距不超过此值（None 表示不限）"
+          },
+          "builtin": {
+            "type": "boolean",
+            "title": "Builtin",
+            "description": "内置预设（只读）；False 为用户自定义预设",
+            "default": true
           }
         },
         "type": "object",
@@ -5004,6 +6325,162 @@
         "type": "object",
         "title": "RunRequest"
       },
+      "SavePresetRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Title",
+            "description": "预设名"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "SavePresetRequest"
+      },
+      "ScenarioInfo": {
+        "properties": {
+          "scene": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "tracking",
+              "panorama",
+              "unknown"
+            ],
+            "title": "Scene",
+            "default": "unknown"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence",
+            "default": 0.0
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "recommended_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Template"
+          },
+          "current_template": {
+            "type": "string",
+            "title": "Current Template"
+          },
+          "fresh": {
+            "type": "boolean",
+            "title": "Fresh",
+            "default": false
+          },
+          "star_motion_px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Star Motion Px"
+          },
+          "ground_shift_px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ground Shift Px"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_template"
+        ],
+        "title": "ScenarioInfo",
+        "description": "场景识别（PRE-09）：识别结果、推荐模板与当前模板。"
+      },
+      "SetCalibrationRequest": {
+        "properties": {
+          "darks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Darks",
+            "description": "暗场：文件或文件夹（不递归）"
+          },
+          "flats": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Flats",
+            "description": "平场：文件或文件夹（不递归）"
+          },
+          "biases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Biases",
+            "description": "偏置：文件或文件夹（不递归）"
+          }
+        },
+        "type": "object",
+        "title": "SetCalibrationRequest"
+      },
+      "SetGradientExclusionsRequest": {
+        "properties": {
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionStroke"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Strokes",
+            "description": "全部排除区域笔刷（按绘制顺序），整体替换；空列表表示清除"
+          }
+        },
+        "type": "object",
+        "title": "SetGradientExclusionsRequest"
+      },
+      "SetGroundFramesRequest": {
+        "properties": {
+          "frames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frames",
+            "description": "地景帧 ID；为空表示地景来自序列本身"
+          }
+        },
+        "type": "object",
+        "title": "SetGroundFramesRequest"
+      },
       "SetMaskStrokesRequest": {
         "properties": {
           "strokes": {
@@ -5118,6 +6595,20 @@
           "paths"
         ],
         "title": "SetSourcesRequest"
+      },
+      "SetTemplateRequest": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "title": "Template",
+            "description": "场景模板 ID（见 GET /templates），如 fixed / tracking"
+          }
+        },
+        "type": "object",
+        "required": [
+          "template"
+        ],
+        "title": "SetTemplateRequest"
       },
       "SkippedSource": {
         "properties": {
@@ -5711,9 +7202,13 @@
               "sources",
               "selection",
               "mask_strokes",
+              "gradient_exclusions",
               "preset",
               "review",
-              "meteor_review"
+              "meteor_review",
+              "calibration",
+              "ground_frames",
+              "template"
             ],
             "title": "Kind"
           },

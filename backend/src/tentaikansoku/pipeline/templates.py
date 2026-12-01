@@ -8,11 +8,29 @@ FIXED = PipelineTemplate(
     id="fixed",
     title="固定机位",
     description="三脚架固定拍摄的星空风光序列：导入、质量分析、天地分离、星点对齐、流星识别、"
-    "天空与地景分别堆栈、合成、流星贴回与导出。",
+    "天空与地景分别堆栈、合成、去除背景梯度、缩星、流星贴回与导出。",
     steps=[
         StepSpec(id="ingest", operator="ingest", inputs={"sources": "project.sources"}),
-        StepSpec(id="decode", operator="decode", inputs={"frames": "ingest.frames"}),
+        StepSpec(
+            id="calibrate",
+            operator="calibrate",
+            inputs={"frames": "ingest.frames", "calibration": "project.calibration"},
+        ),
+        StepSpec(
+            id="decode",
+            operator="decode",
+            inputs={"frames": "ingest.frames", "masters": "calibrate.masters"},
+        ),
         StepSpec(id="analyze", operator="analyze", inputs={"frames": "ingest.frames"}),
+        StepSpec(
+            id="scenario",
+            operator="scenario",
+            inputs={
+                "frames": "ingest.frames",
+                "proxies": "decode.proxies",
+                "analysis": "analyze.analysis",
+            },
+        ),
         StepSpec(
             id="segment",
             operator="segment",
@@ -30,6 +48,7 @@ FIXED = PipelineTemplate(
                 "analysis": "analyze.analysis",
                 "selection": "project.selection",
                 "mask": "segment.mask",
+                "masters": "calibrate.masters",
             },
         ),
         StepSpec(
@@ -51,6 +70,7 @@ FIXED = PipelineTemplate(
                 "transforms": "align.transforms",
                 "mask": "segment.mask",
                 "meteors": "meteors.candidates",
+                "analysis": "analyze.analysis",
             },
         ),
         StepSpec(
@@ -61,6 +81,7 @@ FIXED = PipelineTemplate(
                 "proxies": "decode.proxies",
                 "mask": "segment.mask",
                 "selection": "project.selection",
+                "ground_frames": "project.ground_frames",
             },
         ),
         StepSpec(
@@ -77,10 +98,24 @@ FIXED = PipelineTemplate(
             },
         ),
         StepSpec(
+            id="gradient",
+            operator="gradient_remove",
+            inputs={
+                "image": "compose.image",
+                "mask": "segment.mask",
+                "exclusions": "project.gradient_exclusions",
+            },
+        ),
+        StepSpec(
+            id="stars",
+            operator="star_reduce",
+            inputs={"image": "gradient.image", "mask": "segment.mask"},
+        ),
+        StepSpec(
             id="paste",
             operator="meteor_paste",
             inputs={
-                "image": "compose.image",
+                "image": "stars.image",
                 "sky": "stack.image",
                 "mask": "segment.mask",
                 "transforms": "align.transforms",
@@ -98,6 +133,27 @@ FIXED = PipelineTemplate(
     ],
 )
 
+
+def _tracking_steps() -> list[StepSpec]:
+    """跟踪模板：步骤与固定机位相同，地景帧另外接到天地分离、天空堆栈与合成。"""
+    extra = {"segment", "stack", "compose"}
+    steps = []
+    for spec in FIXED.steps:
+        inputs = dict(spec.inputs)
+        if spec.id in extra:
+            inputs["ground_frames"] = "project.ground_frames"
+        steps.append(StepSpec(id=spec.id, operator=spec.operator, inputs=inputs))
+    return steps
+
+
+TRACKING = PipelineTemplate(
+    id="tracking",
+    title="赤道仪跟踪",
+    description="赤道仪跟踪拍摄的星空（星点静止、地景移动）加上一两张未跟踪拍摄的地景帧："
+    "天空来自跟踪帧，地景与天地分离来自指定的地景帧。",
+    steps=_tracking_steps(),
+)
+
 DEMO = PipelineTemplate(
     id="demo",
     title="演示管线",
@@ -108,7 +164,7 @@ DEMO = PipelineTemplate(
     ],
 )
 
-TEMPLATES: dict[str, PipelineTemplate] = {t.id: t for t in (FIXED, DEMO)}
+TEMPLATES: dict[str, PipelineTemplate] = {t.id: t for t in (FIXED, TRACKING, DEMO)}
 DEFAULT_TEMPLATE = FIXED.id
 
 

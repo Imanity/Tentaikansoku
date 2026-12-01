@@ -9,11 +9,13 @@ from fastapi import Depends, Request
 from starlette.requests import HTTPConnection
 
 from tentaikansoku.config import Settings
+from tentaikansoku.services.cache_service import CacheService
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.frame_service import FrameService
 from tentaikansoku.services.job_manager import JobManager
 from tentaikansoku.services.meteor_service import MeteorService
 from tentaikansoku.services.models import ProjectSummary
+from tentaikansoku.services.preset_service import PresetService
 from tentaikansoku.services.project_service import OpenProject, ProjectService
 from tentaikansoku.services.result_service import ResultService
 
@@ -28,6 +30,8 @@ class AppState:
     frames: FrameService
     results: ResultService
     meteors: MeteorService
+    presets: PresetService
+    cache: CacheService
 
     def summary(self, project: OpenProject) -> ProjectSummary:
         """项目概要：合并任务管理器中的实时步骤状态。"""

@@ -21,7 +21,7 @@ interface PipelineBarProps {
 export function PipelineBar({ steps, statusOf, progress, selected, onSelect }: PipelineBarProps) {
   const { t } = useTranslation();
   return (
-    <Group gap={6} wrap="nowrap" style={{ overflowX: 'auto' }}>
+    <Group gap={2} wrap="nowrap" style={{ overflowX: 'auto', flex: 1, minWidth: 0 }}>
       {steps.map((step, i) => {
         const status = statusOf(step);
         const meta = statusMeta(status);
@@ -34,27 +34,37 @@ export function PipelineBar({ steps, statusOf, progress, selected, onSelect }: P
         }
         return (
           <Fragment key={step.id}>
-            {i > 0 && <IconChevronRight size={14} color="var(--mantine-color-dimmed)" />}
+            {i > 0 && (
+              <IconChevronRight
+                size={12}
+                color="var(--mantine-color-dimmed)"
+                style={{ flexShrink: 0 }}
+              />
+            )}
             <Tooltip label={step.error ?? step.operator} withArrow openDelay={400}>
-              <UnstyledButton onClick={() => onSelect(step.id)} aria-pressed={selected === step.id}>
+              <UnstyledButton
+                onClick={() => onSelect(step.id)}
+                aria-pressed={selected === step.id}
+                style={{ flexShrink: 0 }}
+              >
                 <Paper
                   withBorder
-                  px="sm"
+                  px="xs"
                   py={6}
                   style={{
                     borderColor:
                       selected === step.id ? 'var(--mantine-primary-color-filled)' : undefined,
                   }}
                 >
-                  <Group gap={8} wrap="nowrap">
+                  <Group gap={6} wrap="nowrap">
                     <Text c={meta.color} lh={0}>
                       {meta.icon(18)}
                     </Text>
                     <div>
-                      <Text size="sm" fw={500} lh={1.2}>
+                      <Text size="sm" fw={500} lh={1.2} style={{ whiteSpace: 'nowrap' }}>
                         {step.title}
                       </Text>
-                      <Text size="xs" c="dimmed" lh={1.2}>
+                      <Text size="xs" c="dimmed" lh={1.2} style={{ whiteSpace: 'nowrap' }}>
                         {detail}
                       </Text>
                     </div>

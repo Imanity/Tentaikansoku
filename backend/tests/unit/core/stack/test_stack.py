@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from tentaikansoku.core.align.transform import HomographyTransform
-from tentaikansoku.core.stack.combine import combine, resolve_method
+from tentaikansoku.core.stack.combine import combine, quality_weights, resolve_method
 from tentaikansoku.core.stack.warp import InverseMap, warp_strips
 
 
@@ -80,3 +80,26 @@ def test_warp_shift_and_invalid_border() -> None:
     assert (out[: 3 + 3, :] == 0).all() or (out[:6, :8] == 0).all()  # 上 / 左边缘无数据
     assert (out[out > 0] >= 1).all()
     assert (out[60, 60] > 0).all()
+
+
+def test_weighted_mean_and_quality_weights() -> None:
+    data = np.stack([np.full((2, 2, 3), v, np.float32) for v in (1.0, 2.0, 4.0)])
+    data[2, 0, 0] = np.nan  # 无效样本不参与，权重也不计
+    result, count = combine(data, "mean", weights=[1.0, 1.0, 2.0])
+    assert result[1, 1, 0] == pytest.approx((1 + 2 + 8) / 4)
+    assert result[0, 0, 0] == pytest.approx(1.5)
+    assert count[0, 0] == 2
+    median, _ = combine(data, "median", weights=[1.0, 1.0, 100.0])  # 中值不加权
+    assert median[1, 1, 0] == pytest.approx(2.0)
+
+    # 噪声大一倍的帧权重为四分之一；权重限制在中位数的 0.25–4 倍之间
+    # （原始权重 1e4, 1e4, 2500, 100，中位数 6250 → 1.6, 1.6, 0.4, 0.016 → 下限 0.25）
+    w = quality_weights([0.01, 0.01, 0.02, 0.1], [3.0, 3.0, 3.0, 3.0], "noise")
+    assert w is not None
+    assert w.mean() == pytest.approx(1.0)
+    assert w[2] / w[0] == pytest.approx(0.25)
+    assert w[3] / w[0] == pytest.approx(0.25 / 1.6)
+    sharp = quality_weights([0.01, 0.01], [2.0, 4.0], "noise_fwhm")
+    assert sharp is not None
+    assert sharp[0] > sharp[1]
+    assert quality_weights([0.01], [None], "none") is None

@@ -11,6 +11,8 @@ from typing import Any
 import exifread
 
 from tentaikansoku.core.errors import DecodeError
+from tentaikansoku.core.io.fits import read_header
+from tentaikansoku.core.io.formats import FITS_EXTENSIONS
 
 _DATETIME = re.compile(r"^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})")
 _OFFSET = re.compile(r"^([+-])(\d{2}):?(\d{2})$")
@@ -44,6 +46,8 @@ def read_metadata(path: Path) -> ImageMetadata:
     Raises:
         DecodeError: 文件无法读取。
     """
+    if path.suffix.lower() in FITS_EXTENSIONS:
+        return _fits_metadata(path)
     try:
         with path.open("rb") as fh:
             tags: dict[str, Any] = exifread.process_file(fh, details=False)
@@ -73,6 +77,30 @@ def read_metadata(path: Path) -> ImageMetadata:
         captured_utc=_to_utc(local, offset),
         orientation=int(orientation) if orientation else None,
     )
+
+
+def camera_vignetting_correction(path: Path) -> bool | None:
+    """相机是否已在 RAW 数据中做了暗角（周边光量）补偿；无法判断时返回 ``None``。
+
+    目前只识别 Sony（MakerNote ``VignettingCorrection``：Auto → 已补偿，Off → 未补偿）。
+    实测 α7 V + FE 14mm GM 在 Auto 时，ARW 画面边缘比 lensfun 标定的暗角亮约 30%：机身已在
+    RAW 中做了部分补偿，再按 lensfun 校正会过度。其他品牌的暗角补偿只作用于机内 JPEG。
+    需要解析 MakerNote，比 :func:`read_metadata` 慢，只对少数文件调用。
+    """
+    try:
+        with path.open("rb") as fh:
+            tags: dict[str, Any] = exifread.process_file(fh, details=True)
+    except Exception:  # noqa: BLE001 —— 第三方解析器遇到异常数据可能抛任意异常；只是辅助判断
+        return None
+    value = _text(tags, "MakerNote VignettingCorrection")
+    if value is None:
+        return None
+    lowered = value.lower()
+    if lowered in ("auto", "on"):
+        return True
+    if lowered == "off":
+        return False
+    return None
 
 
 def _text(tags: dict[str, Any], key: str) -> str | None:
@@ -135,3 +163,38 @@ def _to_utc(local: str | None, offset: str | None) -> str | None:
     utc = naive.replace(tzinfo=tz).astimezone(UTC)
     timespec = "milliseconds" if utc.microsecond else "seconds"
     return utc.isoformat(timespec=timespec).replace("+00:00", "Z")
+
+
+def _fits_metadata(path: Path) -> ImageMetadata:
+    """FITS 头中的拍摄信息。
+
+    ``DATE-OBS`` 按 FITS 约定为 UTC；``DATE-LOC`` 为本地时间（N.I.N.A. 等会写）。
+    """
+    header = read_header(path)
+    utc = _fits_time(header.text("DATE-OBS"))
+    local = _fits_time(header.text("DATE-LOC")) or utc
+    exposure = header.number("EXPTIME", "EXPOSURE")
+    focal = header.number("FOCALLEN")
+    gain = header.number("ISOSPEED", "GAIN")
+    return ImageMetadata(
+        model=header.text("INSTRUME"),
+        lens=header.text("TELESCOP"),
+        focal_length_mm=focal if focal and focal > 0 else None,
+        exposure_s=exposure if exposure and exposure > 0 else None,
+        iso=int(gain) if gain is not None and gain >= 0 else None,
+        captured_local=local,
+        utc_offset="+00:00" if utc and local == utc else None,
+        captured_utc=utc,
+    )
+
+
+def _fits_time(value: str | None) -> str | None:
+    """``2026-08-12T20:00:12.345`` → ISO 8601（去掉时区标记，秒的小数保留）。"""
+    if not value:
+        return None
+    text = value.strip().rstrip("Z")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=None).isoformat()

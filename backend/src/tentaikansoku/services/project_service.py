@@ -17,8 +17,10 @@ from tentaikansoku.core.errors import TentaikansokuError
 from tentaikansoku.core.io.metadata import read_metadata
 from tentaikansoku.pipeline.alignment import FrameSelectionInput
 from tentaikansoku.pipeline.artifacts import Artifact
+from tentaikansoku.pipeline.background import GradientExclusionsInput
 from tentaikansoku.pipeline.cache import ArtifactCache
-from tentaikansoku.pipeline.frames import SourceFile, SourceList
+from tentaikansoku.pipeline.calibration import CalibrationInput
+from tentaikansoku.pipeline.frames import GroundFramesInput, SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError
 from tentaikansoku.pipeline.meteors import MeteorReviewInput
 from tentaikansoku.pipeline.observer import StepStatus
@@ -38,7 +40,7 @@ from tentaikansoku.pipeline.templates import TEMPLATES, get_template
 from tentaikansoku.services.error_hints import error_hint
 from tentaikansoku.services.errors import ConflictError, InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
-from tentaikansoku.services.events import UserInputPayload
+from tentaikansoku.services.events import JobFinishedPayload, LogPayload, UserInputPayload
 from tentaikansoku.services.models import (
     JobInfo,
     OperatorInfo,
@@ -55,6 +57,7 @@ from tentaikansoku.storage.db import ProjectDB, StepStateRow
 from tentaikansoku.storage.layout import PROJECT_FILE, PROJECT_SUFFIX, ProjectLayout
 from tentaikansoku.storage.project_file import ProjectFile, ProjectFileError, SourceEntry
 from tentaikansoku.storage.recent import RecentProjects
+from tentaikansoku.storage.user_presets import UserPresetEntry, UserPresets, is_user_preset
 
 _INVALID_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _MAX_APPROVED_REVIEWS = 200
@@ -78,10 +81,17 @@ class OpenProject:
 
 
 class ProjectService:
-    def __init__(self, registry: OperatorRegistry, bus: EventBus, recent: RecentProjects) -> None:
+    def __init__(
+        self,
+        registry: OperatorRegistry,
+        bus: EventBus,
+        recent: RecentProjects,
+        user_presets: UserPresets,
+    ) -> None:
         self._registry = registry
         self._bus = bus
         self._recent = recent
+        self.user_presets = user_presets
         self._open: dict[str, OpenProject] = {}
         self._lock = threading.Lock()
 
@@ -93,7 +103,13 @@ class ProjectService:
         ]
 
     def presets(self) -> list[PresetInfo]:
-        return [_preset_info(p) for p in PRESETS.values()]
+        """内置预设在前，用户预设在后（按创建时间）。"""
+        builtin = [_preset_info(p) for p in PRESETS.values()]
+        return builtin + [_user_preset_info(e) for e in self.user_presets.entries()]
+
+    @property
+    def registry(self) -> OperatorRegistry:
+        return self._registry
 
     def operators(self) -> list[OperatorInfo]:
         return [
@@ -183,7 +199,36 @@ class ProjectService:
             self._open[project.id] = project
         self._bus.attach(project.id, db)
         self._recent.add(layout.root, project_file.name)
+        self._recover(project)
         return project
+
+    def _recover(self, project: OpenProject) -> None:
+        """异常退出后的恢复（PRJ-05）：结束残留的任务、清掉未提交的工作目录。
+
+        产物提交是原子的（写完 manifest 再整体改名），已完成的步骤重新运行时直接命中缓存；
+        这里只需让界面不再显示「运行中」的任务，并释放残留的临时文件。
+        """
+        freed = project.cache.purge_workdirs()
+        now = datetime.now(UTC)
+        message = "上次运行时程序异常退出，任务中断；已完成的步骤会命中缓存，重新运行即可继续"
+        for job_id, created_at in project.db.unfinished_jobs():
+            project.db.update_job(
+                job_id, status="failed", finished_at=now.isoformat(), error=message
+            )
+            try:
+                elapsed = (now - datetime.fromisoformat(created_at)).total_seconds()
+            except ValueError:
+                elapsed = 0.0
+            self._bus.publish(
+                project.id,
+                LogPayload(level="warning", msg=message, data={"freed_bytes": freed}),
+                job_id=job_id,
+            )
+            self._bus.publish(
+                project.id,
+                JobFinishedPayload(status="failed", duration_s=max(0.0, elapsed), error=message),
+                job_id=job_id,
+            )
 
     def get(self, project_id: str) -> OpenProject:
         with self._lock:
@@ -220,7 +265,7 @@ class ProjectService:
         try:
             return Graph.build(
                 get_template(project.file.template),
-                merge_params(_preset_params(project.file), project.file.params),
+                merge_params(preset_params(project.file), project.file.params),
                 self._registry,
                 project_inputs=project_inputs(project.file),
             )
@@ -241,7 +286,7 @@ class ProjectService:
     ) -> StepParams:
         """以 ``values`` 替换该步骤参数（缺省字段取预设值），只持久化与预设值不同的项。"""
         op = self._node(project, step_id).operator
-        preset_values = dict(_preset_params(project.file).get(step_id, {}))
+        preset_values = dict(preset_params(project.file).get(step_id, {}))
         try:
             params = op.parse_params({**preset_values, **values})
         except ValidationError as exc:
@@ -264,16 +309,17 @@ class ProjectService:
     # ---------------------------------------------------------------- 预设
     def set_preset(self, project: OpenProject, preset_id: str) -> None:
         """用户选择预设：覆盖全部步骤参数（清空用户覆盖项），此后不再按焦距自动更改。"""
-        preset = self._check_preset(project, preset_id)
+        preset_id, snapshot = self._check_preset(project, preset_id)
         with project.lock:
-            project.file.preset = preset.id
+            project.file.preset = preset_id
+            project.file.preset_params = snapshot
             project.file.preset_auto = False
             project.file.preset_focal_35mm = None
             project.file.params = {}
             project.file.save(project.layout.project_file)
         self._bus.publish(
             project.id,
-            UserInputPayload(kind="preset", summary={"preset": preset.id, "auto": False}),
+            UserInputPayload(kind="preset", summary={"preset": preset_id, "auto": False}),
             actor="user",
         )
 
@@ -288,6 +334,7 @@ class ProjectService:
         with project.lock:
             changed = project.file.preset != preset.id
             project.file.preset = preset.id
+            project.file.preset_params = None
             project.file.preset_focal_35mm = focal_35mm
             project.file.save(project.layout.project_file)
         if changed:
@@ -327,6 +374,28 @@ class ProjectService:
             actor="user",
         )
 
+    def set_template(self, project: OpenProject, template_id: str) -> None:
+        """切换场景模板（如固定机位 → 赤道仪跟踪）。预设换成新模板的默认预设并恢复按焦距推荐；
+        各步骤的手动修改保留（步骤 ID 相同）。"""
+        if template_id not in TEMPLATES or template_id == "demo":
+            raise InvalidRequestError(
+                f"未知模板：{template_id}",
+                message_key="errors.unknown_template",
+                params={"template": template_id},
+            )
+        with project.lock:
+            project.file.template = template_id
+            project.file.preset = DEFAULT_PRESETS.get(template_id)
+            project.file.preset_params = None
+            project.file.preset_auto = True
+            project.file.save(project.layout.project_file)
+        self._bus.publish(
+            project.id,
+            UserInputPayload(kind="template", summary={"template": template_id}),
+            actor="user",
+        )
+        self.auto_preset(project)
+
     def set_review_policy(self, project: OpenProject, policy: ReviewPolicy) -> None:
         with project.lock:
             project.file.review_policy = policy
@@ -335,20 +404,27 @@ class ProjectService:
             project.id, UserInputPayload(kind="review", summary={"policy": policy}), actor="user"
         )
 
-    def _check_preset(self, project: OpenProject, preset_id: str) -> Preset:
+    def _check_preset(
+        self, project: OpenProject, preset_id: str
+    ) -> tuple[str, dict[str, dict[str, Any]] | None]:
+        """返回 ``(预设 ID, 用户预设的参数快照)``；内置预设的快照为 None。"""
+        unknown = InvalidRequestError(
+            f"未知预设：{preset_id}",
+            message_key="errors.unknown_preset",
+            params={"preset": preset_id},
+        )
+        if is_user_preset(preset_id):
+            entry = self.user_presets.get(preset_id)
+            if entry is None or entry.template != project.file.template:
+                raise unknown
+            return entry.id, {step: dict(v) for step, v in entry.params.items()}
         try:
             preset = get_preset(preset_id)
         except KeyError as exc:
-            raise InvalidRequestError(
-                str(exc), message_key="errors.unknown_preset", params={"preset": preset_id}
-            ) from exc
+            raise unknown from exc
         if preset not in presets_for(project.file.template):
-            raise InvalidRequestError(
-                f"预设 {preset_id} 不适用于模板 {project.file.template}",
-                message_key="errors.unknown_preset",
-                params={"preset": preset_id},
-            )
-        return preset
+            raise unknown
+        return preset.id, None
 
     def _node(self, project: OpenProject, step_id: str) -> Any:
         graph = self.graph(project)
@@ -448,10 +524,24 @@ def _first_focal_35mm(sources: list[SourceEntry]) -> float | None:
         return None
 
 
-def _preset_params(project_file: ProjectFile) -> dict[str, dict[str, Any]]:
+def preset_params(project_file: ProjectFile) -> dict[str, dict[str, Any]]:
+    """项目所选预设的参数：用户预设用项目里的快照，内置预设查表。"""
+    if project_file.preset_params is not None:
+        return {step: dict(v) for step, v in project_file.preset_params.items()}
     if project_file.preset is None or project_file.preset not in PRESETS:
         return {}
     return {step: dict(v) for step, v in PRESETS[project_file.preset].params.items()}
+
+
+def _user_preset_info(entry: UserPresetEntry) -> PresetInfo:
+    return PresetInfo(
+        id=entry.id,
+        template=entry.template,
+        title=entry.title,
+        description=entry.description,
+        params={step: dict(v) for step, v in entry.params.items()},
+        builtin=False,
+    )
 
 
 def _preset_info(preset: Preset) -> PresetInfo:
@@ -473,10 +563,21 @@ def project_inputs(project_file: ProjectFile) -> dict[str, Artifact]:
     )
     strokes = MaskStrokesInput(strokes=list(project_file.mask_strokes))
     review = MeteorReviewInput(decisions=dict(project_file.meteor_review))
+    cal = project_file.calibration
+    calibration = CalibrationInput(
+        darks=[SourceFile(**e.model_dump()) for e in cal.darks],
+        flats=[SourceFile(**e.model_dump()) for e in cal.flats],
+        biases=[SourceFile(**e.model_dump()) for e in cal.biases],
+    )
     return {
         "sources": sources,
+        "calibration": calibration,
+        "ground_frames": GroundFramesInput(frames=list(project_file.ground_frames)),
         "selection": selection,
         "mask_strokes": strokes,
+        "gradient_exclusions": GradientExclusionsInput(
+            strokes=list(project_file.gradient_exclusions)
+        ),
         "meteor_review": review,
     }
 

@@ -23,6 +23,14 @@ class SourceEntry(BaseModel):
     mtime_ns: int
 
 
+class CalibrationEntry(BaseModel):
+    """结构化用户输入：暗场、平场、偏置文件（只读引用，参与缓存键）。"""
+
+    darks: list[SourceEntry] = Field(default_factory=list)
+    flats: list[SourceEntry] = Field(default_factory=list)
+    biases: list[SourceEntry] = Field(default_factory=list)
+
+
 class FrameSelection(BaseModel):
     """结构化用户输入（AGENTS.md §11）：剔除的帧与指定的基准帧（帧 ID）。"""
 
@@ -38,15 +46,9 @@ _COORD_MARGIN = 0.25  # 允许笔刷略超出画面，便于涂到边缘
 MeteorDecision = Literal["accept", "reject"]
 
 
-class MaskStroke(BaseModel):
-    """蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。
+class _BrushStroke(BaseModel):
+    """笔刷的一笔。坐标归一化：``x`` 除以宽度、``y`` 除以高度，原点为图像左上角，与分辨率无关。"""
 
-    坐标归一化：``x`` 除以宽度、``y`` 除以高度，原点为图像左上角，与分辨率无关。
-    """
-
-    label: Literal["sky", "ground", "erase"] = Field(
-        description="sky：加天空；ground：加地景；erase：擦除此前笔刷的约束"
-    )
     radius: float = Field(gt=0, le=0.25, description="笔刷半径，占图像宽度的比例")
     points: list[tuple[float, float]] = Field(
         min_length=1, max_length=MAX_STROKE_POINTS, description="笔迹点 (x, y)，归一化坐标"
@@ -61,6 +63,23 @@ class MaskStroke(BaseModel):
         return points
 
 
+class MaskStroke(_BrushStroke):
+    """蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。"""
+
+    label: Literal["sky", "ground", "erase"] = Field(
+        description="sky：加天空；ground：加地景；erase：擦除此前笔刷的约束"
+    )
+
+
+class ExclusionStroke(_BrushStroke):
+    """背景梯度排除区域的一笔（结构化用户输入，algorithms.md §9.1）：画在合成结果上，
+    被覆盖的天空不参与背景取样（星云、银河核心等真实的弥漫光）。"""
+
+    label: Literal["exclude", "erase"] = Field(
+        description="exclude：不在此处取样；erase：擦除此前画的排除区域"
+    )
+
+
 class ProjectFile(BaseModel):
     format_version: int = FORMAT_VERSION
     id: str
@@ -72,11 +91,21 @@ class ProjectFile(BaseModel):
         True, description="预设是否由程序按焦距自动选择（用户手动选过后为 False，不再自动更改）"
     )
     preset_focal_35mm: float | None = Field(None, description="自动推荐预设时依据的等效焦距")
+    preset_params: dict[str, dict[str, Any]] | None = Field(
+        None,
+        description="选用用户预设时复制的参数（项目自包含：预设被删除或换电脑打开都不受影响）",
+    )
     params: dict[str, dict[str, Any]] = Field(
         default_factory=dict, description="步骤 ID → 与预设值不同的参数（用户覆盖项）"
     )
     sources: list[SourceEntry] = Field(
         default_factory=list, description="源文件（只读引用，按文件名排序）"
+    )
+    ground_frames: list[str] = Field(
+        default_factory=list, description="指定的地景帧（帧 ID）；为空表示地景来自序列本身"
+    )
+    calibration: CalibrationEntry = Field(
+        default_factory=CalibrationEntry, description="校准帧（暗场 / 平场 / 偏置）"
     )
     selection: FrameSelection = Field(
         default_factory=lambda: FrameSelection(), description="用户对帧的人工选择"
@@ -95,6 +124,11 @@ class ProjectFile(BaseModel):
         default_factory=list,
         max_length=MAX_STROKES,
         description="天空蒙版的人工修正笔刷（按绘制顺序）",
+    )
+    gradient_exclusions: list[ExclusionStroke] = Field(
+        default_factory=list,
+        max_length=MAX_STROKES,
+        description="背景梯度去除的排除区域笔刷（按绘制顺序）",
     )
 
     def save(self, path: Path) -> None:

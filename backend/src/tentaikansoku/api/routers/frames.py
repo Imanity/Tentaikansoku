@@ -9,15 +9,22 @@ from fastapi.responses import FileResponse
 
 from tentaikansoku.api.errors import ERROR_RESPONSES
 from tentaikansoku.api.schemas import (
+    SetCalibrationRequest,
+    SetGradientExclusionsRequest,
+    SetGroundFramesRequest,
     SetMaskStrokesRequest,
     SetSelectionRequest,
     SetSourcesRequest,
 )
 from tentaikansoku.api.state import State
 from tentaikansoku.services.models import (
+    CalibrationInfo,
     FrameList,
     FrameSelectionInfo,
+    GradientExclusionsInfo,
+    GroundFramesInfo,
     MaskStrokesInfo,
+    ScenarioInfo,
     SourcesInfo,
     StarsInfo,
 )
@@ -41,6 +48,34 @@ def set_sources(project_id: str, body: SetSourcesRequest, state: State) -> Sourc
     return state.frames.set_sources(project, body.paths, prefer_raw=body.prefer_raw)
 
 
+@router.get("/{project_id}/scenario", operation_id="getScenario")
+def get_scenario(project_id: str, state: State) -> ScenarioInfo:
+    """场景识别结果（固定机位 / 赤道仪跟踪 / 全景）与推荐的模板。"""
+    return state.frames.scenario(state.projects.get(project_id))
+
+
+@router.put("/{project_id}/inputs/ground-frames", operation_id="setGroundFrames")
+def set_ground_frames(
+    project_id: str, body: SetGroundFramesRequest, state: State
+) -> GroundFramesInfo:
+    """整体替换指定的地景帧（帧 ID）。帧列表的 ``ground_frames`` 给出当前值。"""
+    project = state.projects.get(project_id)
+    return state.frames.set_ground_frames(project, body.frames)
+
+
+@router.get("/{project_id}/inputs/calibration", operation_id="getCalibration")
+def get_calibration(project_id: str, state: State) -> CalibrationInfo:
+    """校准帧（暗场 / 平场 / 偏置，项目输入 ``project.calibration``）。"""
+    return state.frames.calibration(state.projects.get(project_id))
+
+
+@router.put("/{project_id}/inputs/calibration", operation_id="setCalibration")
+def set_calibration(project_id: str, body: SetCalibrationRequest, state: State) -> CalibrationInfo:
+    """整体替换校准帧（文件或文件夹，只收 RAW）。校准步骤及其下游随之过期。"""
+    project = state.projects.get(project_id)
+    return state.frames.set_calibration(project, body.darks, body.flats, body.biases)
+
+
 @router.get("/{project_id}/frames", operation_id="listFrames")
 def list_frames(project_id: str, state: State) -> FrameList:
     return state.frames.frames(state.projects.get(project_id))
@@ -50,6 +85,21 @@ def list_frames(project_id: str, state: State) -> FrameList:
 def set_selection(project_id: str, body: SetSelectionRequest, state: State) -> FrameSelectionInfo:
     project = state.projects.get(project_id)
     return state.frames.set_selection(project, body.excluded, body.reference)
+
+
+@router.get("/{project_id}/inputs/gradient-exclusions", operation_id="getGradientExclusions")
+def get_gradient_exclusions(project_id: str, state: State) -> GradientExclusionsInfo:
+    """背景梯度去除的排除区域（项目输入 ``project.gradient_exclusions``）。"""
+    return state.frames.gradient_exclusions(state.projects.get(project_id))
+
+
+@router.put("/{project_id}/inputs/gradient-exclusions", operation_id="setGradientExclusions")
+def set_gradient_exclusions(
+    project_id: str, body: SetGradientExclusionsRequest, state: State
+) -> GradientExclusionsInfo:
+    """整体替换排除区域；梯度去除及其下游随之过期。"""
+    project = state.projects.get(project_id)
+    return state.frames.set_gradient_exclusions(project, body.strokes)
 
 
 @router.get("/{project_id}/inputs/mask-strokes", operation_id="getMaskStrokes")

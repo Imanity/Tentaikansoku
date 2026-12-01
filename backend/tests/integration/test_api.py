@@ -73,14 +73,18 @@ def test_create_open_and_recent(client: TestClient, workspace: Path) -> None:
     assert project["template"]["id"] == "fixed"
     steps = [
         "ingest",
+        "calibrate",
         "decode",
         "analyze",
+        "scenario",
         "segment",
         "align",
         "meteors",
         "stack",
         "ground",
         "compose",
+        "gradient",
+        "stars",
         "paste",
         "export",
     ]

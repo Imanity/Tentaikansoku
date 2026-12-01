@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections import Counter
 from collections.abc import Mapping
@@ -17,6 +18,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, Field
 
+from tentaikansoku.core.calibration import CalibrationFrames
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.errors import TentaikansokuError
 from tentaikansoku.core.hotpixels import (
@@ -29,7 +31,9 @@ from tentaikansoku.core.io import load_linear, read_cfa
 from tentaikansoku.core.io.encode import write_jpeg
 from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.artifacts import Artifact
+from tentaikansoku.pipeline.calibration import MasterFrames
 from tentaikansoku.pipeline.frames import (
+    CalibrationFiles,
     DecodeSettings,
     FrameIndex,
     FrameInfo,
@@ -87,10 +91,15 @@ def _decode_one(
     white_balance: WhiteBalance,
     proxy_size: int,
     hot_pixels: HotPixelMap | None,
+    calibration: CalibrationFrames | None = None,
 ) -> ProxyFrame:
     """计算进程中执行：半尺寸解码 → 缩放到代理尺寸 → 保存线性 uint16 与拉伸后的 JPEG。"""
     rgb = load_linear(
-        Path(frame.source), white_balance=white_balance, half_size=True, hot_pixels=hot_pixels
+        Path(frame.source),
+        white_balance=white_balance,
+        half_size=True,
+        hot_pixels=hot_pixels,
+        calibration=calibration,
     )
     h, w = rgb.shape[:2]
     scale = min(1.0, proxy_size / max(h, w))
@@ -161,7 +170,7 @@ def sample_evenly[T](items: list[T], limit: int) -> list[T]:
 
 class DecodeOperator(Operator[DecodeParams]):
     id: ClassVar[str] = "decode"
-    version: ClassVar[int] = 2
+    version: ClassVar[int] = 4  # M5：主校准帧与镜头暗角校正
     title: ClassVar[str] = "解码"
     description: ClassVar[str] = (
         "从序列中检测热像素，把每帧解码为线性数据并生成代理图（RAW 跳过去马赛克的半尺寸快速解码）"
@@ -169,18 +178,24 @@ class DecodeOperator(Operator[DecodeParams]):
         "不占用缓存。"
     )
     params_model = DecodeParams
-    inputs: ClassVar[Mapping[str, type[Artifact]]] = {"frames": FrameIndex}
+    inputs: ClassVar[Mapping[str, type[Artifact]]] = {
+        "frames": FrameIndex,
+        "masters": MasterFrames,
+    }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"proxies": ProxyFrames}
 
     def run(
         self, ctx: OpContext, inputs: Mapping[str, Artifact], params: DecodeParams
     ) -> Mapping[str, Artifact]:
         index = get_input(inputs, "frames", FrameIndex)
+        masters = get_input(inputs, "masters", MasterFrames)
         hot_info = self._detect_hot_pixels(ctx, index, params) if params.hot_pixels else None
+        hot_info = self._merge_dark_hot_pixels(ctx, masters, hot_info)
         hot_map: HotPixelMap | None = None
         if hot_info is not None and hot_info.count:
             coords = np.load(ctx.workdir / hot_info.file)
             hot_map = HotPixelMap(coords, (hot_info.sensor_height, hot_info.sensor_width))
+        cal_files = self._link_masters(ctx, masters)
         ctx.log.info(
             "开始解码",
             frames=len(index.frames),
@@ -196,10 +211,72 @@ class DecodeOperator(Operator[DecodeParams]):
             white_balance=params.white_balance,
             proxy_size=params.proxy_size,
             hot_pixels=hot_map,
+            calibration=masters.frames(),
         )
         ctx.log.info("解码完成", frames=len(proxies))
-        settings = DecodeSettings(white_balance=params.white_balance, hot_pixels=hot_info)
+        settings = DecodeSettings(
+            white_balance=params.white_balance, hot_pixels=hot_info, calibration=cal_files
+        )
         return {"proxies": ProxyFrames(settings=settings, frames=proxies)}
+
+    @staticmethod
+    def _merge_dark_hot_pixels(
+        ctx: OpContext, masters: MasterFrames, detected: HotPixelInfo | None
+    ) -> HotPixelInfo | None:
+        """主暗场中的热像素并入坏点表（两者取并集）。"""
+        if masters.hot_pixels is None or masters.hot_pixel_count == 0:
+            return detected
+        dark = np.load(masters.path(masters.hot_pixels)).astype(np.int32)
+        shape = (masters.sensor_height, masters.sensor_width)
+        if detected is not None and (detected.sensor_height, detected.sensor_width) != shape:
+            return detected
+        if detected is not None and detected.count:
+            dark = np.concatenate([np.load(ctx.workdir / detected.file).astype(np.int32), dark])
+        coords = np.unique(dark, axis=0)
+        np.save(ctx.workdir / _HOT_PIXEL_FILE, coords)
+        ctx.metric("hot_pixel_count", len(coords))
+        ctx.log.info("并入主暗场的热像素", dark=masters.hot_pixel_count, total=len(coords))
+        return HotPixelInfo(
+            file=_HOT_PIXEL_FILE,
+            sensor_width=shape[1],
+            sensor_height=shape[0],
+            count=len(coords),
+            frames=detected.frames if detected is not None else 0,
+        )
+
+    @staticmethod
+    def _link_masters(ctx: OpContext, masters: MasterFrames) -> CalibrationFiles | None:
+        """把主校准帧与暗角增益图硬链接到本产物目录（不同磁盘时复制），下游全分辨率解码从这里读取。"""
+        if masters.frames() is None:
+            return None
+        folder = ctx.workdir / "calibration"
+        folder.mkdir(exist_ok=True)
+        sources: dict[str, str | None] = {
+            "dark": masters.dark.file if masters.dark else None,
+            "bias": masters.bias.file if masters.bias else None,
+            "flat": masters.flat.file if masters.flat else None,
+            "vignetting": masters.vignetting,
+        }
+        files: dict[str, str | None] = {}
+        for kind, name in sources.items():
+            if name is None:
+                files[kind] = None
+                continue
+            target = folder / f"{kind}.npy"
+            try:
+                os.link(masters.path(name), target)
+            except OSError:
+                shutil.copyfile(masters.path(name), target)
+            files[kind] = f"calibration/{kind}.npy"
+        ctx.log.info("使用校准", **{k: v is not None for k, v in files.items()})
+        return CalibrationFiles(
+            sensor_width=masters.sensor_width,
+            sensor_height=masters.sensor_height,
+            dark=files["dark"],
+            bias=files["bias"],
+            flat=files["flat"],
+            vignetting=files["vignetting"],
+        )
 
     def _detect_hot_pixels(
         self, ctx: OpContext, index: FrameIndex, params: DecodeParams

@@ -50,3 +50,11 @@ export function neighbour(frames: readonly FrameEntry[], current: string | null,
 export function flagLabels(t: TFunction, flags: readonly QualityFlag[]): string {
   return flags.map((f) => t(`quality.flags.${f}`)).join('；');
 }
+
+/** 切换一帧是否为指定的地景帧（返回排序后的新列表）。 */
+export function toggleGround(groundFrames: readonly string[], frameId: string): string[] {
+  const set = new Set(groundFrames);
+  if (set.has(frameId)) set.delete(frameId);
+  else set.add(frameId);
+  return [...set].sort();
+}

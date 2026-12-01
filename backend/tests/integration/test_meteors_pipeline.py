@@ -138,9 +138,10 @@ def test_meteors_are_rejected_from_stack_and_pasted(client: TestClient, workspac
     sky = _image(root, steps["stack"]["cache_key"])
     final = _image(root, steps["paste"]["cache_key"])
     composed = _image(root, steps["compose"]["cache_key"])
+    before_paste = _image(root, steps["stars"]["cache_key"])
     # 贴回后的结果在流星处明显更亮；合成图的天空就是天空堆栈
     for seg, _ in meteor_segments:
-        lifted = _line_mean(final, seg) - _line_mean(composed, seg)
+        lifted = _line_mean(final, seg) - _line_mean(before_paste, seg)
         assert lifted > 0.05
         assert abs(_line_mean(sky, seg) - _line_mean(composed, seg)) < 0.02
 
@@ -157,7 +158,7 @@ def test_meteors_are_rejected_from_stack_and_pasted(client: TestClient, workspac
     assert run_and_wait(client, pid, timeout=240)["status"] == "done"
     steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
     final = _image(root, steps["paste"]["cache_key"])
-    assert abs(_line_mean(final, rejected_seg) - _line_mean(composed, rejected_seg)) < 0.01
+    assert abs(_line_mean(final, rejected_seg) - _line_mean(before_paste, rejected_seg)) < 0.01
     listing = client.get(f"/api/projects/{pid}/meteors").json()
     entry = next(c for c in listing["candidates"] if c["id"] == rejected["id"])
     assert (entry["decision"], entry["accepted"]) == ("reject", False)

@@ -10,25 +10,35 @@ import numpy as np
 
 from tentaikansoku.core.io import source_kind
 from tentaikansoku.pipeline.alignment import TransformSet
-from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, ProxyFrames
+from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, ProxyFrames, ScenarioResult
 from tentaikansoku.pipeline.segmentation import SkyMask
 from tentaikansoku.services.artifact_reader import ArtifactReader
 from tentaikansoku.services.errors import InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.events import UserInputPayload
 from tentaikansoku.services.models import (
+    CalibrationInfo,
     FrameAlignmentInfo,
     FrameEntry,
     FrameList,
     FrameQualityInfo,
     FrameSelectionInfo,
+    GradientExclusionsInfo,
+    GroundFramesInfo,
     MaskStrokesInfo,
+    ScenarioInfo,
     SourceFileInfo,
     SourcesInfo,
     StarsInfo,
 )
 from tentaikansoku.services.project_service import OpenProject, ProjectService
-from tentaikansoku.storage.project_file import FrameSelection, MaskStroke, SourceEntry
+from tentaikansoku.storage.project_file import (
+    CalibrationEntry,
+    ExclusionStroke,
+    FrameSelection,
+    MaskStroke,
+    SourceEntry,
+)
 
 MAX_SOURCES = 10_000
 MAX_STROKE_POINTS_TOTAL = 100_000
@@ -52,43 +62,7 @@ class FrameService:
 
         ``prefer_raw`` 为 True 时，同一文件夹中同名（不同扩展名）的 RAW 与 JPEG / TIFF 只保留 RAW。
         """
-        found: dict[str, Path] = {}
-        for raw in paths:
-            path = Path(raw).expanduser()
-            if path.is_dir():
-                try:
-                    candidates = [c for c in path.iterdir() if c.is_file() and source_kind(c)]
-                except OSError as exc:
-                    raise InvalidRequestError(
-                        str(exc), message_key="errors.directory_unreadable", params={"path": raw}
-                    ) from exc
-            elif path.is_file():
-                if source_kind(path) is None:
-                    raise InvalidRequestError(
-                        f"不支持的文件类型：{path.name}",
-                        message_key="errors.unsupported_file",
-                        params={"path": raw},
-                    )
-                candidates = [path]
-            else:
-                raise InvalidRequestError(
-                    f"路径不存在：{raw}", message_key="errors.path_not_found", params={"path": raw}
-                )
-            for candidate in candidates:
-                resolved = candidate.resolve()
-                found[os.path.normcase(str(resolved))] = resolved
-        if len(found) > MAX_SOURCES:
-            raise InvalidRequestError(
-                f"源文件过多：{len(found)}",
-                message_key="errors.too_many_sources",
-                params={"count": len(found), "max": MAX_SOURCES},
-            )
-        files = _prefer_raw(list(found.values())) if prefer_raw else list(found.values())
-        files.sort(key=lambda p: (p.name.lower(), str(p).lower()))
-        entries = []
-        for f in files:
-            st = f.stat()
-            entries.append(SourceEntry(path=str(f), size=st.st_size, mtime_ns=st.st_mtime_ns))
+        entries = _expand_sources(paths, prefer_raw=prefer_raw)
         with project.lock:
             project.file.sources = entries
             project.file.save(project.layout.project_file)
@@ -103,6 +77,81 @@ class FrameService:
         # 按第一张照片的等效焦距推荐预设（用户手动选过预设时不变）
         self._projects.auto_preset(project)
         return info
+
+    # ---------------------------------------------------------------- 场景识别
+    def scenario(self, project: OpenProject) -> ScenarioInfo:
+        resolved = self._reader.snapshot(project).resolve("scenario", "scenario")
+        info = ScenarioInfo(current_template=project.file.template)
+        result = resolved.artifact
+        if isinstance(result, ScenarioResult):
+            scene = result.scene if result.scene in ("fixed", "tracking", "panorama") else "unknown"
+            info = ScenarioInfo(
+                scene=scene,
+                confidence=result.confidence,
+                reasons=list(result.reasons),
+                recommended_template=result.recommended_template,
+                current_template=project.file.template,
+                fresh=resolved.fresh,
+                star_motion_px=result.star_motion_px,
+                ground_shift_px=result.ground_shift_px,
+            )
+        return info
+
+    # ---------------------------------------------------------------- 地景帧
+    def set_ground_frames(self, project: OpenProject, frames: list[str]) -> GroundFramesInfo:
+        """整体替换指定的地景帧（STK-11）；地景堆栈（跟踪模式下还有天地分离与天空堆栈）随之过期。"""
+        for fid in frames:
+            if not FRAME_ID.match(fid):
+                raise InvalidRequestError(
+                    f"帧 ID 不合法：{fid}",
+                    message_key="errors.invalid_frame_id",
+                    params={"id": fid},
+                )
+        unique = sorted(set(frames))
+        with project.lock:
+            project.file.ground_frames = unique
+            project.file.save(project.layout.project_file)
+        self._bus.publish(
+            project.id,
+            UserInputPayload(kind="ground_frames", summary={"frames": len(unique)}),
+            actor="user",
+        )
+        return GroundFramesInfo(frames=unique)
+
+    # ---------------------------------------------------------------- 校准帧
+    def calibration(self, project: OpenProject) -> CalibrationInfo:
+        cal = project.file.calibration
+        return CalibrationInfo(
+            darks=_sources_info(cal.darks).files,
+            flats=_sources_info(cal.flats).files,
+            biases=_sources_info(cal.biases).files,
+        )
+
+    def set_calibration(
+        self, project: OpenProject, darks: list[str], flats: list[str], biases: list[str]
+    ) -> CalibrationInfo:
+        """整体替换校准帧（只收 RAW）。校准步骤及其下游随之过期。"""
+        entry = CalibrationEntry(
+            darks=_expand_sources(darks, prefer_raw=True, raw_only=True),
+            flats=_expand_sources(flats, prefer_raw=True, raw_only=True),
+            biases=_expand_sources(biases, prefer_raw=True, raw_only=True),
+        )
+        with project.lock:
+            project.file.calibration = entry
+            project.file.save(project.layout.project_file)
+        self._bus.publish(
+            project.id,
+            UserInputPayload(
+                kind="calibration",
+                summary={
+                    "darks": len(entry.darks),
+                    "flats": len(entry.flats),
+                    "biases": len(entry.biases),
+                },
+            ),
+            actor="user",
+        )
+        return self.calibration(project)
 
     # ---------------------------------------------------------------- 选择
     def set_selection(
@@ -161,6 +210,38 @@ class FrameService:
         )
         return self.mask_strokes(project)
 
+    # ---------------------------------------------------------------- 梯度排除区域
+    def gradient_exclusions(self, project: OpenProject) -> GradientExclusionsInfo:
+        return GradientExclusionsInfo(strokes=list(project.file.gradient_exclusions))
+
+    def set_gradient_exclusions(
+        self, project: OpenProject, strokes: list[ExclusionStroke]
+    ) -> GradientExclusionsInfo:
+        """以 ``strokes`` 整体替换梯度排除区域（项目输入 ``project.gradient_exclusions``）。"""
+        total = sum(len(s.points) for s in strokes)
+        if total > MAX_STROKE_POINTS_TOTAL:
+            raise InvalidRequestError(
+                f"笔迹点太多：{total}",
+                message_key="errors.too_many_stroke_points",
+                params={"count": total, "max": MAX_STROKE_POINTS_TOTAL},
+            )
+        with project.lock:
+            project.file.gradient_exclusions = list(strokes)
+            project.file.save(project.layout.project_file)
+        self._bus.publish(
+            project.id,
+            UserInputPayload(
+                kind="gradient_exclusions",
+                summary={
+                    "strokes": len(strokes),
+                    "points": total,
+                    "exclude": sum(s.label == "exclude" for s in strokes),
+                },
+            ),
+            actor="user",
+        )
+        return self.gradient_exclusions(project)
+
     # ---------------------------------------------------------------- 帧列表
     def frames(self, project: OpenProject) -> FrameList:
         snap = self._reader.snapshot(project)
@@ -182,6 +263,7 @@ class FrameService:
             decoded=decode.fresh,
             analyzed=analyze.fresh,
             aligned=align.fresh,
+            ground_frames=list(project.file.ground_frames),
         )
         if not isinstance(index, FrameIndex):
             return result
@@ -294,3 +376,49 @@ def _sources_info(entries: list[SourceEntry]) -> SourcesInfo:
         files=[SourceFileInfo(path=e.path, name=Path(e.path).name, size=e.size) for e in entries],
         total_size=sum(e.size for e in entries),
     )
+
+
+def _expand_sources(
+    paths: list[str], *, prefer_raw: bool, raw_only: bool = False
+) -> list[SourceEntry]:
+    """文件或文件夹（不递归）展开为源文件条目，按文件名排序。``raw_only`` 时只保留 RAW。"""
+    found: dict[str, Path] = {}
+    for raw in paths:
+        path = Path(raw).expanduser()
+        if path.is_dir():
+            try:
+                candidates = [c for c in path.iterdir() if c.is_file() and source_kind(c)]
+            except OSError as exc:
+                raise InvalidRequestError(
+                    str(exc), message_key="errors.directory_unreadable", params={"path": raw}
+                ) from exc
+        elif path.is_file():
+            if source_kind(path) is None:
+                raise InvalidRequestError(
+                    f"不支持的文件类型：{path.name}",
+                    message_key="errors.unsupported_file",
+                    params={"path": raw},
+                )
+            candidates = [path]
+        else:
+            raise InvalidRequestError(
+                f"路径不存在：{raw}", message_key="errors.path_not_found", params={"path": raw}
+            )
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            found[os.path.normcase(str(resolved))] = resolved
+    if len(found) > MAX_SOURCES:
+        raise InvalidRequestError(
+            f"源文件过多：{len(found)}",
+            message_key="errors.too_many_sources",
+            params={"count": len(found), "max": MAX_SOURCES},
+        )
+    files = _prefer_raw(list(found.values())) if prefer_raw else list(found.values())
+    if raw_only:
+        files = [f for f in files if source_kind(f) == "raw"]
+    files.sort(key=lambda p: (p.name.lower(), str(p).lower()))
+    entries = []
+    for f in files:
+        st = f.stat()
+        entries.append(SourceEntry(path=str(f), size=st.st_size, mtime_ns=st.st_mtime_ns))
+    return entries

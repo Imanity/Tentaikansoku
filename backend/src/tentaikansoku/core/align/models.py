@@ -114,8 +114,8 @@ def refine_rotation_sequence(
             res = np.stack([x - p.ref[:, 0], y - p.ref[:, 1]], axis=1).ravel()
             out[offsets[i] : offsets[i + 1]] = np.nan_to_num(res, nan=1e3)
         out[n_obs] = (params[0] - 1.0) / _FOCAL_PRIOR
-        out[n_obs + 1] = params[1] / _K_PRIOR
-        out[n_obs + 2] = params[2] / _K_PRIOR
+        out[n_obs + 1] = (params[1] - camera.k1) / _K_PRIOR  # 先验以初值为中心（如 lensfun）
+        out[n_obs + 2] = (params[2] - camera.k2) / _K_PRIOR
         return out
 
     sparsity = lil_matrix((n_obs + 3, x0.size), dtype=np.int8)

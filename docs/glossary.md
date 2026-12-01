@@ -35,11 +35,14 @@
 | 半高全宽 | FWHM | 星点轮廓的半峰全宽，衡量锐度 / 视宁度 |
 | 离心率 | eccentricity | 星点椭圆程度，衡量拖线 |
 | 校准帧 | calibration frames | 暗场 dark、平场 flat、偏置 bias |
-| 主校准帧 | master dark / flat / bias | 多张校准帧合并后的结果 |
+| 主校准帧 | master dark / flat / bias | 多张校准帧合并后的结果（`calibrate` 步骤生成，`MasterFrames`）；在 RAW 去马赛克前减暗场、除平场 |
+| 归一化平场 | normalized flat | 主平场减偏置后，每个 2×2 Bayer 相位分别除以画面中央的均值，得到逐像素增益 |
 | 热像素 | hot pixel | 传感器上异常亮的像素；位置固定，长曝光、高温时增多 |
 | 暖像素 | warm pixel | 只比周围略亮的热像素：单帧里埋在噪声中，多帧合并后显出 |
 | 坏点表 | hot pixel map | `decode` 检测出的热像素 / 暗点坐标（传感器方向），全分辨率解码时在去马赛克前修复 |
 | 暗角 | vignetting | 画面四周变暗 |
+| 镜头校正 / lensfun | lens correction | 按 EXIF 在 lensfun 数据库中查镜头：暗角增益图在解码时相乘，畸变换算为对齐的 `k1` / `k2` 初值（ADR-0009） |
+| 暗角增益图 | vignetting gain map | 低分辨率的逐像素校正倍数（中心为 1，四角大于 1），解码时放大到全分辨率相乘 |
 | 去马赛克 | demosaicing | 由 Bayer / X-Trans CFA 原始数据重建 RGB |
 | CFA | color filter array | 传感器上的彩色滤镜阵列 |
 | 线性数据 | linear data | 像素值与光强成正比、未经 gamma / 拉伸的数据 |
@@ -59,6 +62,11 @@
 | 九宫格检查图 | corner inspector | 四角、四边中点与中心的 100% 裁切拼图，用来检查全画面星点形状 |
 | 梯度 / 光污染去除 | gradient removal | 去除天空背景的低频亮度变化 |
 | 缩星 | star reduction | 减小星点尺寸与亮度，突出银河结构 |
+| 背景模型 | background model | 天空中低频的背景（光污染、天光、残余暗角），由网格样本拟合的低阶多项式或 RBF；去除背景梯度时从天空中减去 |
+| 取样格 | background sample | 背景模型的网格样本；高于模型的格（银河、星团）被剔除，紧挨地平线的格保留 |
+| 排除区域 | gradient exclusion | 用户在取样格预览上涂抹、不参与背景取样的区域（星云、银河核心；项目输入 `project.gradient_exclusions`） |
+| 白顶帽 | white top-hat | 图像减去其开运算，只留下比结构元小的亮结构（星点）；缩星用它做星点蒙版 |
+| 质量加权 | quality weighting | 天空堆栈时按各帧背景噪声（及星点锐度）给权重，薄云、天光变亮的帧贡献小 |
 | 去星图 | starless | 去掉星点后的图像 |
 | 流星贴回 | meteor paste-back | 将各帧中的流星合成到最终图像上 |
 | 瞬态目标 | transient | 只在个别帧出现的目标：流星、飞机、卫星 |
@@ -70,6 +78,9 @@
 | 局部噪声 σ | local noise | 逐块估计的残差噪声水平；流星检测的阈值以它为单位，光害区不会因噪声大而误检 |
 | 星轨 | star trails | 不对齐、取最大值叠加得到的星点轨迹 |
 | 跟踪 / 赤道仪 | tracking / equatorial mount | 随天球转动以抵消周日运动的拍摄方式 |
+| 地景帧 | ground frame | 指定用来合成地景的帧（项目输入 `project.ground_frames`，帧视图中按 G）：蓝调时刻的低 ISO 地景，或跟踪拍摄前后未跟踪拍的那几张 |
+| 地景运动（跟踪） | tracked ground motion | 跟踪拍摄时地景随相机转动在各帧中的平移；天空堆栈按它移动蒙版，移动的地景不进入天空 |
+| 场景识别 | scenario detection | 由星点运动、地景运动与画面跳变判断固定机位 / 跟踪 / 全景并推荐模板（`scenario` 步骤，PRE-09） |
 | 全景拼接 | panorama stitching | 多面板合成为大视场图像 |
 | 投影 | projection | 球面（等距柱状）、柱面、直线、立体（小行星）、墨卡托等 |
 | 接缝 | seam | 相邻面板重叠区内的拼接分界 |
@@ -78,7 +89,10 @@
 | 算子 | Operator | 管线中的处理单元（见 ADR-0003） |
 | 产物 | Artifact | 算子的有类型输出，按内容寻址缓存 |
 | 用户输入 / 项目输入 | user input / project input | 人工操作的结构化记录（源文件、剔除、指定基准帧、笔刷、审核等）。在模板中以 `project.<名称>` 引用，内容哈希参与缓存键 |
-| 场景模板 | PipelineTemplate | fixed / tracking / panorama / startrail |
+| 场景模板 | PipelineTemplate | fixed / tracking（已实现）/ panorama / startrail |
+| 可选输入 | optional input | 算子声明、模板可以不接的输入（`Operator.optional_inputs`）；没接时不进入缓存键（ADR-0010） |
 | 预设 | preset | 模板 + 跨步骤参数覆盖 |
+| 自定义预设 | user preset | 用户把当前生效参数存成的预设（ID 前缀 `user_`），可导出 / 导入 JSON；选用时参数快照进 project.json |
+| FITS | Flexible Image Transport System | 天文图像格式；按线性数据导入，单通道 + `BAYERPAT` 时去马赛克 |
 | 审核检查点 | review checkpoint | 低置信度时请求用户确认的暂停点（`needs_review`） |
 | DZI | Deep Zoom Image | 大图金字塔瓦片格式，供 OpenSeadragon 使用 |

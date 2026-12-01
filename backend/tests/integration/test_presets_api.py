@@ -1,4 +1,5 @@
-"""M3：预设——按焦距自动推荐、用户选择后覆盖全部步骤参数、参数「已修改」相对预设判断。"""
+"""预设——按焦距自动推荐、用户选择后覆盖全部步骤参数、参数「已修改」相对预设判断（M3）；
+自定义预设的保存、选用、导出 / 导入、删除（M5，CFG-04）。"""
 
 from __future__ import annotations
 
@@ -111,3 +112,78 @@ def test_legacy_project_gets_preset_on_open(client: TestClient, workspace: Path)
     )
     summary = client.post("/api/projects/open", json={"path": str(root)}).json()
     assert (summary["preset"], summary["preset_auto"]) == ("fixed_standard", True)
+
+
+def _params(client: TestClient, pid: str, step: str) -> dict[str, object]:
+    values: dict[str, object] = client.get(f"/api/projects/{pid}/steps/{step}/params").json()[
+        "values"
+    ]
+    return values
+
+
+def test_save_select_export_import_delete(client: TestClient, workspace: Path) -> None:
+    first = create_project(client, workspace, name="甲", template=None)["id"]
+    client.put(f"/api/projects/{first}/preset", json={"preset": "fixed_wide"})
+    stars = _params(client, first, "stars")
+    client.put(f"/api/projects/{first}/steps/stars/params", json={**stars, "strength": 0.7})
+    saved = client.post(
+        f"/api/projects/{first}/presets", json={"title": "  我的银河  ", "description": "强缩星"}
+    )
+    assert saved.status_code == 200, saved.text
+    preset = saved.json()
+    assert preset["id"].startswith("user_")
+    assert (preset["title"], preset["builtin"]) == ("我的银河", False)
+    # 生效参数 = 所选预设（广角：对齐估计畸变）+ 用户修改
+    assert preset["params"]["stars"] == {"strength": 0.7}
+    assert preset["params"]["align"]["fit_distortion"] is True
+    listed = client.get("/api/presets").json()
+    assert [p["builtin"] for p in listed][-1] is False
+
+    # 另一个项目选用：参数生效，且快照写进 project.json
+    second = create_project(client, workspace, name="乙", template=None)
+    sid = second["id"]
+    assert (
+        client.put(f"/api/projects/{sid}/preset", json={"preset": preset["id"]}).status_code == 200
+    )
+    assert _params(client, sid, "stars")["strength"] == 0.7
+    file = json.loads((Path(second["path"]) / "project.json").read_text(encoding="utf-8"))
+    assert file["preset_params"]["stars"] == {"strength": 0.7}
+
+    exported = client.get(f"/api/presets/{preset['id']}/export").json()
+    assert exported["format"] == "tentaikansoku.preset"
+    assert client.delete(f"/api/presets/{preset['id']}").status_code == 204
+    assert all(p["id"] != preset["id"] for p in client.get("/api/presets").json())
+    # 预设删除后，已选用它的项目不受影响
+    assert _params(client, sid, "stars")["strength"] == 0.7
+
+    imported = client.post("/api/presets/import", json=exported).json()
+    assert imported["id"] != preset["id"]
+    assert imported["params"] == preset["params"]
+    built_in = client.get("/api/presets/fixed_wide/export").json()
+    assert built_in["params"]["stars"] == {"strength": 0.4}
+
+
+def test_invalid_presets_are_rejected(client: TestClient, workspace: Path) -> None:
+    base = {"format": "tentaikansoku.preset", "version": 1, "template": "fixed", "title": "x"}
+
+    def key(resp_json: dict[str, dict[str, str]]) -> str:
+        return resp_json["error"]["message_key"]
+
+    bad_step = client.post("/api/presets/import", json={**base, "params": {"nope": {}}})
+    assert key(bad_step.json()) == "errors.unknown_step"
+    bad_name = client.post("/api/presets/import", json={**base, "params": {"stars": {"zz": 1}}})
+    assert key(bad_name.json()) == "errors.invalid_params"
+    bad_value = client.post(
+        "/api/presets/import", json={**base, "params": {"stars": {"strength": 5}}}
+    )
+    assert key(bad_value.json()) == "errors.invalid_params"
+    bad_template = client.post("/api/presets/import", json={**base, "template": "nope"})
+    assert key(bad_template.json()) == "errors.unknown_template"
+    newer = client.post("/api/presets/import", json={**base, "version": 9})
+    assert key(newer.json()) == "errors.invalid_preset_file"
+    assert client.post("/api/presets/import", json={**base, "format": "other"}).status_code == 422
+    assert key(client.delete("/api/presets/fixed_wide").json()) == "errors.preset_builtin"
+    assert client.delete("/api/presets/user_000000000000").status_code == 404
+    pid = create_project(client, workspace, template=None)["id"]
+    unknown = client.put(f"/api/projects/{pid}/preset", json={"preset": "user_000000000000"})
+    assert key(unknown.json()) == "errors.unknown_preset"

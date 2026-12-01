@@ -1,6 +1,6 @@
 # 系统架构
 
-> v0.1 · 2026-11-29。决策理由见 [adr/](adr/)。算法细节见 [design/algorithms.md](../design/algorithms.md)。
+> v0.2 · 2026-12-01（M5：§3.1 可选输入与新产物、§4 用户预设、§6 API 按实现更新）。v0.1 · 2026-11-29。决策理由见 [adr/](adr/)。算法细节见 [design/algorithms.md](../design/algorithms.md)。
 
 ## 1. 总览
 
@@ -49,10 +49,10 @@
 
 | 抽象 | 说明 |
 |---|---|
-| `Operator[P]` | 处理单元。类属性：`id`、`version`、`Params`（Pydantic 模型）、`inputs` / `outputs`（产物类型声明）。方法：`run(ctx, inputs, params) -> outputs` |
-| `Artifact` | 有类型的产物：`FrameIndex`、`ProxyFrames`、`FrameAnalysis`（M1）、`SkyMask`、`TransformSet`、`MeteorCandidates` 与 `MeteorLayer`（M4）、`ImageLayer`、`Panorama`… 元数据写入缓存目录的 `manifest.json`，数据文件放在同一产物目录 |
-| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.selection`、`project.mask_strokes`、`project.meteor_review`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
-| `PipelineTemplate` | 场景模板（fixed / tracking / panorama / startrail）：定义步骤节点与连线 |
+| `Operator[P]` | 处理单元。类属性：`id`、`version`、`Params`（Pydantic 模型）、`inputs` / `outputs`（产物类型声明）、`optional_inputs`（M5：模板可以不接的输入，算子用 `get_optional_input()` 读取；建图时要求「必需 ⊆ 给出 ⊆ 声明」）。方法：`run(ctx, inputs, params) -> outputs` |
+| `Artifact` | 有类型的产物：`FrameIndex`、`ProxyFrames`、`FrameAnalysis`（M1）、`SkyMask`、`TransformSet`、`MeteorCandidates` 与 `MeteorLayer`（M4）、`MasterFrames`（主校准帧与镜头校正）与 `ScenarioResult`（M5）、`ImageLayer`、`Panorama`… 元数据写入缓存目录的 `manifest.json`，数据文件放在同一产物目录 |
+| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、（M5）校准帧、地景帧、梯度排除区域、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.calibration`、`project.ground_frames`、`project.selection`、`project.mask_strokes`、`project.gradient_exclusions`、`project.meteor_review`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
+| `PipelineTemplate` | 场景模板（fixed / tracking 已实现；panorama / startrail 规划中）：定义步骤节点与连线 |
 | `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 项目输入。`plan(None)` 表示运行全部步骤（「运行」按钮的默认行为；同级分支如 decode 与 analyze 都会执行） |
 | `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入引用（上游 key/输出名，或 project/名称/内容哈希）, 分辨率级别)` |
 | `Executor` | 按拓扑序执行到目标节点；命中缓存即跳过；推送状态事件 |
@@ -110,7 +110,7 @@ class AlignOperator(Operator[AlignParams]):
 
 ```
 银河0815.tkproj/
-├── project.json        # 格式版本、模板、参数覆盖、源文件（绝对路径 + 大小 + mtime_ns）、帧选择（剔除 / 基准帧）、蒙版笔刷（归一化坐标的矢量笔迹）、预设与暂停策略、审核通过的结果（缓存键）—— 人可读、可 diff
+├── project.json        # 格式版本、模板、参数覆盖、源文件（绝对路径 + 大小 + mtime_ns）、校准帧、地景帧、帧选择（剔除 / 基准帧）、蒙版笔刷与梯度排除区域（归一化坐标的矢量笔迹）、流星审核、预设（用户预设时含参数快照）与暂停策略、审核通过的结果（缓存键）—— 人可读、可 diff
 ├── project.db          # SQLite（标准库 sqlite3，WAL）：事件日志、步骤状态、任务记录（帧元数据与质量指标在产物中）
 ├── inputs/             # 用户输入的大体积部分（预留；M3 的蒙版笔刷是矢量，体积小，直接存在 project.json）—— 权威数据，非缓存
 ├── cache/
@@ -126,12 +126,13 @@ class AlignOperator(Operator[AlignParams]):
 步骤状态推导（无需额外存储）：当前参数的缓存键在缓存中存在 → `done`；`step_state` 记录了同键的失败 / 取消 → `failed` / `cancelled`；曾运行过但键已变 → `stale`；否则 `idle`。任务进行中以实时状态覆盖。
 
 - 源文件**只引用不复制**；大小 / mtime 在添加时记录并参与缓存键。打开项目时自动校验文件变化尚未实现（需重新添加源文件夹）。
-- `cache/` 可安全清空；`project.json` + `project.db` + `inputs/` 足以完整复现。
+- `cache/` 可安全清空（M5：「缓存」对话框按类清理，见 `services/cache_service.py`）；`project.json` + `project.db` + `inputs/` 足以完整复现。
+- **崩溃恢复**（M5，PRJ-05）：打开项目时，把 `project.db` 中残留的未结束任务标为失败并发布说明，删除 `cache/artifacts/.tmp/` 中未提交的工作目录。产物提交是原子的，已完成的步骤重新运行时直接命中缓存。
 - `project.json` 带 `format_version`，加载时按版本迁移。
 
 ### 4.2 全局配置
 
-用户配置目录（Windows：`%APPDATA%/Tentaikansoku/`）：`settings.json`（内存上限、并行度、默认缓存位置、语言、主题）、最近项目列表、自定义预设、（M7）模型缓存。
+用户配置目录（Windows：`%APPDATA%/Tentaikansoku/`）：`settings.json`（内存上限、并行度、默认缓存位置、语言、主题）、最近项目列表、自定义预设（M5：`user_presets.json`，`storage/user_presets.py`）、（M7）模型缓存。
 
 ## 5. 任务执行与事件
 
@@ -210,6 +211,15 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 | GET | `/projects/{pid}/meteors` | 流星候选（M4）：分类、置信度、几何（全分辨率基准帧坐标）、裁剪图地址、人工审核结果与生效的接受状态；`fresh` 表示是否为当前参数下的识别结果 |
 | GET | `/projects/{pid}/meteors/{key}/crops/{id}.jpg` | 候选裁剪图（按产物缓存键长期缓存） |
 | GET / PUT | `/projects/{pid}/inputs/meteor-review` | 流星审核（M4）：`{decisions: {候选 ID: accept / reject}}`；PUT 整体替换，发布 `user.input` 事件，只让流星贴回与导出过期 |
+| POST | `/projects/{pid}/presets` | 把项目当前的生效参数存为用户预设（M5，CFG-04）：`{title, description}` |
+| DELETE | `/presets/{id}` | 删除用户预设（内置预设返回 400 `errors.preset_builtin`） |
+| GET / POST | `/presets/{id}/export`、`/presets/import` | 导出 / 导入预设 JSON（`format = tentaikansoku.preset`，按各算子参数模型校验） |
+| PUT | `/projects/{pid}/template` | 切换场景模板（M5）：同时换用该模板的默认预设 |
+| GET | `/projects/{pid}/scenario` | 场景识别结果（M5，PRE-09）：场景、置信度、理由、推荐模板、当前模板、是否为当前参数下的结果 |
+| GET / PUT | `/projects/{pid}/inputs/calibration` | 校准帧（M5，IMP-07）：`{darks, flats, biases}` 为文件或文件夹路径，只收 RAW；返回各类文件列表与大小 |
+| PUT | `/projects/{pid}/inputs/ground-frames` | 地景帧（M5，STK-11）：`{frames: [帧 ID]}`；当前值在帧列表的 `ground_frames` |
+| GET / PUT | `/projects/{pid}/inputs/gradient-exclusions` | 梯度排除区域（M5）：`{strokes: [{label: exclude / erase, radius, points}]}`，形式同蒙版笔刷；只让梯度去除及下游过期 |
+| GET / POST | `/projects/{pid}/cache`、`/projects/{pid}/cache/clean` | 缓存占用（在用 / 不再使用 / 瓦片 / 临时文件）与清理（M5，PRJ-06）：`{scope: unused / tiles / all}`；有任务运行时 409 |
 
 规划中：
 

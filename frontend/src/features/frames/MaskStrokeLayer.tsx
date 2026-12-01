@@ -7,17 +7,22 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { MaskStroke, MaskStrokeLabel } from '@/api/types';
 import { type OverlayContext, useViewerOverlay } from '@/features/viewer/viewerOverlay';
 
 import classes from './MaskStrokeLayer.module.css';
-import { drawStrokes, type Point, shouldAppend, toNormalized } from './maskStrokes';
+import {
+  type BrushStroke,
+  drawStrokes,
+  type Point,
+  shouldAppend,
+  toNormalized,
+} from './maskStrokes';
 
-interface MaskStrokeLayerProps {
-  strokes: readonly MaskStroke[];
-  tool: MaskStrokeLabel;
+interface MaskStrokeLayerProps<L extends string> {
+  strokes: readonly BrushStroke<L>[];
+  tool: L;
   radius: number;
-  onStroke: (stroke: MaskStroke) => void;
+  onStroke: (stroke: BrushStroke<L>) => void;
 }
 
 const WHEEL_ZOOM = 1.2;
@@ -31,8 +36,8 @@ function wheelZoomFactor(e: WheelEvent): number {
 
 function paint(
   canvas: HTMLCanvasElement | null,
-  strokes: readonly MaskStroke[],
-  current: MaskStroke | null,
+  strokes: readonly BrushStroke[],
+  current: BrushStroke | null,
   width: number,
   height: number,
 ): void {
@@ -41,20 +46,20 @@ function paint(
   drawStrokes(ctx, current ? [...strokes, current] : strokes, width, height);
 }
 
-/** 蒙版笔刷编辑层（DeepZoomImage 的子组件）：随视口缩放平移的笔刷画布 + 指针接管。 */
-export function MaskStrokeLayer(props: MaskStrokeLayerProps) {
+/** 笔刷编辑层（DeepZoomImage 的子组件）：随视口缩放平移的笔刷画布 + 指针接管。 */
+export function MaskStrokeLayer<L extends string>(props: MaskStrokeLayerProps<L>) {
   const context = useViewerOverlay();
   return context ? <StrokeCanvas context={context} {...props} /> : null;
 }
 
 /** 左键涂抹、右键 / 中键拖动平移、滚轮缩放；笔刷画在代理图坐标的画布上。 */
-function StrokeCanvas({
+function StrokeCanvas<L extends string>({
   context,
   strokes,
   tool,
   radius,
   onStroke,
-}: MaskStrokeLayerProps & { context: OverlayContext }) {
+}: MaskStrokeLayerProps<L> & { context: OverlayContext }) {
   const { t } = useTranslation();
   const { transform } = context;
   const canvasRef = useRef<HTMLCanvasElement>(null);

@@ -46,13 +46,22 @@ export function useProjectEvents(projectId: string | undefined): void {
         void queryClient.invalidateQueries({ queryKey: queryKeys.frames(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.sources(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.results(projectId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.scenario(projectId) });
       }
       if (batch.some(needsMeteorsRefresh)) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.meteors(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.meteorReview(projectId) });
       }
+      if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'calibration')) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.calibration(projectId) });
+      }
       if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'mask_strokes')) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.maskStrokes(projectId) });
+      }
+      if (
+        batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'gradient_exclusions')
+      ) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.gradientExclusions(projectId) });
       }
       // 预设变化（含按焦距自动推荐）会改变各步骤的生效参数
       if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'preset')) {

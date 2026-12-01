@@ -17,7 +17,14 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
 import { useProjectEvents } from '@/api/events';
-import { useCancelJob, useFrames, useMeteors, useProject } from '@/api/queries';
+import {
+  useCancelJob,
+  useFrames,
+  useMeteors,
+  useProject,
+  useScenario,
+  useSetTemplate,
+} from '@/api/queries';
 import type { StepInfo, StepStatus } from '@/api/types';
 import { neighbour } from '@/features/frames/frameModel';
 import { FramesPanel } from '@/features/frames/FramesPanel';
@@ -76,6 +83,8 @@ export function ProjectPage() {
   const hasMeteors = project.data?.steps.some((s) => s.operator === 'meteor_detect') ?? false;
   const frames = useFrames(projectId, hasFrames);
   const meteors = useMeteors(projectId, hasMeteors);
+  const scenario = useScenario(projectId, hasFrames);
+  const setTemplate = useSetTemplate(projectId);
   const [frameId, setFrameId] = useState<string | null>(null);
   const [view, setView] = useState<CenterView | null>(null);
   const [showStars, setShowStars] = useState(() => readLocal(SHOW_STARS_KEY) === 'true');
@@ -116,7 +125,7 @@ export function ProjectPage() {
     setFrameId(id);
     setView('frame');
   };
-  const updateSelection = useFrameShortcuts({
+  const { update: updateSelection, toggleGroundFrame } = useFrameShortcuts({
     projectId,
     list: frameList,
     frame: currentFrame,
@@ -245,6 +254,7 @@ export function ProjectPage() {
                 showMask={showMask}
                 onToggleMask={toggleMask}
                 onSelectionChange={updateSelection}
+                onToggleGround={toggleGroundFrame}
               />
             ) : centerView === 'quality' && frameList ? (
               <QualityChart
@@ -258,6 +268,14 @@ export function ProjectPage() {
                 statusOf={statusOf}
                 list={frameList}
                 meteors={meteors.data}
+                scenario={scenario.data}
+                switchingTemplate={setTemplate.isPending}
+                onSwitchTemplate={(template) =>
+                  setTemplate.mutate(template, {
+                    onError: (error) =>
+                      notifications.show({ color: 'red', message: errorMessage(t, error) }),
+                  })
+                }
                 onEditMask={editMask}
                 onShowMask={showMaskOnFrame}
                 onShowQuality={() => setView('quality')}
@@ -272,7 +290,11 @@ export function ProjectPage() {
                 stackStepId={summary.steps.find((s) => s.operator === 'stack_sky')?.id ?? null}
               />
             ) : (
-              <PreviewViewer step={selectedStep} />
+              <PreviewViewer
+                step={selectedStep}
+                projectId={projectId}
+                running={activeJob !== null}
+              />
             )}
           </Suspense>
         </div>

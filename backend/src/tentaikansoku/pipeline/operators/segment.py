@@ -12,11 +12,17 @@ from pydantic import BaseModel, Field
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.segment import LABEL_GROUND, LABEL_SKY, rasterize_strokes, segment_sky
 from tentaikansoku.pipeline.artifacts import Artifact
-from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames
-from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.frames import FrameIndex, GroundFramesInput, ProxyFrames
+from tentaikansoku.pipeline.operator import (
+    OpContext,
+    Operator,
+    get_input,
+    get_optional_input,
+)
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput, SkyMask
 
 SegmentMode = Literal["auto", "all_sky"]
+SegmentSource = Literal["sequence", "ground_frames"]
 _LOW_CONFIDENCE = 0.5
 _OVERLAY_RGBA = (255, 120, 40, 120)  # 地景着色：橙色、半透明
 _GROUND_TINT = (255.0, 120.0, 40.0)
@@ -30,6 +36,13 @@ class SegmentParams(BaseModel):
         description="auto：根据星点移动与地平线剪影自动分出天空和地景；"
         "all_sky：整幅都当天空（纯星空、没有地景的照片）。",
         json_schema_extra={"x-ui": {"basic": True, "widget": "select"}},
+    )
+    source: SegmentSource = Field(
+        "sequence",
+        title="分割依据",
+        description="sequence：用序列本身（固定机位）；ground_frames：只用指定的地景帧"
+        "（跟踪拍摄时，跟踪帧中地景在移动，用未跟踪拍摄的地景帧分割）。",
+        json_schema_extra={"x-ui": {"widget": "select"}},
     )
     max_frames: int = Field(
         24,
@@ -95,7 +108,9 @@ class SegmentOperator(Operator[SegmentParams]):
         "frames": FrameIndex,
         "proxies": ProxyFrames,
         "strokes": MaskStrokesInput,
+        "ground_frames": GroundFramesInput,
     }
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"ground_frames"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"mask": SkyMask}
     reviewable: ClassVar[bool] = True
 
@@ -107,6 +122,12 @@ class SegmentOperator(Operator[SegmentParams]):
         strokes = get_input(inputs, "strokes", MaskStrokesInput).to_core()
         by_id = {p.id: p for p in proxies.frames}
         ordered = [by_id[f.id] for f in index.frames if f.id in by_id]  # 按拍摄时间
+        if params.source == "ground_frames":
+            ground_input = get_optional_input(inputs, "ground_frames", GroundFramesInput)
+            chosen = set(ground_input.frames) if ground_input is not None else set()
+            if not chosen:
+                raise ValueError("按地景帧分割需要先指定地景帧（帧视图中按 G）")
+            ordered = [p for p in ordered if p.id in chosen]
         if not ordered:
             raise ValueError("没有可用的代理图")
         n = len(ordered)

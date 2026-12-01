@@ -12,6 +12,7 @@ from tentaikansoku.api.schemas import (
     OpenProjectRequest,
     SetPresetRequest,
     SetReviewPolicyRequest,
+    SetTemplateRequest,
 )
 from tentaikansoku.api.state import State
 from tentaikansoku.services.models import ProjectSummary, RecentProject, StepParams
@@ -49,6 +50,14 @@ def set_preset(project_id: str, body: SetPresetRequest, state: State) -> Project
     """选择预设：覆盖全部步骤参数（清空各步骤的手动修改），此后不再按焦距自动推荐。"""
     project = state.projects.get(project_id)
     state.projects.set_preset(project, body.preset)
+    return state.summary(project)
+
+
+@router.put("/{project_id}/template", operation_id="setTemplate")
+def set_template(project_id: str, body: SetTemplateRequest, state: State) -> ProjectSummary:
+    """切换场景模板（固定机位 / 赤道仪跟踪）；预设换成新模板的默认预设。"""
+    project = state.projects.get(project_id)
+    state.projects.set_template(project, body.template)
     return state.summary(project)
 
 

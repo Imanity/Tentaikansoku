@@ -47,8 +47,9 @@ from tentaikansoku.pipeline.alignment import (
     TransformSpec,
 )
 from tentaikansoku.pipeline.artifacts import Artifact
+from tentaikansoku.pipeline.calibration import MasterFrames
 from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, FrameInfo
-from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.operator import OpContext, Operator, get_input, get_optional_input
 from tentaikansoku.pipeline.segmentation import SkyMask
 
 Float64Array = npt.NDArray[np.float64]
@@ -221,7 +222,7 @@ def _residual_preview(
 
 class AlignOperator(Operator[AlignParams]):
     id: ClassVar[str] = "align"
-    version: ClassVar[int] = 3  # M3：只用天空蒙版内的星；失败帧多时请求审核
+    version: ClassVar[int] = 4  # M5：lensfun 畸变作为初值
     title: ClassVar[str] = "星点对齐"
     description: ClassVar[str] = (
         "把每帧的星点与基准帧匹配并估计几何变换。广角固定机位默认使用三维旋转模型，"
@@ -233,7 +234,9 @@ class AlignOperator(Operator[AlignParams]):
         "analysis": FrameAnalysis,
         "selection": FrameSelectionInput,
         "mask": SkyMask,
+        "masters": MasterFrames,
     }
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"masters"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"transforms": TransformSet}
     reviewable: ClassVar[bool] = True
 
@@ -262,6 +265,11 @@ class AlignOperator(Operator[AlignParams]):
             auto if params.model == "auto" else params.model
         )
         camera = CameraModel.from_focal_35mm(ref.width, ref.height, f35) if f35 else None
+        masters = get_optional_input(inputs, "masters", MasterFrames)
+        if camera is not None and masters is not None and masters.distortion is not None:
+            k1, k2 = masters.distortion
+            camera = camera.with_intrinsics(camera.focal_px, k1, k2)
+            ctx.log.info("使用 lensfun 畸变作为初值", k1=round(k1, 5), k2=round(k2, 5))
         if model == "rotation3d" and camera is None:
             ctx.log.warning("缺少 35mm 等效焦距，改用 homography")
             model = "homography"

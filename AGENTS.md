@@ -56,27 +56,34 @@ Tentaikansoku/
 │   ├── pyproject.toml         # 依赖与 ruff / mypy / pytest / import-linter 配置
 │   ├── src/tentaikansoku/
 │   │   ├── core/              # 纯算法：numpy 进 numpy 出
-│   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像、EXIF、方向、帧指纹、JPEG 编码
+│   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像 / FITS、EXIF、方向、帧指纹、JPEG 编码
 │   │   │   ├── stars/         # 星点检测（sep）
 │   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换；地景平移估计（translation）
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
+│   │   │   ├── background.py  # 背景梯度：网格取样、剔除亮结构、多项式 / RBF 背景模型
+│   │   │   ├── star_reduce.py # 缩星：白顶帽星点蒙版、灰度腐蚀（不低于背景面）、asinh / 线性工作域
 │   │   │   ├── hotpixels.py   # 热像素 / 坏点：多帧平均分数检测、去马赛克前同色中值修复
+│   │   │   ├── calibration.py # 主校准帧：合并、平场归一化、暗场热像素、CFA 域校准；暗角增益相乘
+│   │   │   ├── lens.py        # lensfun 镜头校正：查找镜头（新机身退回同画幅）、暗角增益图、畸变换算为 k1 / k2
+│   │   │   ├── scenario.py    # 场景识别：星点运动（互为最近邻）、规则分类（固定 / 跟踪 / 全景）
 │   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
 │   │   │   ├── tiles.py       # DZI 金字塔切片
 │   │   │   └── display.py  stats.py  errors.py
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers
-│   │   │   ├── frames.py      # 帧相关产物：SourceList（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis
+│   │   │   ├── frames.py      # 帧相关产物：SourceList / GroundFramesInput（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis、ScenarioResult
+│   │   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
+│   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
 │   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput（项目输入）、MeteorLayer
-│   │   │   ├── operators/     # 各算子：ingest / decode / analyze / segment / align / meteor_detect / stack_sky / stack_ground / compose / meteor_paste / export；demo
-│   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐）
+│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_paste / export；demo
+│   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
 │   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
-│   │   │   └── templates.py   # 场景模板
-│   │   ├── services/          # 项目服务、帧服务、结果服务（DZI / 导出）、流星服务（候选 / 审核）、产物读取、任务管理、事件总线、文件浏览
-│   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目
+│   │   │   └── templates.py   # 场景模板：fixed、tracking（由 fixed 派生，另接地景帧）、demo
+│   │   ├── services/          # 项目服务（含崩溃恢复）、帧服务（含校准帧 / 地景帧 / 场景识别 / 排除区域）、结果服务（DZI / 导出）、流星服务、预设服务（自定义预设）、缓存服务、产物读取、任务管理、事件总线、文件浏览
+│   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目、自定义预设（user_presets.json）
 │   │   ├── api/               # FastAPI 应用工厂、安全中间件、路由、错误映射
 │   │   ├── testing/           # 合成星场生成器（含流星 / 飞机 / 卫星等瞬态目标）、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
@@ -89,8 +96,8 @@ Tentaikansoku/
 │   └── src/
 │       ├── app/               # 入口组件、路由、主题
 │       ├── api/               # generated/（禁止手改）、client、queries（TanStack Query）、events（WebSocket）、token
-│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/ results/ check/ meteors/
-│       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约；maskEditStore：蒙版笔刷草稿；logFilterStore：日志过滤）
+│       ├── features/          # 按业务切片：project/ pipeline/ params/ logs/ viewer/ fs/ frames/ results/ check/ meteors/ gradient/
+│       ├── stores/            # zustand 客户端状态（eventStore：实时事件归约；maskEditStore：笔刷草稿，蒙版修正与梯度排除区域各一份；logFilterStore：日志过滤）
 │       ├── lib/  i18n/  test/
 └── scripts/dev.ps1            # 一键启动前后端（开发模式）
 ```

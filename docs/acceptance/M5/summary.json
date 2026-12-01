@@ -1,0 +1,195 @@
+{
+  "template": "fixed",
+  "status": "done",
+  "error": null,
+  "elapsed_s": 208.2,
+  "sources": [
+    "DSC06900.ARW",
+    "DSC06901.ARW",
+    "DSC06902.ARW",
+    "DSC06903.ARW",
+    "DSC06904.ARW",
+    "DSC06905.ARW",
+    "DSC06906.ARW",
+    "DSC06907.ARW",
+    "DSC06908.ARW",
+    "DSC06909.ARW",
+    "DSC06910.ARW",
+    "DSC06911.ARW",
+    "DSC06912.ARW",
+    "DSC06913.ARW",
+    "DSC06914.ARW",
+    "DSC06915.ARW",
+    "DSC06916.ARW",
+    "DSC06917.ARW",
+    "DSC06918.ARW",
+    "DSC06919.ARW",
+    "DSC06920.ARW",
+    "DSC06921.ARW",
+    "DSC06922.ARW",
+    "DSC06923.ARW",
+    "DSC06924.ARW",
+    "DSC06925.ARW",
+    "DSC06926.ARW",
+    "DSC06927.ARW",
+    "DSC06928.ARW",
+    "DSC06929.ARW"
+  ],
+  "steps": [
+    {
+      "id": "ingest",
+      "status": "done",
+      "duration_s": 2.81
+    },
+    {
+      "id": "calibrate",
+      "status": "done",
+      "duration_s": 0.07
+    },
+    {
+      "id": "decode",
+      "status": "done",
+      "duration_s": 10.11
+    },
+    {
+      "id": "analyze",
+      "status": "done",
+      "duration_s": 7.2
+    },
+    {
+      "id": "scenario",
+      "status": "done",
+      "duration_s": 0.67
+    },
+    {
+      "id": "segment",
+      "status": "done",
+      "duration_s": 3.45
+    },
+    {
+      "id": "align",
+      "status": "done",
+      "duration_s": 1.31
+    },
+    {
+      "id": "meteors",
+      "status": "done",
+      "duration_s": 8.36
+    },
+    {
+      "id": "stack",
+      "status": "done",
+      "duration_s": 115.54
+    },
+    {
+      "id": "ground",
+      "status": "done",
+      "duration_s": 51.28
+    },
+    {
+      "id": "compose",
+      "status": "done",
+      "duration_s": 2.99
+    },
+    {
+      "id": "gradient",
+      "status": "done",
+      "duration_s": 2.67
+    },
+    {
+      "id": "stars",
+      "status": "done",
+      "duration_s": 4.21
+    },
+    {
+      "id": "paste",
+      "status": "done",
+      "duration_s": 4.33
+    },
+    {
+      "id": "export",
+      "status": "done",
+      "duration_s": 2.42
+    }
+  ],
+  "metrics": {
+    "ingest": {
+      "frame_count": 30.0,
+      "skipped_count": 0.0
+    },
+    "calibrate": {
+      "lens_k1": -0.00526,
+      "lens_k2": -0.00191
+    },
+    "decode": {
+      "hot_pixel_count": 194350.0
+    },
+    "analyze": {
+      "flagged_count": 0.0
+    },
+    "scenario": {
+      "scenario_confidence": 0.9,
+      "star_motion_px": 3.07039
+    },
+    "segment": {
+      "ground_fraction": 0.34916,
+      "confidence": 0.84475,
+      "stroke_count": 0.0,
+      "stroke_edited_fraction": 0.0
+    },
+    "align": {
+      "align_rms_median_px": 0.232,
+      "focal_35mm": 14.49309,
+      "k1": -0.02036,
+      "k2": 0.0037,
+      "failed_count": 0.0
+    },
+    "meteors": {
+      "meteor_count": 9.0,
+      "plane_count": 1.0,
+      "satellite_count": 68.0,
+      "other_count": 8.0,
+      "candidate_count": 86.0,
+      "meteor_accepted_default": 6.0
+    },
+    "stack": {
+      "rejected_segments": 86.0,
+      "progress_frames": 30.0,
+      "progress_total": 30.0,
+      "weight_min": 0.9901,
+      "weight_max": 1.0138,
+      "frames_stacked": 30.0,
+      "snr_gain": 2.66617
+    },
+    "ground": {
+      "ground_shift_max_px": 0.16083,
+      "ground_shifted_frames": 0.0,
+      "frames_stacked": 30.0
+    },
+    "compose": {
+      "fill_fraction": 0.00418
+    },
+    "gradient": {
+      "samples_used": 351.0,
+      "samples_rejected": 57.0,
+      "gradient_amplitude": 2.08005
+    },
+    "stars": {
+      "star_fraction": 0.24296
+    },
+    "paste": {
+      "meteors_pasted": 6.0
+    }
+  },
+  "previews": [
+    "11_compose_result.jpg",
+    "12_gradient_background.jpg",
+    "12_gradient_result.jpg",
+    "12_gradient_samples.jpg",
+    "13_stars_detail.jpg",
+    "13_stars_result.jpg",
+    "14_paste_result.jpg"
+  ],
+  "project_id": "18a0a0c2b91a406fa43201ec757f9767",
+  "note": "一键处理在流星识别后按智能策略暂停（有低置信度流星候选），批准后继续；镜头暗角校正为默认 auto（Sony 周边光量补偿 = Auto，不按 lensfun 校正）。02_calibrate_vignetting.jpg 来自强制校正（on）的一次运行"
+}

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from tentaikansoku.pipeline.operator import Scale
 from tentaikansoku.pipeline.templates import DEFAULT_TEMPLATE
-from tentaikansoku.storage.project_file import MAX_STROKES, MaskStroke
+from tentaikansoku.storage.project_file import MAX_STROKES, ExclusionStroke, MaskStroke
 
 
 class CreateProjectRequest(BaseModel):
@@ -47,6 +47,10 @@ class SetSourcesRequest(BaseModel):
     )
 
 
+class SetTemplateRequest(BaseModel):
+    template: str = Field(description="场景模板 ID（见 GET /templates），如 fixed / tracking")
+
+
 class SetReviewPolicyRequest(BaseModel):
     policy: Literal["smart", "always", "never"] = Field(
         description="smart：只在结果需要审核时暂停；always：每个可审核步骤都暂停；never：从不暂停"
@@ -60,8 +64,40 @@ class SetMeteorReviewRequest(BaseModel):
     )
 
 
+class SetGroundFramesRequest(BaseModel):
+    frames: list[str] = Field(
+        default_factory=list, description="地景帧 ID；为空表示地景来自序列本身"
+    )
+
+
+class SetCalibrationRequest(BaseModel):
+    darks: list[str] = Field(default_factory=list, description="暗场：文件或文件夹（不递归）")
+    flats: list[str] = Field(default_factory=list, description="平场：文件或文件夹（不递归）")
+    biases: list[str] = Field(default_factory=list, description="偏置：文件或文件夹（不递归）")
+
+
+class CleanCacheRequest(BaseModel):
+    scope: Literal["unused", "tiles", "all"] = Field(
+        "unused",
+        description="unused：不再使用的产物与临时文件；tiles：查看用瓦片；all：全部缓存（之后需要重新处理）",
+    )
+
+
+class SavePresetRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=60, description="预设名")
+    description: str = Field("", max_length=500)
+
+
 class SetPresetRequest(BaseModel):
     preset: str = Field(description="预设 ID，须适用于项目的模板（见 GET /presets）")
+
+
+class SetGradientExclusionsRequest(BaseModel):
+    strokes: list[ExclusionStroke] = Field(
+        default_factory=list,
+        max_length=MAX_STROKES,
+        description="全部排除区域笔刷（按绘制顺序），整体替换；空列表表示清除",
+    )
 
 
 class SetMaskStrokesRequest(BaseModel):

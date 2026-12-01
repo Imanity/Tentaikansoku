@@ -99,7 +99,8 @@ class Graph:
                 raise GraphError(f"步骤 {spec.id} 引用了未知算子 {spec.operator}") from None
 
             expected, given = set(op.inputs), set(spec.inputs)
-            if expected != given:
+            required = expected - set(op.optional_inputs)
+            if not required <= given <= expected:
                 raise GraphError(
                     f"步骤 {spec.id} 的输入不匹配："
                     f"算子需要 {sorted(expected)}，模板给出 {sorted(given)}"

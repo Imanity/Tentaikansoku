@@ -4,14 +4,18 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, ApiError, unwrap } from './client';
 import { withToken } from './token';
 import type {
+  CacheScope,
+  ExclusionStroke,
   FrameList,
   FrameSelectionInfo,
+  GradientExclusionsInfo,
   MaskStroke,
   MaskStrokeLabel,
   MaskStrokesInfo,
   MeteorDecision,
   MeteorList,
   MeteorReviewInfo,
+  PresetExport,
   ProjectSummary,
   ReviewPolicy,
   StarsInfo,
@@ -29,6 +33,11 @@ export const queryKeys = {
   stars: (url: string) => ['stars', url] as const,
   results: (projectId: string) => ['results', projectId] as const,
   maskStrokes: (projectId: string) => ['maskStrokes', projectId] as const,
+  gradientExclusions: (projectId: string) => ['gradientExclusions', projectId] as const,
+  cache: (projectId: string) => ['cache', projectId] as const,
+  calibration: (projectId: string) => ['calibration', projectId] as const,
+  templates: ['templates'] as const,
+  scenario: (projectId: string) => ['scenario', projectId] as const,
   meteors: (projectId: string) => ['meteors', projectId] as const,
   meteorReview: (projectId: string) => ['meteorReview', projectId] as const,
   presets: ['presets'] as const,
@@ -146,10 +155,26 @@ export function useResults(projectId: string, enabled = true) {
 export function useMaskStrokes(projectId: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.maskStrokes(projectId),
-    queryFn: async () =>
+    queryFn: async (): Promise<MaskStrokesInfo> =>
       asStrokesInfo(
         await unwrap(
           api.GET('/api/projects/{project_id}/inputs/mask-strokes', {
+            params: { path: { project_id: projectId } },
+          }),
+        ),
+      ),
+    enabled,
+  });
+}
+
+/** 背景梯度去除的排除区域（项目输入 project.gradient_exclusions）。 */
+export function useGradientExclusions(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.gradientExclusions(projectId),
+    queryFn: async (): Promise<GradientExclusionsInfo> =>
+      asStrokesInfo(
+        await unwrap(
+          api.GET('/api/projects/{project_id}/inputs/gradient-exclusions', {
             params: { path: { project_id: projectId } },
           }),
         ),
@@ -186,14 +211,16 @@ export function useMeteorReview(projectId: string, enabled = true) {
   });
 }
 
-interface WireStroke {
-  label: MaskStrokeLabel;
+interface WireStroke<L extends string> {
+  label: L;
   radius: number;
   points: readonly (readonly number[])[];
 }
 
 /** 响应里的笔迹点类型被放宽为 number[]，这里还原为 [x, y]。 */
-export function asStrokesInfo(info: { strokes: readonly WireStroke[] }): MaskStrokesInfo {
+export function asStrokesInfo<L extends string = MaskStrokeLabel>(info: {
+  strokes: readonly WireStroke<L>[];
+}): { strokes: { label: L; radius: number; points: [number, number][] }[] } {
   return {
     strokes: info.strokes.map((s) => ({
       label: s.label,
@@ -316,6 +343,111 @@ export function useSetPreset(projectId: string) {
   });
 }
 
+/** 校准帧（暗场 / 平场 / 偏置）。 */
+export function useCalibration(projectId: string) {
+  return useQuery({
+    queryKey: queryKeys.calibration(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/inputs/calibration', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+  });
+}
+
+/** 整体替换校准帧；校准步骤及其下游随之过期。 */
+export function useSetCalibration(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { darks: string[]; flats: string[]; biases: string[] }) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/inputs/calibration', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: (info) => {
+      qc.setQueryData(queryKeys.calibration(projectId), info);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+    },
+  });
+}
+
+/** 项目缓存占用（打开缓存对话框时查询）。 */
+export function useCacheUsage(projectId: string) {
+  return useQuery({
+    queryKey: queryKeys.cache(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/cache', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+  });
+}
+
+/** 清理缓存：unused 不再使用的产物、tiles 查看用瓦片、all 全部（之后需要重新处理）。 */
+export function useCleanCache(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (scope: CacheScope) =>
+      unwrap(
+        api.POST('/api/projects/{project_id}/cache/clean', {
+          params: { path: { project_id: projectId } },
+          body: { scope },
+        }),
+      ),
+    onSuccess: (usage) => {
+      qc.setQueryData(queryKeys.cache(projectId), usage);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.results(projectId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.frames(projectId) });
+    },
+  });
+}
+
+/** 把项目当前生效的参数存为自定义预设。 */
+export function useSavePreset(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { title: string; description: string }) =>
+      unwrap(
+        api.POST('/api/projects/{project_id}/presets', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.presets }),
+  });
+}
+
+/** 删除自定义预设（已选用它的项目保留参数快照）。 */
+export function useDeletePreset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (presetId: string) =>
+      unwrap(api.DELETE('/api/presets/{preset_id}', { params: { path: { preset_id: presetId } } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.presets }),
+  });
+}
+
+/** 导入预设文件（JSON 内容已解析）。 */
+export function useImportPreset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PresetExport) => unwrap(api.POST('/api/presets/import', { body })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.presets }),
+  });
+}
+
+/** 取得预设的导出内容（由调用方保存为文件）。 */
+export function fetchPresetExport(presetId: string): Promise<PresetExport> {
+  return unwrap(
+    api.GET('/api/presets/{preset_id}/export', { params: { path: { preset_id: presetId } } }),
+  );
+}
+
 /** 一键处理的暂停策略。 */
 export function useSetReviewPolicy(projectId: string) {
   const qc = useQueryClient();
@@ -354,7 +486,7 @@ function onSummary(qc: QueryClient, summary: ProjectSummary, paramsChanged: bool
 export function useSetMaskStrokes(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (strokes: MaskStroke[]) =>
+    mutationFn: async (strokes: MaskStroke[]): Promise<MaskStrokesInfo> =>
       asStrokesInfo(
         await unwrap(
           api.PUT('/api/projects/{project_id}/inputs/mask-strokes', {
@@ -365,6 +497,26 @@ export function useSetMaskStrokes(projectId: string) {
       ),
     onSuccess: (info) => {
       qc.setQueryData(queryKeys.maskStrokes(projectId), info);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+    },
+  });
+}
+
+/** 整体替换梯度排除区域；梯度去除及其下游随之过期。 */
+export function useSetGradientExclusions(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (strokes: ExclusionStroke[]): Promise<GradientExclusionsInfo> =>
+      asStrokesInfo(
+        await unwrap(
+          api.PUT('/api/projects/{project_id}/inputs/gradient-exclusions', {
+            params: { path: { project_id: projectId } },
+            body: { strokes },
+          }),
+        ),
+      ),
+    onSuccess: (info) => {
+      qc.setQueryData(queryKeys.gradientExclusions(projectId), info);
       void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
     },
   });
@@ -436,6 +588,75 @@ export function applyMeteorReview(
       return { ...c, decision, accepted };
     }),
   };
+}
+
+/** 指定地景帧（STK-11 / STK-10）：乐观更新帧列表，失败时回滚。 */
+export function useSetGroundFrames(projectId: string) {
+  const qc = useQueryClient();
+  const key = queryKeys.frames(projectId);
+  return useMutation({
+    mutationFn: (frames: string[]) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/inputs/ground-frames', {
+          params: { path: { project_id: projectId } },
+          body: { frames },
+        }),
+      ),
+    onMutate: async (frames) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<FrameList>(key);
+      if (previous) qc.setQueryData<FrameList>(key, { ...previous, ground_frames: frames });
+      return { previous };
+    },
+    onError: (_error, _frames, context) => {
+      if (context?.previous) qc.setQueryData(key, context.previous);
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+    },
+  });
+}
+
+/** 场景识别结果与推荐模板（PRE-09）。 */
+export function useScenario(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.scenario(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/scenario', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    enabled,
+  });
+}
+
+/** 场景模板（固定机位、赤道仪跟踪……）。 */
+export function useTemplates() {
+  return useQuery({
+    queryKey: queryKeys.templates,
+    queryFn: () => unwrap(api.GET('/api/templates')),
+    staleTime: Infinity,
+  });
+}
+
+/** 切换场景模板：预设换成新模板的默认预设。 */
+export function useSetTemplate(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (template: string) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/template', {
+          params: { path: { project_id: projectId } },
+          body: { template },
+        }),
+      ),
+    onSuccess: (summary) => {
+      onSummary(qc, summary, true);
+      void qc.invalidateQueries({ queryKey: queryKeys.scenario(projectId) });
+    },
+  });
 }
 
 /** 修改剔除 / 基准帧：乐观更新帧列表，失败时回滚。 */

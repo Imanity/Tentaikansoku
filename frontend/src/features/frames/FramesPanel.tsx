@@ -17,6 +17,7 @@ import {
   IconEyeOff,
   IconFolderOpen,
   IconPhoto,
+  IconMountain,
   IconStar,
   IconStarFilled,
 } from '@tabler/icons-react';
@@ -27,6 +28,8 @@ import { useRunJob, useSetSources, useSources } from '@/api/queries';
 import { withToken } from '@/api/token';
 import type { FrameEntry, FrameList } from '@/api/types';
 import { FilePickerModal } from '@/features/fs/FilePickerModal';
+
+import { CalibrationButton } from './CalibrationButton';
 import { errorMessage } from '@/i18n';
 import { formatBytes } from '@/lib/format';
 import { readLocal, writeLocal } from '@/lib/storage';
@@ -82,6 +85,7 @@ export function FramesPanel({
 
   const list = frames?.frames ?? [];
   const reference = frames ? effectiveReference(frames) : null;
+  const groundSet = new Set(frames?.ground_frames ?? []);
   const used = list.filter((f) => !f.excluded).length;
   const hasSources = (sources.data?.files.length ?? 0) > 0;
 
@@ -106,14 +110,17 @@ export function FramesPanel({
               size: formatBytes(sources.data?.total_size ?? 0),
             })}
           </Text>
-          <Button
-            size="compact-xs"
-            variant="subtle"
-            onClick={() => setPickerOpen(true)}
-            disabled={running}
-          >
-            {t('frames.changeFolder')}
-          </Button>
+          <Group gap={0} wrap="nowrap">
+            <CalibrationButton projectId={projectId} running={running} />
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              onClick={() => setPickerOpen(true)}
+              disabled={running}
+            >
+              {t('frames.changeFolder')}
+            </Button>
+          </Group>
         </Group>
       ) : (
         <Stack align="center" gap={6} py="md">
@@ -176,6 +183,7 @@ export function FramesPanel({
             frame={frame}
             selected={frame.id === selected}
             reference={reference}
+            ground={groundSet.has(frame.id)}
             onSelect={onSelect}
           />
         ))}
@@ -195,10 +203,17 @@ interface FrameTileProps {
   frame: FrameEntry;
   selected: boolean;
   reference: { id: string; manual: boolean } | null;
+  ground?: boolean;
   onSelect: (frameId: string) => void;
 }
 
-export function FrameTile({ frame, selected, reference, onSelect }: FrameTileProps) {
+export function FrameTile({
+  frame,
+  selected,
+  reference,
+  ground = false,
+  onSelect,
+}: FrameTileProps) {
   const { t } = useTranslation();
   const flags = frame.quality?.flags ?? [];
   const isRef = reference?.id === frame.id;
@@ -240,6 +255,13 @@ export function FrameTile({ frame, selected, reference, onSelect }: FrameTilePro
               aria-label={t('frames.recommended')}
             />
           ))}
+        {ground && (
+          <IconMountain
+            size={14}
+            color="var(--mantine-color-teal-4)"
+            aria-label={t('frames.ground')}
+          />
+        )}
         {frame.excluded && <IconEyeOff size={14} aria-label={t('frames.excluded')} />}
         {frame.alignment?.status === 'failed' && (
           <Tooltip label={`${t('frames.alignFailed')}：${frame.alignment.reason ?? ''}`}>

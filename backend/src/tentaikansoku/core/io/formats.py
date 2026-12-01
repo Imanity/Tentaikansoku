@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-SourceKind = Literal["raw", "raster"]
+SourceKind = Literal["raw", "raster", "fits"]
 
 RAW_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -19,6 +19,9 @@ RAW_EXTENSIONS: frozenset[str] = frozenset(
 RASTER_EXTENSIONS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff"})
 """交给 OpenCV 解码的常规图像扩展名（小写），视为 sRGB 编码。"""
 
+FITS_EXTENSIONS: frozenset[str] = frozenset({".fits", ".fit", ".fts"})
+"""FITS（天文相机、天文软件的输出），视为线性数据。"""
+
 
 def source_kind(path: Path) -> SourceKind | None:
     """按扩展名判断源文件类型；不支持时返回 ``None``。"""
@@ -27,4 +30,6 @@ def source_kind(path: Path) -> SourceKind | None:
         return "raw"
     if ext in RASTER_EXTENSIONS:
         return "raster"
+    if ext in FITS_EXTENSIONS:
+        return "fits"
     return None

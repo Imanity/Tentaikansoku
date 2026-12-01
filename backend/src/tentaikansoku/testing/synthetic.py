@@ -411,6 +411,47 @@ def sky_frame(
     return image, sky_truth(spec, index, reference=reference)
 
 
+def tracked_frame(index: int, spec: SkySpec, *, start: int = 0) -> Float32Array:
+    """赤道仪跟踪拍摄的第 ``index`` 帧：相机从第 ``start`` 帧起随天球转动。
+
+    星点停在第 ``start`` 帧的位置；静止的地景在相机中反向转动（转角为两帧之间的周日运动）。
+    第 ``start`` 帧就是未跟踪的地景帧（``sky_frame(start, spec)``）。
+    """
+    world, flux = _sky_stars(spec)
+    cam_dirs = world @ spec.world_to_camera().T @ _camera_rotation(spec, start).T
+    x, y = spec.camera.ray_to_pixel(cam_dirs)
+    ground = _tracked_ground(spec, index, start) if spec.horizon else None
+    rng = np.random.default_rng([spec.seed, index + 1])
+    return render_points(
+        x, y, flux, spec.width, spec.height, options=spec.render, rng=rng, ground=ground
+    )
+
+
+def tracked_ground_shift(spec: SkySpec, index: int, start: int = 0) -> Float64Array:
+    """跟踪第 ``index`` 帧中静止地景的相机旋转 ``Q``：地景方向 ``g`` 在该帧中为 ``Q · g``。"""
+    return _camera_rotation(spec, start) @ _camera_rotation(spec, index).T
+
+
+def _tracked_ground(spec: SkySpec, index: int, start: int) -> Float64Array:
+    """把静止地景按跟踪时的相机转动重采样（NaN 仍表示天空）。"""
+    static = _ground(spec)
+    q = tracked_ground_shift(spec, index, start)
+    cam = spec.camera
+    ys, xs = np.mgrid[0 : spec.height, 0 : spec.width].astype(np.float64)
+    rays = cam.pixel_to_ray(xs.ravel(), ys.ravel()) @ q  # 该帧的视线 → 静止相机中的方向（Qᵀ）
+    sx, sy = cam.ray_to_pixel(rays)
+    map_x = np.nan_to_num(sx.reshape(spec.height, spec.width), nan=-1.0).astype(np.float32)
+    map_y = np.nan_to_num(sy.reshape(spec.height, spec.width), nan=-1.0).astype(np.float32)
+    filled = np.nan_to_num(static, nan=-1.0).astype(np.float32)
+    warped = cv2.remap(
+        filled, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=-1.0
+    )
+    # 画面下方移入的区域按地景处理（地面延伸到画外）
+    out_below = (map_y >= spec.height - 1) & (map_x >= 0) & (map_x < spec.width)
+    warped = np.where(out_below, float(np.nanmedian(static)), warped)
+    return np.where(warped < -0.5, np.nan, warped).astype(np.float64)
+
+
 @dataclass(frozen=True)
 class CfaSpec:
     """Bayer（RGGB）原始数据序列，数值为 14 bit DN（含黑电平）。"""

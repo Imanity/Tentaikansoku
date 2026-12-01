@@ -118,6 +118,11 @@ class Operator[P: BaseModel](ABC):
     description: ClassVar[str] = ""
     params_model: ClassVar[type[BaseModel]]
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {}
+    optional_inputs: ClassVar[frozenset[str]] = frozenset()
+    """``inputs`` 中模板可以不接的输入（如跟踪模式才用到的地景帧）。
+
+    算子用 :func:`get_optional_input` 取，没有接时为 ``None``。
+    """
     outputs: ClassVar[Mapping[str, type[Artifact]]]
     reviewable: ClassVar[bool] = False
     """可审核步骤：一键处理的暂停策略为「总是」时在此暂停；「智能」时仅在请求审核时暂停。"""
@@ -132,6 +137,15 @@ class Operator[P: BaseModel](ABC):
     def parse_params(cls, raw: Mapping[str, Any]) -> P:
         """校验并构造参数对象（缺省字段使用默认值）。"""
         return cast(P, cls.params_model.model_validate(dict(raw)))
+
+
+def get_optional_input[A: Artifact](
+    inputs: Mapping[str, Artifact], name: str, typ: type[A]
+) -> A | None:
+    """取出可选输入；模板没有接这个输入时返回 ``None``。"""
+    if name not in inputs:
+        return None
+    return get_input(inputs, name, typ)
 
 
 def get_input[A: Artifact](inputs: Mapping[str, Artifact], name: str, typ: type[A]) -> A:

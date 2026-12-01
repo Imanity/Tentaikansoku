@@ -63,7 +63,8 @@ test('S1：选择文件夹 → 一键处理 → 导出（≤ 5 次点击），�
   // ② 检查：检查卡显示自动结果（可选步骤，不计入主路径点击）
   await page.getByText('检查', { exact: true }).click();
   await expect(page.getByText('天空蒙版')).toBeVisible();
-  await expect(page.getByText(/置信度 \d+%/)).toBeVisible();
+  await expect(page.getByText(/^置信度 \d+%/)).toBeVisible();
+  await expect(page.getByText(/^识别为：固定机位/)).toBeVisible(); // 场景识别（PRE-09）
   await expect(page.getByText(/基准帧：第 \d+ 帧/)).toBeVisible();
   await expect(page.getByText(/^流星 1 · /)).toBeVisible();
 
@@ -124,8 +125,10 @@ test('S1：选择文件夹 → 一键处理 → 导出（≤ 5 次点击），�
   }
   const upstream = [
     'ingest',
+    'calibrate',
     'decode',
     'analyze',
+    'scenario',
     'segment',
     'align',
     'meteors',
@@ -134,6 +137,8 @@ test('S1：选择文件夹 → 一键处理 → 导出（≤ 5 次点击），�
   ];
   for (const step of upstream) expect(final.get(step)).toBe('cached');
   expect(final.get('compose')).toBe('done');
+  expect(final.get('gradient')).toBe('done');
+  expect(final.get('stars')).toBe('done');
   expect(final.get('paste')).toBe('done');
   expect(final.get('export')).toBe('done');
 });

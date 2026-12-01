@@ -21,7 +21,8 @@ import zarr
 from pydantic import BaseModel, Field
 from zarr.codecs import BloscCodec
 
-from tentaikansoku.core.align.translation import estimate_translation, highpass, shift_image
+from tentaikansoku.core.align.translation import highpass, shift_image
+from tentaikansoku.core.calibration import CalibrationFrames
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
@@ -29,12 +30,20 @@ from tentaikansoku.core.stack.combine import StackMethod, resolve_method
 from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.alignment import FrameSelectionInput
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
-from tentaikansoku.pipeline.frames import FrameIndex, FrameInfo, ProxyFrames, WhiteBalance
+from tentaikansoku.pipeline.frames import (
+    FrameIndex,
+    FrameInfo,
+    GroundFramesInput,
+    ProxyFrames,
+    WhiteBalance,
+)
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
 from tentaikansoku.pipeline.operators.stack import (
     Normalization,
     choose_tile_size,
     downscale,
+    ground_band_rows,
+    ground_shift,
     normalization_terms,
     stack_tile,
 )
@@ -45,7 +54,6 @@ _PREVIEW_LONG_EDGE = 2048
 _MIN_SHIFT_PX = 0.3  # 小于此平移（全分辨率像素）不做，避免插值带来的轻微模糊
 _MIN_RESPONSE = 0.3  # 相关系数低于此值：地景纹理不足或变化太大，平移不可信
 _MAX_SHIFT_FRACTION = 0.05  # 超过画宽 5% 的平移视为相机被移动，不做微对齐
-_MIN_GROUND_ROWS = 32  # 代理图上可用于估计的地景行数下限
 
 
 class GroundParams(BaseModel):
@@ -71,6 +79,12 @@ class GroundParams(BaseModel):
     tile_size: int = Field(
         0, ge=0, le=2048, title="分块大小", description="合并阶段每块的边长；0 表示自动。"
     )
+    match_brightness: bool = Field(
+        True,
+        title="地景帧亮度匹配",
+        description="指定了地景帧（如蓝调时刻的低 ISO 地景）时，按代理图把地景帧的地景亮度缩放到"
+        "与序列一致，避免地景比天空亮得突兀。关闭则保留地景帧原有的亮度。",
+    )
     micro_align: bool = Field(
         True,
         title="平移微对齐",
@@ -78,30 +92,6 @@ class GroundParams(BaseModel):
         "先平移对齐再合并。地景纹理太少时自动跳过。",
         json_schema_extra={"x-ui": {"basic": True}},
     )
-
-
-def ground_shift(
-    item: tuple[str, str], *, reference: str, y0: int, y1: int
-) -> tuple[str, float, float, float]:
-    """计算进程中执行：代理图上估计一帧地景相对参考帧的平移（代理像素）。"""
-    frame_id, proxy = item
-    rgb = np.load(proxy, mmap_mode="r")[y0:y1]
-    lum = (np.asarray(rgb, dtype=np.float32).mean(axis=2) / 65535.0).astype(np.float32)
-    t = estimate_translation(np.load(reference), highpass(lum))
-    return frame_id, t.dx, t.dy, t.response
-
-
-def _ground_rows(mask: npt.NDArray[np.float32]) -> tuple[int, int] | None:
-    """代理图上整行都是地景的最下方连续行段 ``[y0, y1)``；太少时返回 None。"""
-    full = (mask <= 0.1).mean(axis=1) >= 0.95
-    rows = np.flatnonzero(full)
-    if rows.size == 0:
-        return None
-    y1 = int(rows[-1]) + 1
-    y0 = y1
-    while y0 > 0 and full[y0 - 1]:
-        y0 -= 1
-    return (y0, y1) if y1 - y0 >= _MIN_GROUND_ROWS else None
 
 
 def _read_ground(
@@ -112,13 +102,19 @@ def _read_ground(
     chunk: int,
     white_balance: WhiteBalance,
     hot_pixels: HotPixelMap | None = None,
+    calibration: CalibrationFrames | None = None,
 ) -> None:
     """计算进程中执行：解码一帧（修复热像素），按需平移对齐，把地平线以下的行写入 zarr。
 
     ``item`` 为 ``(层号, 源文件, dx, dy)``，平移量为全分辨率像素（0 表示不平移）。
     """
     index, source, dx, dy = item
-    image = load_linear_u16(Path(source), white_balance=white_balance, hot_pixels=hot_pixels)
+    image = load_linear_u16(
+        Path(source),
+        white_balance=white_balance,
+        hot_pixels=hot_pixels,
+        calibration=calibration,
+    )
     np.maximum(image, 1, out=image)  # 0 保留为「无效」
     if dx or dy:  # 只平移需要的行（上方多留出平移量的余量）
         start = max(0, top - math.ceil(abs(dy)) - 2)
@@ -134,11 +130,11 @@ def _read_ground(
 
 class StackGroundOperator(Operator[GroundParams]):
     id: ClassVar[str] = "stack_ground"
-    version: ClassVar[int] = 3  # M3：平移微对齐
+    version: ClassVar[int] = 4  # M5：指定地景帧与亮度匹配
     title: ClassVar[str] = "地景堆栈"
     description: ClassVar[str] = (
-        "固定机位下地景静止，逐像素合并以降噪，并去除车灯等瞬时光。三脚架微动时先做平移微对齐。"
-        "只处理地平线以下的部分；没有地景时跳过。"
+        "地景静止，逐像素合并以降噪，并去除车灯等瞬时光。三脚架微动时先做平移微对齐。"
+        "指定了地景帧时只用它们（可与序列做亮度匹配）。只处理地平线以下的部分；没有地景时跳过。"
     )
     params_model = GroundParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
@@ -146,6 +142,7 @@ class StackGroundOperator(Operator[GroundParams]):
         "proxies": ProxyFrames,
         "mask": SkyMask,
         "selection": FrameSelectionInput,
+        "ground_frames": GroundFramesInput,
     }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer, "coverage": ImageLayer}
 
@@ -157,9 +154,14 @@ class StackGroundOperator(Operator[GroundParams]):
         mask = get_input(inputs, "mask", SkyMask)
         selection = get_input(inputs, "selection", FrameSelectionInput)
         excluded = set(selection.excluded)
-        frames = [f for f in index.frames if f.id not in excluded]
+        sequence = [f for f in index.frames if f.id not in excluded]
+        chosen = set(get_input(inputs, "ground_frames", GroundFramesInput).frames)
+        designated = [f for f in index.frames if f.id in chosen]  # 指定的地景帧不受剔除影响
+        frames = designated or sequence
         if not frames:
             raise ValueError("没有可堆栈的帧")
+        if designated:
+            ctx.log.info("使用指定的地景帧", frames=len(designated))
         width, height = mask.width, mask.height
         top = mask.ground_top()
         result_path = ctx.workdir / "result.npy"
@@ -210,6 +212,7 @@ class StackGroundOperator(Operator[GroundParams]):
                 chunk=tile,
                 white_balance=proxies.settings.white_balance,
                 hot_pixels=proxies.hot_pixel_map(),
+                calibration=proxies.calibration_frames(),
             )
             ground_region = mask.load() <= 0.1
             scales, offsets = normalization_terms(
@@ -236,12 +239,54 @@ class StackGroundOperator(Operator[GroundParams]):
         finally:
             shutil.rmtree(store, ignore_errors=True)
 
+        if designated and params.match_brightness:
+            self._match_brightness(ctx, proxies, mask, designated, sequence, result_path, top)
         result = np.load(result_path, mmap_mode="r")
         ground_view = np.asarray(result[top:], dtype=np.float32)
         ctx.preview("ground", auto_stretch(downscale(ground_view, _PREVIEW_LONG_EDGE)))
         ctx.metric("frames_stacked", n)
         ctx.log.info("地景堆栈完成", frames=n, method=method, shifted=len(shifts))
         return outputs
+
+    @staticmethod
+    def _match_brightness(
+        ctx: OpContext,
+        proxies: ProxyFrames,
+        mask: SkyMask,
+        designated: list[FrameInfo],
+        sequence: list[FrameInfo],
+        result_path: Path,
+        top: int,
+    ) -> None:
+        """把地景帧的地景亮度缩放到与序列一致（代理图地景区域中值之比，逐通道）。"""
+        others = [f for f in sequence if f.id not in {d.id for d in designated}]
+        if not others:
+            return
+        region = mask.load() <= 0.1
+        by_id = {p.id: p for p in proxies.frames}
+
+        def level(frames: list[FrameInfo]) -> npt.NDArray[np.float64] | None:
+            values = []
+            for f in frames:
+                if f.id not in by_id:
+                    continue
+                rgb = np.load(proxies.path(by_id[f.id].file))
+                if region.shape != rgb.shape[:2] or not region.any():
+                    return None
+                values.append(np.median(rgb[region].astype(np.float64), axis=0))
+            return np.median(np.stack(values), axis=0) if values else None
+
+        ground_level, sequence_level = level(designated), level(others)
+        if ground_level is None or sequence_level is None:
+            return
+        gain = np.clip(sequence_level / np.maximum(ground_level, 1.0), 0.05, 20.0)
+        out = np.load(result_path, mmap_mode="r+")
+        for y0 in range(top, out.shape[0], 512):
+            y1 = min(out.shape[0], y0 + 512)
+            out[y0:y1] = np.asarray(out[y0:y1]) * gain.astype(np.float32)
+        out.flush()
+        ctx.metric("ground_gain", float(gain.mean()))
+        ctx.log.info("地景帧亮度匹配", gain=[round(float(g), 3) for g in gain])
 
     def _estimate_shifts(
         self,
@@ -252,7 +297,7 @@ class StackGroundOperator(Operator[GroundParams]):
         reference: str,
     ) -> dict[str, tuple[float, float]]:
         """平移微对齐：每帧地景相对参考帧的平移（全分辨率像素），只返回需要平移的帧。"""
-        band = _ground_rows(mask.load())
+        band = ground_band_rows(mask.load())
         by_id = {p.id: p for p in proxies.frames}
         if band is None or reference not in by_id:
             ctx.log.info("可用于估计的地景太少，跳过平移微对齐")

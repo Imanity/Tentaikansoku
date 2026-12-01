@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -25,14 +25,22 @@ from tentaikansoku.core.io import load_linear_u16
 from tentaikansoku.core.segment import erode_sky, mask_rows
 from tentaikansoku.pipeline.alignment import TransformSet
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
-from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames
-from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.frames import FrameIndex, GroundFramesInput, ProxyFrames
+from tentaikansoku.pipeline.operator import (
+    OpContext,
+    Operator,
+    get_input,
+    get_optional_input,
+)
 from tentaikansoku.pipeline.operators.stack import corner_inspector, downscale
 from tentaikansoku.pipeline.segmentation import SkyMask
 
 _STRIP_ROWS = 256
 _PREVIEW_LONG_EDGE = 2048
 _HORIZON_CROP = 400
+
+
+FillSource = Literal["reference", "ground_frame"]
 
 
 class ComposeParams(BaseModel):
@@ -44,6 +52,13 @@ class ComposeParams(BaseModel):
         description="合成前把天空蒙版向天空一侧内缩的距离（全分辨率像素），防止地平线出现亮边；"
         "0 表示自动（约为画面宽度的 1/2000）。",
         json_schema_extra={"x-ui": {"basic": True, "widget": "slider", "step": 1}},
+    )
+    fill_source: FillSource = Field(
+        "reference",
+        title="补齐来源",
+        description="reference：用基准帧补齐覆盖不足的天空（固定机位）；ground_frame：用第一张"
+        "指定的地景帧（跟踪拍摄时，基准帧中的地景已移动，地景帧与天空处于同一时刻）。",
+        json_schema_extra={"x-ui": {"widget": "select"}},
     )
     min_coverage: float = Field(
         0.3,
@@ -97,7 +112,9 @@ class ComposeOperator(Operator[ComposeParams]):
         "transforms": TransformSet,
         "frames": FrameIndex,
         "proxies": ProxyFrames,
+        "ground_frames": GroundFramesInput,
     }
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"ground_frames"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer}
 
     def run(
@@ -141,6 +158,11 @@ class ComposeOperator(Operator[ComposeParams]):
         reference: npt.NDArray[np.uint16] | None = None
         filled = 0
         sources = {f.id: f.source for f in index.frames}
+        fill_id = transforms.reference
+        if params.fill_source == "ground_frame":
+            ground_input = get_optional_input(inputs, "ground_frames", GroundFramesInput)
+            if ground_input is not None and ground_input.frames:
+                fill_id = ground_input.frames[0]
         for y0 in range(0, height, _STRIP_ROWS):
             ctx.check_cancelled()
             y1 = min(height, y0 + _STRIP_ROWS)
@@ -152,9 +174,10 @@ class ComposeOperator(Operator[ComposeParams]):
                 if need.any():
                     if reference is None:  # 只有确实需要补齐时才解码基准帧
                         reference = load_linear_u16(
-                            Path(sources[transforms.reference]),
+                            Path(sources[fill_id]),
                             white_balance=proxies.settings.white_balance,
                             hot_pixels=proxies.hot_pixel_map(),
+                            calibration=proxies.calibration_frames(),
                         )
                     ref_strip = reference[y0:y1].astype(np.float32) / np.float32(65535.0)
                     weight = np.where(need, 1.0 - cov / min_cov, 0.0).astype(np.float32)

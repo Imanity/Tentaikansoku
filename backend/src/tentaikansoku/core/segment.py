@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -34,7 +34,7 @@ _MAD_TO_SIGMA = 1.4826
 _MIN_FRAMES = 3
 _NO_GROUND_FRACTION = 0.005
 
-StrokeLabel = Literal["sky", "ground", "erase"]
+StrokeLabel = Literal["sky", "ground", "erase", "exclude"]
 LABEL_NONE = 0
 LABEL_SKY = 1
 LABEL_GROUND = 2
@@ -57,16 +57,27 @@ class Stroke:
     points: tuple[tuple[float, float], ...]
 
 
-def rasterize_strokes(strokes: Sequence[Stroke], width: int, height: int) -> LabelArray:
+def rasterize_strokes(
+    strokes: Sequence[Stroke],
+    width: int,
+    height: int,
+    *,
+    values: Mapping[str, int] | None = None,
+) -> LabelArray:
     """按顺序把笔刷画成约束图：后画的覆盖先画的，橡皮恢复为「无约束」。
 
+    Args:
+        values: 笔刷类型 → 像素值；缺省为天地分离的 sky / ground / erase。
+
     Returns:
-        ``(height, width)`` uint8：``LABEL_NONE`` / ``LABEL_SKY`` / ``LABEL_GROUND``。
+        ``(height, width)`` uint8：``LABEL_NONE`` / ``LABEL_SKY`` / ``LABEL_GROUND``
+        （或 ``values`` 给出的值）。
     """
+    mapping = _LABEL_VALUES if values is None else values
     labels = np.zeros((height, width), dtype=np.uint8)
     shift = 4  # 亚像素：坐标放大 16 倍
     for stroke in strokes:
-        value = _LABEL_VALUES.get(stroke.label)
+        value = mapping.get(stroke.label)
         if value is None:
             raise InvalidInputError(f"未知笔刷类型：{stroke.label}")
         if stroke.radius <= 0:

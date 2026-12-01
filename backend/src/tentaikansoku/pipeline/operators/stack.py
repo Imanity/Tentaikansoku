@@ -26,10 +26,19 @@ from pydantic import BaseModel, Field
 from zarr.codecs import BloscCodec
 
 from tentaikansoku.core.align.transform import ScaledTransform
+from tentaikansoku.core.align.translation import estimate_translation, highpass
+from tentaikansoku.core.calibration import CalibrationFrames
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
-from tentaikansoku.core.stack.combine import StackMethod, combine, resolve_method
+from tentaikansoku.core.segment import erode_sky
+from tentaikansoku.core.stack.combine import (
+    StackMethod,
+    Weighting,
+    combine,
+    quality_weights,
+    resolve_method,
+)
 from tentaikansoku.core.stack.warp import warp_strips
 from tentaikansoku.core.stats import estimate_noise
 from tentaikansoku.pipeline import workers
@@ -40,12 +49,24 @@ from tentaikansoku.pipeline.alignment import (
     TransformSpec,
 )
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
-from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames, WhiteBalance
+from tentaikansoku.pipeline.frames import (
+    FrameAnalysis,
+    FrameIndex,
+    GroundFramesInput,
+    ProxyFrames,
+    WhiteBalance,
+)
 from tentaikansoku.pipeline.meteors import MeteorCandidates, RejectSegment
-from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.operator import (
+    OpContext,
+    Operator,
+    get_input,
+    get_optional_input,
+)
 from tentaikansoku.pipeline.segmentation import SkyMask
 
 Normalization = Literal["none", "additive", "additive_scale"]
+GroundMotion = Literal["static", "tracked"]
 Interpolation = Literal["lanczos4", "cubic", "linear"]
 
 # 每个解码进程的峰值内存 / 像素数。实测 33MP RAW 解码 + 重采样的峰值工作集约 660MB（≈ 20 B/px），
@@ -71,6 +92,21 @@ class StackParams(BaseModel):
         title="裁剪阈值 κ",
         description="σ 裁剪时偏离中值超过 κ 倍标准差的样本被剔除。越小剔除越多。",
         json_schema_extra={"x-ui": {"widget": "slider", "step": 0.1}},
+    )
+    ground_motion: GroundMotion = Field(
+        "static",
+        title="地景运动",
+        description="static：三脚架固定，地景在各帧中静止，用同一张蒙版排除地景；"
+        "tracked：赤道仪跟踪拍摄，地景在各帧中缓慢移动——指定的地景帧不进入天空堆栈，"
+        "并逐帧估计地景的平移来排除地景。",
+        json_schema_extra={"x-ui": {"widget": "select"}},
+    )
+    weighting: Weighting = Field(
+        "noise",
+        title="按质量加权",
+        description="noise：按各帧背景噪声方差的倒数加权（有薄云、天光变亮的帧权重低）；"
+        "noise_fwhm：再按星点锐利程度加权；none：等权。权重限制在中位数的 0.25–4 倍。",
+        json_schema_extra={"x-ui": {"widget": "select"}},
     )
     normalization: Normalization = Field(
         "additive",
@@ -114,7 +150,7 @@ def reject_band(
 
 
 def _warp_frame(
-    item: tuple[int, str, TransformSpec, list[RejectSegment]],
+    item: tuple[int, str, TransformSpec, list[RejectSegment], tuple[float, float]],
     *,
     store: str,
     camera: CameraSpec | None,
@@ -125,14 +161,20 @@ def _warp_frame(
     interpolation: Interpolation,
     mask_path: str | None = None,
     hot_pixels: HotPixelMap | None = None,
+    calibration: CalibrationFrames | None = None,
 ) -> None:
     """计算进程中执行：解码一帧并重采样到基准帧，写入 zarr 的第 ``index`` 层。
 
     给出 ``mask_path`` 时，源位置落在地景上的样本记为无效（不进入天空堆栈）；
     ``item`` 中的剔除区域（该帧的流星、飞机、卫星等瞬态目标）同样记为无效。
     """
-    index, source, spec, rejects = item
-    image = load_linear_u16(Path(source), white_balance=white_balance, hot_pixels=hot_pixels)
+    index, source, spec, rejects, mask_offset = item
+    image = load_linear_u16(
+        Path(source),
+        white_balance=white_balance,
+        hot_pixels=hot_pixels,
+        calibration=calibration,
+    )
     transform = spec.to_core(camera)
     mask = None
     if mask_path is not None:
@@ -146,6 +188,7 @@ def _warp_frame(
         strip=chunk,
         interpolation=interpolation,
         source_mask=mask,
+        mask_offset=mask_offset,
     ):
         arr[index, y0:y1] = reject_band(block, y0, rejects)
     workers.log("debug", "已重采样", frame=Path(source).name, rejected=len(rejects))
@@ -224,6 +267,7 @@ def stack_tile(
     result_path: str,
     coverage_path: str,
     row_offset: int = 0,
+    weights: list[float] | None = None,
 ) -> None:
     """计算进程中执行：合并一块并写入结果文件（memmap，各块互不重叠）。
 
@@ -236,7 +280,7 @@ def stack_tile(
     offset = np.asarray(offsets, dtype=np.float32)[:, None, None, :]
     data = data * scale + offset
     data[raw == 0] = np.nan
-    result, count = combine(data, method, kappa=kappa)
+    result, count = combine(data, method, kappa=kappa, weights=weights)
     out = np.load(result_path, mmap_mode="r+")
     out[y0 + row_offset : y1 + row_offset, x0:x1] = result
     out.flush()
@@ -316,7 +360,7 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 4  # M4：剔除流星识别找到的瞬态目标
+    version: ClassVar[int] = 5  # M5：按帧质量加权、跟踪模式
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
         "把对齐成功的帧按全分辨率重采样到基准帧，只用天空样本逐像素合并，提高信噪比。"
@@ -329,7 +373,10 @@ class StackSkyOperator(Operator[StackParams]):
         "transforms": TransformSet,
         "mask": SkyMask,
         "meteors": MeteorCandidates,
+        "analysis": FrameAnalysis,
+        "ground_frames": GroundFramesInput,
     }
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"ground_frames"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer, "coverage": ImageLayer}
 
     def run(
@@ -344,6 +391,18 @@ class StackSkyOperator(Operator[StackParams]):
         mask_path = str(mask.path(mask.file)) if mask.has_ground else None
         sources = {f.id: f.source for f in index.frames}
         usable = [f for f in transforms.usable() if f.id in sources and f.transform is not None]
+        offsets_by_id: dict[str, tuple[float, float]] = {}
+        if params.ground_motion == "tracked":
+            ground_input = get_optional_input(inputs, "ground_frames", GroundFramesInput)
+            ground_ids = ground_input.frames if ground_input is not None else []
+            if not ground_ids:
+                raise ValueError("跟踪模式需要指定地景帧（未跟踪拍摄的那几张）")
+            usable = [f for f in usable if f.id not in set(ground_ids)]
+            if mask.has_ground and usable:
+                offsets_by_id = tracked_ground_offsets(
+                    ctx, proxies, mask, ground_ids[0], [f.id for f in usable]
+                )
+                mask_path = str(_tracked_mask(ctx, mask))
         if not usable:
             raise ValueError("没有可堆栈的帧")
         n = len(usable)
@@ -376,7 +435,13 @@ class StackSkyOperator(Operator[StackParams]):
             ctx.map(
                 _warp_frame,
                 [
-                    (i, sources[f.id], f.transform, rejects.get(f.id, []))
+                    (
+                        i,
+                        sources[f.id],
+                        f.transform,
+                        rejects.get(f.id, []),
+                        offsets_by_id.get(f.id, (0.0, 0.0)),
+                    )
                     for i, f in enumerate(usable)
                     if f.transform
                 ],
@@ -392,12 +457,25 @@ class StackSkyOperator(Operator[StackParams]):
                 interpolation=params.interpolation,
                 mask_path=mask_path,
                 hot_pixels=proxies.hot_pixel_map(),
+                calibration=proxies.calibration_frames(),
             )
             ids = [f.id for f in usable]
             sky_region = mask.load() >= 0.9 if mask.has_ground else None
             scales, offsets = normalization_terms(
                 proxies, ids, transforms.reference, params.normalization, sky_region
             )
+            weights = self._weights(
+                get_input(inputs, "analysis", FrameAnalysis), ids, scales, params.weighting
+            )
+            if weights is not None:
+                ctx.metric("weight_min", min(weights))
+                ctx.metric("weight_max", max(weights))
+                ctx.log.info(
+                    "按帧质量加权",
+                    weighting=params.weighting,
+                    weight_min=round(min(weights), 3),
+                    weight_max=round(max(weights), 3),
+                )
             result_path = ctx.workdir / "result.npy"
             coverage_path = ctx.workdir / "coverage.npy"
             np.lib.format.open_memmap(
@@ -422,6 +500,7 @@ class StackSkyOperator(Operator[StackParams]):
                 kappa=params.kappa,
                 result_path=str(result_path),
                 coverage_path=str(coverage_path),
+                weights=weights,
             )
             ref_pos = ids.index(transforms.reference) if transforms.reference in ids else 0
             gain = self._noise_gain(store, ref_pos, result_path, width, height, scales, offsets)
@@ -446,6 +525,19 @@ class StackSkyOperator(Operator[StackParams]):
         }
 
     @staticmethod
+    def _weights(
+        analysis: FrameAnalysis, ids: list[str], scales: list[list[float]], mode: Weighting
+    ) -> list[float] | None:
+        """逐帧权重；噪声按归一化的缩放换算（additive_scale 时各帧噪声被放大或缩小）。"""
+        quality = {q.id: q for q in analysis.frames}
+        if mode == "none" or any(fid not in quality for fid in ids):
+            return None
+        noise = [quality[fid].noise * float(np.mean(s)) for fid, s in zip(ids, scales, strict=True)]
+        fwhm = [quality[fid].fwhm for fid in ids]
+        weights = quality_weights(noise, fwhm, mode)
+        return None if weights is None else [round(float(w), 4) for w in weights]
+
+    @staticmethod
     def _noise_gain(
         store: Path,
         ref_pos: int,
@@ -466,3 +558,95 @@ class StackSkyOperator(Operator[StackParams]):
         n_single = estimate_noise(single[..., 1] + offsets[ref_pos][1])
         n_stacked = estimate_noise(np.asarray(stacked[..., 1], dtype=np.float32))
         return n_single / max(n_stacked, 1e-12)
+
+
+def ground_shift(
+    item: tuple[str, str], *, reference: str, y0: int, y1: int
+) -> tuple[str, float, float, float]:
+    """计算进程中执行：代理图上估计一帧地景相对参考帧的平移（代理像素）。"""
+    frame_id, proxy = item
+    rgb = np.load(proxy, mmap_mode="r")[y0:y1]
+    lum = (np.asarray(rgb, dtype=np.float32).mean(axis=2) / 65535.0).astype(np.float32)
+    t = estimate_translation(np.load(reference), highpass(lum))
+    return frame_id, t.dx, t.dy, t.response
+
+
+def ground_band_rows(mask: npt.NDArray[np.float32]) -> tuple[int, int] | None:
+    """代理图上整行都是地景的最下方连续行段 ``[y0, y1)``；太少时返回 None。"""
+    full = (mask <= 0.1).mean(axis=1) >= 0.95
+    rows = np.flatnonzero(full)
+    if rows.size == 0:
+        return None
+    y1 = int(rows[-1]) + 1
+    y0 = y1
+    while y0 > 0 and full[y0 - 1]:
+        y0 -= 1
+    return (y0, y1) if y1 - y0 >= _MIN_GROUND_ROWS else None
+
+
+_MIN_GROUND_ROWS = 32  # 代理图上可用于估计地景平移的地景行数下限
+_TRACKED_MARGIN = 1 / 300  # 跟踪模式下天空蒙版向天空一侧多收的比例（画宽），吸收地景平移估计的误差
+_MIN_TRACK_RESPONSE = 0.2
+
+
+def _tracked_mask(ctx: OpContext, mask: SkyMask) -> Path:
+    """跟踪模式的天空蒙版：向天空一侧收缩一点，地景平移估计有误差时也不让地景混进天空堆栈。"""
+    data = mask.load()
+    shrunk = erode_sky(data, _TRACKED_MARGIN * mask.mask_width)
+    path = ctx.workdir / "_tracked_mask.npy"
+    np.save(path, np.round(shrunk * 255).astype(np.uint8))
+    return path
+
+
+def tracked_ground_offsets(
+    ctx: OpContext,
+    proxies: ProxyFrames,
+    mask: SkyMask,
+    ground_id: str,
+    frame_ids: list[str],
+) -> dict[str, tuple[float, float]]:
+    """跟踪拍摄时，各帧地景相对地景帧的平移（全分辨率像素）。
+
+    在代理图上取整行都是地景的最下方一段，带通后与地景帧做互相关（与地景平移微对齐相同的方法）。
+    相关太弱的帧按时间顺序用相邻帧的结果线性插值（地景随时间匀速转动）。
+    """
+    band = ground_band_rows(mask.load())
+    by_id = {p.id: p for p in proxies.frames}
+    if band is None or ground_id not in by_id:
+        ctx.log.warning("可用于估计地景运动的地景太少，跟踪模式按地景静止处理")
+        return {}
+    y0, y1 = band
+    ref = by_id[ground_id]
+    ref_rgb = np.load(proxies.path(ref.file), mmap_mode="r")[y0:y1]
+    ref_lum = (np.asarray(ref_rgb, dtype=np.float32).mean(axis=2) / 65535.0).astype(np.float32)
+    ref_file = ctx.workdir / "_track_ref.npy"
+    np.save(ref_file, highpass(ref_lum))
+    try:
+        results = ctx.map(
+            ground_shift,
+            [(fid, str(proxies.path(by_id[fid].file))) for fid in frame_ids if fid in by_id],
+            label="估计地景运动",
+            reference=str(ref_file),
+            y0=y0,
+            y1=y1,
+        )
+    finally:
+        ref_file.unlink(missing_ok=True)
+    order = {fid: i for i, fid in enumerate(frame_ids)}
+    good = [(order[fid], dx, dy) for fid, dx, dy, r in results if r >= _MIN_TRACK_RESPONSE]
+    if not good:
+        ctx.log.warning("地景运动估计失败，跟踪模式按地景静止处理")
+        return {}
+    pos = np.array([g[0] for g in good], dtype=np.float64)
+    out: dict[str, tuple[float, float]] = {}
+    largest = 0.0
+    for fid, dx, dy, response in results:
+        if response < _MIN_TRACK_RESPONSE:
+            dx = float(np.interp(order[fid], pos, [g[1] for g in good]))
+            dy = float(np.interp(order[fid], pos, [g[2] for g in good]))
+        scale = by_id[fid].scale
+        out[fid] = (dx / scale, dy / scale)
+        largest = max(largest, math.hypot(dx, dy) / scale)
+    ctx.metric("ground_motion_max_px", largest)
+    ctx.log.info("跟踪模式：地景运动", frames=len(out), max_shift_px=round(largest, 1))
+    return out

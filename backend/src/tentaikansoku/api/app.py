@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from tentaikansoku import __version__
 from tentaikansoku.api.errors import install_error_handlers
 from tentaikansoku.api.routers import (
+    cache,
     events,
     frames,
     fs,
@@ -29,13 +30,16 @@ from tentaikansoku.config import HOST, Settings
 from tentaikansoku.logs import configure_logging
 from tentaikansoku.pipeline.registry import build_default_registry
 from tentaikansoku.services.artifact_reader import ArtifactReader
+from tentaikansoku.services.cache_service import CacheService
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.frame_service import FrameService
 from tentaikansoku.services.job_manager import JobManager
 from tentaikansoku.services.meteor_service import MeteorService
+from tentaikansoku.services.preset_service import PresetService
 from tentaikansoku.services.project_service import ProjectService
 from tentaikansoku.services.result_service import ResultService
 from tentaikansoku.storage.recent import RecentProjects
+from tentaikansoku.storage.user_presets import UserPresets
 
 _log = structlog.get_logger(__name__)
 
@@ -59,7 +63,10 @@ def create_app(
 
     bus = EventBus()
     project_service = ProjectService(
-        build_default_registry(), bus, RecentProjects(settings.data_dir)
+        build_default_registry(),
+        bus,
+        RecentProjects(settings.data_dir),
+        UserPresets(settings.data_dir),
     )
     job_manager = JobManager(
         project_service,
@@ -78,6 +85,8 @@ def create_app(
         frames=FrameService(reader, bus, project_service),
         results=ResultService(reader),
         meteors=MeteorService(reader, bus, project_service),
+        presets=PresetService(project_service),
+        cache=CacheService(project_service, job_manager),
     )
 
     @asynccontextmanager
@@ -103,7 +112,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.tks = state
-    for module in (system, fs, operators, projects, frames, meteors, results, jobs, events):
+    for module in (system, fs, operators, projects, frames, meteors, results, cache, jobs, events):
         app.include_router(module.router, prefix="/api")
     install_error_handlers(app)
 

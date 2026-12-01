@@ -46,6 +46,7 @@ interface FrameViewerProps {
   onToggleMask: () => void;
   /** 修改剔除 / 基准帧（由 useFrameShortcuts 提供，与快捷键共用）。 */
   onSelectionChange: (selection: FrameList['selection']) => void;
+  onToggleGround: (frameId: string) => void;
 }
 
 /** 中央「帧」视图：工具栏（拍摄信息、质量、剔除 / 基准帧）+ 大图查看器。 */
@@ -60,6 +61,7 @@ export default function FrameViewer({
   showMask,
   onToggleMask,
   onSelectionChange: update,
+  onToggleGround,
 }: FrameViewerProps) {
   const { t } = useTranslation();
   const apiRef = useRef<ViewerApi | null>(null);
@@ -82,6 +84,7 @@ export default function FrameViewer({
   const quality = frame.quality;
   const isManualRef = list.selection.reference === frame.id;
   const isRef = reference?.id === frame.id;
+  const isGround = (list.ground_frames ?? []).includes(frame.id);
   const facts = [
     meta.captured_local ? formatCaptureTime(meta.captured_local) : null,
     meta.exposure_s ? formatExposure(meta.exposure_s) : null,
@@ -215,6 +218,18 @@ export default function FrameViewer({
           >
             {isManualRef ? t('frame.clearReference') : t('frame.setReference')}
           </Button>
+          <Tooltip label={t('frame.groundHint')} multiline w={280}>
+            <Button
+              size="compact-sm"
+              variant={isGround ? 'light' : 'default'}
+              color={isGround ? 'teal' : undefined}
+              leftSection={<IconMountain size={14} />}
+              onClick={() => onToggleGround(frame.id)}
+              aria-pressed={isGround}
+            >
+              {isGround ? t('frame.clearGround') : t('frame.setGround')}
+            </Button>
+          </Tooltip>
         </Group>
       </Group>
 

@@ -22,6 +22,11 @@ import numpy as np
 import numpy.typing as npt
 import rawpy
 
+from tentaikansoku.core.calibration import (
+    CalibrationFrames,
+    apply_calibration,
+    apply_vignetting,
+)
 from tentaikansoku.core.errors import DecodeError, UnsupportedFormatError
 from tentaikansoku.core.hotpixels import HotPixelMap, repair_cfa
 from tentaikansoku.core.io.orientation import apply_flip, flipped_size
@@ -116,12 +121,34 @@ def read_cfa(path: Path) -> npt.NDArray[np.uint16] | None:
         return np.array(_active_cfa(raw, _geometry(raw).crop), dtype=np.uint16, copy=True)
 
 
+def read_cfa_black(path: Path) -> tuple[npt.NDArray[np.uint16], npt.NDArray[np.float32]] | None:
+    """有效区内的 Bayer CFA 与 2×2 各相位的黑电平（ADU），用于生成主校准帧。
+
+    Returns:
+        ``(cfa, black)``：``(H, W)`` uint16 与 ``(2, 2)`` float32；非 Bayer 返回 ``None``。
+    """
+    with _open(path) as raw:
+        if not _is_bayer(raw):
+            return None
+        c = _geometry(raw).crop
+        cfa = np.array(_active_cfa(raw, c), dtype=np.uint16, copy=True)
+        return cfa, _black_pattern(raw, c)
+
+
+def _black_pattern(raw: rawpy.RawPy, crop: CropBox) -> npt.NDArray[np.float32]:
+    """有效区左上角起 2×2 各相位的黑电平。"""
+    colors = raw.raw_colors_visible[crop.top : crop.top + 2, crop.left : crop.left + 2]
+    levels = np.asarray(raw.black_level_per_channel, dtype=np.float32)
+    return np.asarray(levels[colors], dtype=np.float32)
+
+
 def decode_raw(
     path: Path,
     *,
     white_balance: WhiteBalance = "camera",
     half_size: bool = False,
     hot_pixels: HotPixelMap | None = None,
+    calibration: CalibrationFrames | None = None,
 ) -> npt.NDArray[np.uint16]:
     """解码为线性 RGB。
 
@@ -130,12 +157,17 @@ def decode_raw(
         white_balance: ``camera`` 使用相机记录的白平衡，``daylight`` 使用日光白平衡。
         half_size: 为 True 时跳过去马赛克、2×2 合并（快一倍，尺寸减半）。
         hot_pixels: 坏点表；有效区尺寸一致的 Bayer RAW 会在去马赛克前修复，其余情况忽略。
+        calibration: 主校准帧；有效区尺寸一致的 Bayer RAW 会在去马赛克前先校准（再修复坏点）。
 
     Returns:
         ``(H, W, 3)`` uint16，线性，显示方向。``half_size`` 时尺寸约为全分辨率的一半。
     """
     with _open(path) as raw:
         geo = _geometry(raw)
+        if calibration and _is_bayer(raw):
+            c = geo.crop
+            black = np.tile(_black_pattern(raw, c), (c.height // 2 + 1, c.width // 2 + 1))
+            apply_calibration(_active_cfa(raw, c), calibration, black[: c.height, : c.width])
         if hot_pixels is not None and len(hot_pixels) and _is_bayer(raw):
             c = geo.crop
             if hot_pixels.sensor_shape == (c.height, c.width):
@@ -154,7 +186,10 @@ def decode_raw(
     f = 2 if half_size else 1
     c = geo.crop
     cropped = rgb[c.top // f : (c.top + c.height) // f, c.left // f : (c.left + c.width) // f]
-    return np.ascontiguousarray(apply_flip(cropped, geo.flip))
+    oriented = np.ascontiguousarray(apply_flip(cropped, geo.flip), dtype=np.uint16)
+    if calibration is not None and calibration.vignetting:
+        return apply_vignetting(oriented, calibration.vignetting)
+    return oriented
 
 
 def raw_luminance(path: Path, *, binning: int = 2) -> npt.NDArray[np.float32]:

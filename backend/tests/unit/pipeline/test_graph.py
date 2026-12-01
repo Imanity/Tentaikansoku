@@ -4,12 +4,14 @@ import pytest
 
 from tentaikansoku.pipeline.alignment import FrameSelectionInput
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
-from tentaikansoku.pipeline.frames import SourceFile, SourceList
+from tentaikansoku.pipeline.background import GradientExclusionsInput
+from tentaikansoku.pipeline.calibration import CalibrationInput
+from tentaikansoku.pipeline.frames import GroundFramesInput, SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError, PipelineTemplate, StepSpec
 from tentaikansoku.pipeline.meteors import MeteorReviewInput
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput
-from tentaikansoku.pipeline.templates import DEMO, FIXED
+from tentaikansoku.pipeline.templates import DEMO, FIXED, TRACKING
 from tentaikansoku.storage.project_file import MaskStroke
 
 
@@ -17,8 +19,11 @@ def _sources(*names: str, size: int = 100) -> dict[str, Artifact]:
     files = [SourceFile(path=f"D:/photos/{n}", size=size, mtime_ns=1) for n in names]
     return {
         "sources": SourceList(files=files),
+        "calibration": CalibrationInput(),
+        "ground_frames": GroundFramesInput(),
         "selection": FrameSelectionInput(),
         "mask_strokes": MaskStrokesInput(),
+        "gradient_exclusions": GradientExclusionsInput(),
         "meteor_review": MeteorReviewInput(),
     }
 
@@ -98,19 +103,23 @@ def test_fixed_template_plans(registry: OperatorRegistry) -> None:
     graph = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW"))
     assert graph.plan(None) == [
         "ingest",
+        "calibrate",
         "decode",
         "analyze",
+        "scenario",
         "segment",
         "align",
         "meteors",
         "stack",
         "ground",
         "compose",
+        "gradient",
+        "stars",
         "paste",
         "export",
     ]
     assert graph.plan("analyze") == ["ingest", "analyze"]  # decode 与 analyze 互不依赖
-    assert graph.plan("align") == ["ingest", "decode", "analyze", "segment", "align"]
+    assert graph.plan("align") == ["ingest", "calibrate", "decode", "analyze", "segment", "align"]
     assert graph.upstream("ingest") == []
 
 
@@ -130,7 +139,17 @@ def test_selection_only_invalidates_alignment_and_later(registry: OperatorRegist
     inputs["selection"] = FrameSelectionInput(excluded=["0123456789abcdef"])
     changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
     changed_steps = [s for s in base if base[s] != changed[s]]
-    assert changed_steps == ["align", "meteors", "stack", "ground", "compose", "paste", "export"]
+    assert changed_steps == [
+        "align",
+        "meteors",
+        "stack",
+        "ground",
+        "compose",
+        "gradient",
+        "stars",
+        "paste",
+        "export",
+    ]
 
 
 def test_mask_strokes_invalidate_segment_and_later(registry: OperatorRegistry) -> None:
@@ -147,9 +166,45 @@ def test_mask_strokes_invalidate_segment_and_later(registry: OperatorRegistry) -
         "stack",
         "ground",
         "compose",
+        "gradient",
+        "stars",
         "paste",
         "export",
     ]
+
+
+def test_calibration_frames_invalidate_everything_after_ingest_except_analysis(
+    registry: OperatorRegistry,
+) -> None:
+    base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    inputs = _sources("a.ARW")
+    dark = SourceFile(path="D:/darks/d1.ARW", size=10, mtime_ns=1)
+    inputs["calibration"] = CalibrationInput(darks=[dark])
+    changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
+    unchanged = [s for s in base if base[s] == changed[s]]
+    assert unchanged == ["ingest", "analyze"]
+
+
+def test_ground_frames_only_invalidate_ground_and_later_in_fixed_mode(
+    registry: OperatorRegistry,
+) -> None:
+    base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    inputs = _sources("a.ARW")
+    inputs["ground_frames"] = GroundFramesInput(frames=["0123456789abcdef"])
+    changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
+    assert [s for s in base if base[s] != changed[s]] == [
+        "ground",
+        "compose",
+        "gradient",
+        "stars",
+        "paste",
+        "export",
+    ]
+    # 跟踪模板：地景帧还决定天地分离与天空堆栈
+    tracking = Graph.build(TRACKING, {}, registry, project_inputs=_sources("a.ARW"))
+    moved = Graph.build(TRACKING, {}, registry, project_inputs=inputs)
+    keys, keys2 = tracking.cache_keys("full"), moved.cache_keys("full")
+    assert "segment" in [s for s in keys if keys[s] != keys2[s]]
 
 
 def test_project_input_errors(registry: OperatorRegistry) -> None:

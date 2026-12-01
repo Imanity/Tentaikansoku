@@ -14,9 +14,11 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { withToken } from '@/api/token';
-import type { FrameList, MeteorList, StepInfo, StepStatus } from '@/api/types';
+import type { FrameList, MeteorList, ScenarioInfo, StepInfo, StepStatus } from '@/api/types';
 import { effectiveReference } from '@/features/frames/frameModel';
 import { summarize } from '@/features/meteors/meteorModel';
+
+import { ScenarioCard } from './ScenarioCard';
 import { useEventStore } from '@/stores/eventStore';
 
 const LOW_CONFIDENCE = 0.5;
@@ -26,6 +28,9 @@ interface CheckViewProps {
   statusOf: (step: StepInfo) => StepStatus;
   list: FrameList | undefined;
   meteors: MeteorList | undefined;
+  scenario?: ScenarioInfo | undefined;
+  switchingTemplate?: boolean;
+  onSwitchTemplate?: (template: string) => void;
   onEditMask: () => void;
   onShowMask: () => void;
   onShowQuality: () => void;
@@ -39,6 +44,9 @@ export default function CheckView({
   statusOf,
   list,
   meteors,
+  scenario,
+  switchingTemplate = false,
+  onSwitchTemplate,
   onEditMask,
   onShowMask,
   onShowQuality,
@@ -70,6 +78,14 @@ export default function CheckView({
   return (
     <ScrollArea h="100%">
       <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} p="sm" spacing="sm">
+        {scenario && scenario.fresh && onSwitchTemplate && (
+          <ScenarioCard
+            scenario={scenario}
+            groundFrames={list?.ground_frames?.length ?? 0}
+            switching={switchingTemplate}
+            onSwitchTemplate={onSwitchTemplate}
+          />
+        )}
         <CheckCard
           icon={<IconMountain size={18} />}
           title={t('check.mask.title')}

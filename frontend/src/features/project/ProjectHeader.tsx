@@ -1,14 +1,4 @@
-import {
-  ActionIcon,
-  Badge,
-  Button,
-  Group,
-  Menu,
-  Select,
-  Text,
-  Title,
-  Tooltip,
-} from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Menu, Text, Title, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
   IconArrowLeft,
@@ -21,11 +11,13 @@ import { Fragment, useEffect, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
-import { usePresets, useRunJob, useSetPreset, useSetReviewPolicy } from '@/api/queries';
+import { useRunJob, useSetReviewPolicy, useSetTemplate, useTemplates } from '@/api/queries';
 import type { ProjectSummary, ReviewPolicy } from '@/api/types';
 import { errorMessage } from '@/i18n';
-import { formatNumber } from '@/lib/format';
 import { type ConnectionState, useEventStore } from '@/stores/eventStore';
+
+import { CacheButton } from './CacheButton';
+import { PresetPicker } from './PresetPicker';
 
 const STAGES = ['import', 'check', 'compose', 'export'] as const;
 const POLICIES: readonly ReviewPolicy[] = ['smart', 'always', 'never'];
@@ -77,9 +69,7 @@ export function ProjectHeader({ summary, running, selectedStep }: ProjectHeaderP
           </ActionIcon>
         </Tooltip>
         <Title order={4}>{summary.name}</Title>
-        <Badge variant="light" color="gray">
-          {t('project.template', { name: summary.template.title })}
-        </Badge>
+        <TemplateMenu summary={summary} disabled={running} />
         <PresetPicker summary={summary} disabled={running} />
       </Group>
 
@@ -103,6 +93,7 @@ export function ProjectHeader({ summary, running, selectedStep }: ProjectHeaderP
             {t(`project.connection.${connection}`)}
           </Text>
         </Group>
+        <CacheButton projectId={summary.id} running={running} />
         <ReviewPolicyMenu summary={summary} />
         <Tooltip label={t('project.rerun')}>
           <ActionIcon
@@ -130,46 +121,53 @@ export function ProjectHeader({ summary, running, selectedStep }: ProjectHeaderP
   );
 }
 
-/** 预设选择：按焦距自动推荐，手动选择后覆盖全部步骤参数。 */
-function PresetPicker({ summary, disabled }: { summary: ProjectSummary; disabled: boolean }) {
+/** 场景模板（固定机位 / 赤道仪跟踪）：点击徽标切换，预设换成新模板的默认预设。 */
+function TemplateMenu({ summary, disabled }: { summary: ProjectSummary; disabled: boolean }) {
   const { t } = useTranslation();
-  const presets = usePresets();
-  const setPreset = useSetPreset(summary.id);
-  const options = (presets.data ?? []).filter((p) => p.template === summary.template.id);
-  if (options.length === 0) return null;
-  const current = options.find((p) => p.id === summary.preset);
-  const focal = summary.preset_focal_35mm;
-  const auto = summary.preset_auto ?? false;
-
+  const templates = useTemplates();
+  const setTemplate = useSetTemplate(summary.id);
+  const options = (templates.data ?? []).filter((tpl) => tpl.id !== 'demo');
   return (
-    <Group gap={6} wrap="nowrap">
-      <Tooltip label={current?.description ?? ''} disabled={!current} multiline w={320}>
-        <Select
-          size="xs"
-          w={150}
-          aria-label={t('preset.label')}
-          data={options.map((p) => ({ value: p.id, label: p.title }))}
-          value={summary.preset ?? null}
-          allowDeselect={false}
-          disabled={disabled || setPreset.isPending}
-          onChange={(value) =>
-            value &&
-            value !== summary.preset &&
-            setPreset.mutate(value, {
-              onError: (error) =>
-                notifications.show({ color: 'red', message: errorMessage(t, error) }),
-            })
-          }
-        />
-      </Tooltip>
-      {auto && (
-        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-          {focal != null
-            ? t('preset.autoFocal', { focal: formatNumber(focal) })
-            : t('preset.autoDefault')}
-        </Text>
-      )}
-    </Group>
+    <Menu position="bottom-start" width={300} disabled={disabled || options.length < 2}>
+      <Menu.Target>
+        <Badge
+          variant="light"
+          color="gray"
+          component="button"
+          style={{ cursor: disabled ? undefined : 'pointer' }}
+          aria-label={t('project.switchTemplate')}
+        >
+          {t('project.template', { name: summary.template.title })}
+        </Badge>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Label>{t('project.switchTemplate')}</Menu.Label>
+        {options.map((tpl) => (
+          <Menu.Item
+            key={tpl.id}
+            leftSection={
+              tpl.id === summary.template.id ? (
+                <IconCheck size={14} />
+              ) : (
+                <span style={{ width: 14 }} />
+              )
+            }
+            onClick={() =>
+              tpl.id !== summary.template.id &&
+              setTemplate.mutate(tpl.id, {
+                onError: (error) =>
+                  notifications.show({ color: 'red', message: errorMessage(t, error) }),
+              })
+            }
+          >
+            <Text size="sm">{tpl.title}</Text>
+            <Text size="xs" c="dimmed">
+              {tpl.description}
+            </Text>
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
   );
 }
 

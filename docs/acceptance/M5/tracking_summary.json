@@ -1,0 +1,124 @@
+{
+  "template": "tracking",
+  "preset": "tracking",
+  "status": "done",
+  "error": null,
+  "elapsed_s": 3.0,
+  "frames": {
+    "tracked": 8,
+    "ground": 1,
+    "size": [
+      1200,
+      800
+    ]
+  },
+  "scenario_on_fixed_template": {
+    "scene": "tracking",
+    "confidence": 0.9,
+    "reasons": [
+      "相邻帧星点位移 0.0 像素",
+      "地景首尾差异大（移动或变化）"
+    ],
+    "recommended_template": "tracking",
+    "current_template": "fixed"
+  },
+  "steps": [
+    {
+      "id": "ingest",
+      "status": "done"
+    },
+    {
+      "id": "calibrate",
+      "status": "done"
+    },
+    {
+      "id": "decode",
+      "status": "done"
+    },
+    {
+      "id": "analyze",
+      "status": "done"
+    },
+    {
+      "id": "scenario",
+      "status": "done"
+    },
+    {
+      "id": "segment",
+      "status": "done"
+    },
+    {
+      "id": "align",
+      "status": "done"
+    },
+    {
+      "id": "meteors",
+      "status": "done"
+    },
+    {
+      "id": "stack",
+      "status": "done"
+    },
+    {
+      "id": "ground",
+      "status": "done"
+    },
+    {
+      "id": "compose",
+      "status": "done"
+    },
+    {
+      "id": "gradient",
+      "status": "done"
+    },
+    {
+      "id": "stars",
+      "status": "done"
+    },
+    {
+      "id": "paste",
+      "status": "done"
+    },
+    {
+      "id": "export",
+      "status": "done"
+    }
+  ],
+  "metrics": {
+    "scenario": {
+      "scenario_confidence": 0.9,
+      "star_motion_px": 0.041
+    },
+    "segment": {
+      "ground_fraction": 0.2782,
+      "confidence": 0.7488,
+      "stroke_count": 0.0,
+      "stroke_edited_fraction": 0.0
+    },
+    "stack": {
+      "rejected_segments": 1.0,
+      "ground_motion_max_px": 27.9039,
+      "progress_frames": 8.0,
+      "progress_total": 8.0,
+      "weight_min": 0.9716,
+      "weight_max": 1.0129,
+      "frames_stacked": 8.0,
+      "snr_gain": 2.3541
+    },
+    "ground": {
+      "ground_shift_max_px": 0.0,
+      "ground_shifted_frames": 0.0,
+      "ground_gain": 1.021,
+      "frames_stacked": 1.0
+    },
+    "compose": {
+      "fill_fraction": 0.0211
+    }
+  },
+  "previews": [
+    "tracking_segment_mask.jpg",
+    "tracking_stack_result.jpg",
+    "tracking_compose_horizon.jpg",
+    "tracking_compose_result.jpg"
+  ]
+}

@@ -121,11 +121,91 @@ export interface paths {
         };
         /**
          * List Presets
-         * @description 内置预设：每个预设绑定一个模板，是一组跨步骤的参数覆盖。
+         * @description 内置预设与用户自定义预设：每个预设绑定一个模板，是一组跨步骤的参数覆盖。
          */
         get: operations["listPresets"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Preset
+         * @description 把项目当前生效的参数（所选预设 + 修改）存为自定义预设。
+         */
+        post: operations["savePreset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets/{preset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Preset
+         * @description 删除自定义预设（内置预设不能删除）。已选用它的项目保留参数快照，不受影响。
+         */
+        delete: operations["deletePreset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets/{preset_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Preset
+         * @description 导出预设（JSON），可在另一台电脑上导入。
+         */
+        get: operations["exportPreset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Preset
+         * @description 导入预设文件，作为新的自定义预设；参数按各步骤的参数模型校验。
+         */
+        post: operations["importPreset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -213,6 +293,26 @@ export interface paths {
          * @description 选择预设：覆盖全部步骤参数（清空各步骤的手动修改），此后不再按焦距自动推荐。
          */
         put: operations["setPreset"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Template
+         * @description 切换场景模板（固定机位 / 赤道仪跟踪）；预设换成新模板的默认预设。
+         */
+        put: operations["setTemplate"];
         post?: never;
         delete?: never;
         options?: never;
@@ -313,6 +413,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/scenario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Scenario
+         * @description 场景识别结果（固定机位 / 赤道仪跟踪 / 全景）与推荐的模板。
+         */
+        get: operations["getScenario"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/inputs/ground-frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Ground Frames
+         * @description 整体替换指定的地景帧（帧 ID）。帧列表的 ``ground_frames`` 给出当前值。
+         */
+        put: operations["setGroundFrames"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/inputs/calibration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Calibration
+         * @description 校准帧（暗场 / 平场 / 偏置，项目输入 ``project.calibration``）。
+         */
+        get: operations["getCalibration"];
+        /**
+         * Set Calibration
+         * @description 整体替换校准帧（文件或文件夹，只收 RAW）。校准步骤及其下游随之过期。
+         */
+        put: operations["setCalibration"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/frames": {
         parameters: {
             query?: never;
@@ -340,6 +504,30 @@ export interface paths {
         get?: never;
         /** Set Selection */
         put: operations["setSelection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/inputs/gradient-exclusions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Gradient Exclusions
+         * @description 背景梯度去除的排除区域（项目输入 ``project.gradient_exclusions``）。
+         */
+        get: operations["getGradientExclusions"];
+        /**
+         * Set Gradient Exclusions
+         * @description 整体替换排除区域；梯度去除及其下游随之过期。
+         */
+        put: operations["setGradientExclusions"];
         post?: never;
         delete?: never;
         options?: never;
@@ -574,6 +762,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cache Usage
+         * @description 项目缓存占用：在用的产物、不再使用的产物、查看用瓦片、未提交的临时文件。
+         */
+        get: operations["getCacheUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/cache/clean": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clean Cache
+         * @description 清理缓存（有任务运行时返回 409）。源文件与导出目录不受影响。
+         */
+        post: operations["cleanCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/jobs": {
         parameters: {
             query?: never;
@@ -653,6 +881,61 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * CacheUsage
+         * @description 项目缓存占用（字节）。源文件与导出目录不计入。
+         */
+        CacheUsage: {
+            /** Total Bytes */
+            total_bytes: number;
+            /**
+             * In Use Bytes
+             * @description 当前参数与最近一次结果所用的产物
+             */
+            in_use_bytes: number;
+            /**
+             * Unused Bytes
+             * @description 不再使用的产物（旧参数的结果），可以清理
+             */
+            unused_bytes: number;
+            /**
+             * Unused Artifacts
+             * @default 0
+             */
+            unused_artifacts?: number;
+            /**
+             * Tiles Bytes
+             * @description 全分辨率查看用的瓦片，需要时会重新生成
+             */
+            tiles_bytes: number;
+            /**
+             * Temp Bytes
+             * @description 未提交的临时文件（异常退出时残留）
+             */
+            temp_bytes: number;
+        };
+        /**
+         * CalibrationInfo
+         * @description 校准帧（暗场 / 平场 / 偏置）。
+         */
+        CalibrationInfo: {
+            /** Darks */
+            darks?: components["schemas"]["SourceFileInfo"][];
+            /** Flats */
+            flats?: components["schemas"]["SourceFileInfo"][];
+            /** Biases */
+            biases?: components["schemas"]["SourceFileInfo"][];
+        };
+        /** CleanCacheRequest */
+        CleanCacheRequest: {
+            /**
+             * Scope
+             * @description unused：不再使用的产物与临时文件；tiles：查看用瓦片；all：全部缓存（之后需要重新处理）
+             * @default unused
+             * @enum {string}
+             */
+            scope?: "unused" | "tiles" | "all";
+        };
         /** CreateProjectRequest */
         CreateProjectRequest: {
             /**
@@ -684,6 +967,32 @@ export interface components {
         /** ErrorResponse */
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
+        };
+        /**
+         * ExclusionStroke
+         * @description 背景梯度排除区域的一笔（结构化用户输入，algorithms.md §9.1）：画在合成结果上，
+         *     被覆盖的天空不参与背景取样（星云、银河核心等真实的弥漫光）。
+         */
+        ExclusionStroke: {
+            /**
+             * Radius
+             * @description 笔刷半径，占图像宽度的比例
+             */
+            radius: number;
+            /**
+             * Points
+             * @description 笔迹点 (x, y)，归一化坐标
+             */
+            points: [
+                number,
+                number
+            ][];
+            /**
+             * Label
+             * @description exclude：不在此处取样；erase：擦除此前画的排除区域
+             * @enum {string}
+             */
+            label: "exclude" | "erase";
         };
         /** ExportFileInfo */
         ExportFileInfo: {
@@ -724,7 +1033,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "raw" | "raster";
+            kind: "raw" | "raster" | "fits";
             /** Width */
             width: number;
             /** Height */
@@ -785,6 +1094,11 @@ export interface components {
              * @default false
              */
             mask_fresh?: boolean;
+            /**
+             * Ground Frames
+             * @description 指定的地景帧（帧 ID）；为空表示地景来自序列本身
+             */
+            ground_frames?: string[];
         };
         /**
          * FrameMetadata
@@ -883,6 +1197,19 @@ export interface components {
             name: string;
             /** Path */
             path: string;
+        };
+        /** GradientExclusionsInfo */
+        GradientExclusionsInfo: {
+            /**
+             * Strokes
+             * @description 梯度排除区域笔刷（按绘制顺序），归一化坐标
+             */
+            strokes: components["schemas"]["ExclusionStroke"][];
+        };
+        /** GroundFramesInfo */
+        GroundFramesInfo: {
+            /** Frames */
+            frames: string[];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1081,16 +1408,8 @@ export interface components {
         /**
          * MaskStroke
          * @description 蒙版笔刷的一笔（结构化用户输入，algorithms.md §5 人工修正）。
-         *
-         *     坐标归一化：``x`` 除以宽度、``y`` 除以高度，原点为图像左上角，与分辨率无关。
          */
         MaskStroke: {
-            /**
-             * Label
-             * @description sky：加天空；ground：加地景；erase：擦除此前笔刷的约束
-             * @enum {string}
-             */
-            label: "sky" | "ground" | "erase";
             /**
              * Radius
              * @description 笔刷半径，占图像宽度的比例
@@ -1104,6 +1423,12 @@ export interface components {
                 number,
                 number
             ][];
+            /**
+             * Label
+             * @description sky：加天空；ground：加地景；erase：擦除此前笔刷的约束
+             * @enum {string}
+             */
+            label: "sky" | "ground" | "erase";
         };
         /** MaskStrokesInfo */
         MaskStrokesInfo: {
@@ -1277,6 +1602,39 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /**
+         * PresetExport
+         * @description 导出文件的格式（JSON）。
+         */
+        PresetExport: {
+            /**
+             * Format
+             * @default tentaikansoku.preset
+             * @constant
+             */
+            format?: "tentaikansoku.preset";
+            /**
+             * Version
+             * @description 文件格式版本
+             * @default 1
+             */
+            version?: number;
+            /** Template */
+            template: string;
+            /** Title */
+            title: string;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Params */
+            params?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        };
         /** PresetInfo */
         PresetInfo: {
             /** Id */
@@ -1301,6 +1659,12 @@ export interface components {
              * @description 推荐条件：35mm 等效焦距不超过此值（None 表示不限）
              */
             max_focal_35mm?: number | null;
+            /**
+             * Builtin
+             * @description 内置预设（只读）；False 为用户自定义预设
+             * @default true
+             */
+            builtin?: boolean;
         };
         /** PreviewInfo */
         PreviewInfo: {
@@ -1463,6 +1827,85 @@ export interface components {
              */
             force?: boolean;
         };
+        /** SavePresetRequest */
+        SavePresetRequest: {
+            /**
+             * Title
+             * @description 预设名
+             */
+            title: string;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+        };
+        /**
+         * ScenarioInfo
+         * @description 场景识别（PRE-09）：识别结果、推荐模板与当前模板。
+         */
+        ScenarioInfo: {
+            /**
+             * Scene
+             * @default unknown
+             * @enum {string}
+             */
+            scene?: "fixed" | "tracking" | "panorama" | "unknown";
+            /**
+             * Confidence
+             * @default 0
+             */
+            confidence?: number;
+            /** Reasons */
+            reasons?: string[];
+            /** Recommended Template */
+            recommended_template?: string | null;
+            /** Current Template */
+            current_template: string;
+            /**
+             * Fresh
+             * @default false
+             */
+            fresh?: boolean;
+            /** Star Motion Px */
+            star_motion_px?: number | null;
+            /** Ground Shift Px */
+            ground_shift_px?: number | null;
+        };
+        /** SetCalibrationRequest */
+        SetCalibrationRequest: {
+            /**
+             * Darks
+             * @description 暗场：文件或文件夹（不递归）
+             */
+            darks?: string[];
+            /**
+             * Flats
+             * @description 平场：文件或文件夹（不递归）
+             */
+            flats?: string[];
+            /**
+             * Biases
+             * @description 偏置：文件或文件夹（不递归）
+             */
+            biases?: string[];
+        };
+        /** SetGradientExclusionsRequest */
+        SetGradientExclusionsRequest: {
+            /**
+             * Strokes
+             * @description 全部排除区域笔刷（按绘制顺序），整体替换；空列表表示清除
+             */
+            strokes?: components["schemas"]["ExclusionStroke"][];
+        };
+        /** SetGroundFramesRequest */
+        SetGroundFramesRequest: {
+            /**
+             * Frames
+             * @description 地景帧 ID；为空表示地景来自序列本身
+             */
+            frames?: string[];
+        };
         /** SetMaskStrokesRequest */
         SetMaskStrokesRequest: {
             /**
@@ -1524,6 +1967,14 @@ export interface components {
              * @default true
              */
             prefer_raw?: boolean;
+        };
+        /** SetTemplateRequest */
+        SetTemplateRequest: {
+            /**
+             * Template
+             * @description 场景模板 ID（见 GET /templates），如 fixed / tracking
+             */
+            template: string;
         };
         /** SkippedSource */
         SkippedSource: {
@@ -1773,7 +2224,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "sources" | "selection" | "mask_strokes" | "preset" | "review" | "meteor_review";
+            kind: "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "calibration" | "ground_frames" | "template";
             /** Summary */
             summary?: {
                 [key: string]: unknown;
@@ -1968,6 +2419,33 @@ export interface operations {
                     "application/json": components["schemas"]["OperatorInfo"][];
                 };
             };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listTemplates: {
@@ -1988,6 +2466,33 @@ export interface operations {
                     "application/json": components["schemas"]["TemplateInfo"][];
                 };
             };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listPresets: {
@@ -2006,6 +2511,269 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PresetInfo"][];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    savePreset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePresetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deletePreset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    exportPreset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetExport"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    importPreset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetExport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2247,6 +3015,68 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SetPresetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTemplateRequest"];
             };
         };
         responses: {
@@ -2722,6 +3552,246 @@ export interface operations {
             };
         };
     };
+    getScenario: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setGroundFrames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetGroundFramesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroundFramesInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getCalibration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setCalibration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetCalibrationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     listFrames: {
         parameters: {
             query?: never;
@@ -2802,6 +3872,126 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FrameSelectionInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getGradientExclusions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GradientExclusionsInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setGradientExclusions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetGradientExclusionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GradientExclusionsInfo"];
                 };
             };
             /** @description 请求不合法 */
@@ -3649,6 +4839,126 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": unknown;
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getCacheUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheUsage"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cleanCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CleanCacheRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheUsage"];
                 };
             };
             /** @description 请求不合法 */

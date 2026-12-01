@@ -19,6 +19,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, Field
 
+from tentaikansoku.core.calibration import CalibrationFrames
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear
@@ -89,12 +90,18 @@ def paste_frame(
     height: int,
     white_balance: WhiteBalance,
     hot_pixels: HotPixelMap | None,
+    calibration: CalibrationFrames | None,
     feather: float,
     out_dir: str,
 ) -> list[MeteorPatch]:
     """计算进程中执行：解码一帧，提取其中各流星的残差图像块（基准帧坐标，线性 RGB）。"""
     frame_id, source, spec, meteors = item
-    image = load_linear(Path(source), white_balance=white_balance, hot_pixels=hot_pixels)
+    image = load_linear(
+        Path(source),
+        white_balance=white_balance,
+        hot_pixels=hot_pixels,
+        calibration=calibration,
+    )
     transform = spec.to_core(camera)
     sky = np.load(sky_path, mmap_mode="r")
     mask = np.load(mask_path).astype(np.float32) / 255.0
@@ -215,6 +222,7 @@ class MeteorPasteOperator(Operator[PasteParams]):
             height=height,
             white_balance=proxies.settings.white_balance,
             hot_pixels=proxies.hot_pixel_map(),
+            calibration=proxies.calibration_frames(),
             feather=params.feather,
             out_dir=str(ctx.workdir),
         )
