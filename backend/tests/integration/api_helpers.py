@@ -40,7 +40,10 @@ def wait_job(
     raise AssertionError(f"任务 {job_id} 超时未结束")
 
 
-def run_and_wait(client: TestClient, project_id: str, **body: Any) -> dict[str, Any]:
+def run_and_wait(
+    client: TestClient, project_id: str, *, timeout: float = 30, **body: Any
+) -> dict[str, Any]:
+    """提交任务并等待结束。``timeout`` 是等待的秒数，其余关键字参数作为请求体。"""
     resp = client.post(f"/api/projects/{project_id}/jobs", json=body)
     assert resp.status_code == 202, resp.text
-    return wait_job(client, project_id, resp.json()["id"])
+    return wait_job(client, project_id, resp.json()["id"], timeout=timeout)
