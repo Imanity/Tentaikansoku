@@ -36,6 +36,8 @@ from tentaikansoku.pipeline.frames import (
     GroundFramesInput,
     ProxyFrames,
     WhiteBalance,
+    median_time_frame,
+    time_window,
 )
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
 from tentaikansoku.pipeline.operators.stack import (
@@ -44,6 +46,7 @@ from tentaikansoku.pipeline.operators.stack import (
     downscale,
     ground_band_rows,
     ground_shift,
+    merge_parallel,
     normalization_terms,
     stack_tile,
 )
@@ -84,6 +87,16 @@ class GroundParams(BaseModel):
         title="地景帧亮度匹配",
         description="指定了地景帧（如蓝调时刻的低 ISO 地景）时，按代理图把地景帧的地景亮度缩放到"
         "与序列一致，避免地景比天空亮得突兀。关闭则保留地景帧原有的亮度。",
+    )
+    window_minutes: float = Field(
+        60.0,
+        ge=0.0,
+        le=1440.0,
+        title="时间窗口（分钟）",
+        description="只用拍摄时间在序列中点（或指定的基准帧）前后各一半窗口内的帧合成地景；"
+        "0 表示全部。整夜序列不必全部参与（降噪早已足够，还会混进暮光与车灯）；"
+        "指定的地景帧不受限制。",
+        json_schema_extra={"x-ui": {"widget": "number"}},
     )
     micro_align: bool = Field(
         True,
@@ -130,7 +143,7 @@ def _read_ground(
 
 class StackGroundOperator(Operator[GroundParams]):
     id: ClassVar[str] = "stack_ground"
-    version: ClassVar[int] = 4  # M5：指定地景帧与亮度匹配
+    version: ClassVar[int] = 5  # 时间窗口；合并并行数按内存限制
     title: ClassVar[str] = "地景堆栈"
     description: ClassVar[str] = (
         "地景静止，逐像素合并以降噪，并去除车灯等瞬时光。三脚架微动时先做平移微对齐。"
@@ -155,6 +168,17 @@ class StackGroundOperator(Operator[GroundParams]):
         selection = get_input(inputs, "selection", FrameSelectionInput)
         excluded = set(selection.excluded)
         sequence = [f for f in index.frames if f.id not in excluded]
+        center = next((f for f in sequence if f.id == selection.reference), None)
+        allowed = time_window(
+            sequence, center or median_time_frame(sequence), params.window_minutes
+        )
+        if allowed is not None and len(allowed) < len(sequence):
+            ctx.log.info(
+                "时间窗口外的帧不参与地景堆栈",
+                frames=len(sequence) - len(allowed),
+                window_minutes=params.window_minutes,
+            )
+            sequence = [f for f in sequence if f.id in allowed]
         chosen = set(get_input(inputs, "ground_frames", GroundFramesInput).frames)
         designated = [f for f in index.frames if f.id in chosen]  # 指定的地景帧不受剔除影响
         frames = designated or sequence
@@ -227,6 +251,7 @@ class StackGroundOperator(Operator[GroundParams]):
                 stack_tile,
                 tiles,
                 label="合并地景",
+                max_parallel=merge_parallel(ctx, n, tile),
                 store=str(store),
                 scales=scales,
                 offsets=offsets,

@@ -194,6 +194,9 @@ const zhCN = {
     summary: '已检查 {{frames}} 帧 · 将贴回 {{accepted}} 颗 · 待确认 {{pending}}',
     autoOff: '自动接受已关闭',
     frame: '第 {{index}} 帧 · {{name}}',
+    outside: '画面外',
+    outsideHint:
+      '离基准时刻太远，星空已转出基准帧画面：按星空对齐贴不上。把流星贴回的「贴回位置」改为按地景对齐即可贴回。',
     accept: '接受（A）',
     reject: '否决（R）',
     keys: '方向键 移动 · A 接受 · R 否决 · U 恢复自动 · Enter / 双击 查看所在帧',

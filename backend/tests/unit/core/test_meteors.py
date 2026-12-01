@@ -202,3 +202,27 @@ def test_single_segments_join_a_track_only_where_its_motion_predicts() -> None:
     assert ids[0] == ids[1] == ids[2]
     assert ids[3] is None
     assert ids[4] is None
+
+
+def test_lines_inside_broad_bright_residual_are_not_meteors() -> None:
+    """移动的云边、起伏的光害：阈值化后可能留下一条细长的「线」，但线外同样亮（halo）。"""
+    rng = np.random.default_rng(5)
+    noise = rng.normal(0, 0.004, (200, 300)).astype(np.float32)
+    line = _line_image([(40.0, 60.0, 260.0, 120.0)])
+    yy, xx = np.mgrid[0:200, 0:300].astype(np.float32)
+    # 一片沿对角方向拉长的亮斑（云边），中间带一条较亮的脊
+    u = ((xx - 150) * 0.96 + (yy - 100) * 0.27) / 110.0
+    v = (-(xx - 150) * 0.27 + (yy - 100) * 0.96) / 18.0
+    cloud = 0.06 * np.exp(-(u**2) - v**2) + 0.05 * np.exp(-(u**2) - (v * 6) ** 2)
+    found_line = find_streaks(line, 0)
+    found_cloud = find_streaks((cloud + noise).astype(np.float32), 0)
+    assert found_line
+    assert max(s.halo for s in found_line) < 0.2
+    kinds_line = {c.kind for c in classify(found_line, [None] * len(found_line), image_width=300)}
+    assert "other" not in kinds_line  # 亮度均匀的细线：卫星；不受 halo 影响
+    assert found_cloud  # 云边的脊被检出为线
+    assert min(s.halo for s in found_cloud) > 0.35
+    kinds_cloud = {
+        c.kind for c in classify(found_cloud, [None] * len(found_cloud), image_width=300)
+    }
+    assert kinds_cloud == {"other"}

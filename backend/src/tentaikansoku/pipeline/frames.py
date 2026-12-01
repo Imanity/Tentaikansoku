@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -211,3 +213,50 @@ class FrameAnalysis(Artifact):
     kind: ClassVar[str] = "frame_analysis"
     frames: list[FrameQuality]
     recommended_reference: str | None = None
+
+
+def capture_seconds(frame: FrameInfo) -> float | None:
+    """拍摄时间（秒）。优先 UTC；没有时区时用本地时间（同一序列内一致即可）。"""
+    raw = frame.metadata.captured_utc or frame.metadata.captured_local
+    if not raw:
+        return None
+    try:
+        moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.timestamp()
+
+
+def time_window(
+    frames: Sequence[FrameInfo], center: FrameInfo | None, minutes: float
+) -> set[str] | None:
+    """拍摄时间在 ``center`` 前后各 ``minutes / 2`` 分钟内的帧 ID（含 ``center``）。
+
+    ``minutes`` ≤ 0、没有 ``center`` 或它没有拍摄时间时返回 ``None``（不限）；没有拍摄时间的帧
+    无法判断，算在窗口内。
+    """
+    if minutes <= 0 or center is None:
+        return None
+    t0 = capture_seconds(center)
+    if t0 is None:
+        return None
+    half = minutes * 30.0
+    out = set()
+    for f in frames:
+        t = capture_seconds(f)
+        if t is None or abs(t - t0) <= half:
+            out.add(f.id)
+    return out
+
+
+def median_time_frame(frames: Sequence[FrameInfo]) -> FrameInfo | None:
+    """拍摄时间最接近序列中点（时间中位数）的帧；都没有时间时取列表中间的帧。"""
+    if not frames:
+        return None
+    timed = [(t, f) for f in frames if (t := capture_seconds(f)) is not None]
+    if not timed:
+        return frames[len(frames) // 2]
+    middle = float(np.median([t for t, _ in timed]))
+    return min(timed, key=lambda item: abs(item[0] - middle))[1]

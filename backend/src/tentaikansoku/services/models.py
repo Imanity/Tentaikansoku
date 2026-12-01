@@ -193,10 +193,15 @@ class MeteorEntry(BaseModel):
     confidence: float
     track: int | None = None
     accept_default: bool
-    x0: float
-    y0: float
-    x1: float
-    y1: float
+    fx0: float = Field(description="线段端点（所在帧的像素坐标）")
+    fy0: float
+    fx1: float
+    fy1: float
+    x0: float | None = Field(None, description="端点在基准帧中的坐标；换算不了时为 null")
+    y0: float | None = None
+    x1: float | None = None
+    y1: float | None = None
+    in_view: bool = Field(True, description="是否落在基准帧画面内（按星空对齐时贴得上）")
     width: float
     snr: float
     peak_snr: float

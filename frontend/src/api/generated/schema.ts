@@ -1459,14 +1459,34 @@ export interface components {
             track?: number | null;
             /** Accept Default */
             accept_default: boolean;
-            /** X0 */
-            x0: number;
+            /**
+             * Fx0
+             * @description 线段端点（所在帧的像素坐标）
+             */
+            fx0: number;
+            /** Fy0 */
+            fy0: number;
+            /** Fx1 */
+            fx1: number;
+            /** Fy1 */
+            fy1: number;
+            /**
+             * X0
+             * @description 端点在基准帧中的坐标；换算不了时为 null
+             */
+            x0?: number | null;
             /** Y0 */
-            y0: number;
+            y0?: number | null;
             /** X1 */
-            x1: number;
+            x1?: number | null;
             /** Y1 */
-            y1: number;
+            y1?: number | null;
+            /**
+             * In View
+             * @description 是否落在基准帧画面内（按星空对齐时贴得上）
+             * @default true
+             */
+            in_view?: boolean;
             /** Width */
             width: number;
             /** Snr */

@@ -55,6 +55,7 @@ from tentaikansoku.pipeline.frames import (
     GroundFramesInput,
     ProxyFrames,
     WhiteBalance,
+    time_window,
 )
 from tentaikansoku.pipeline.meteors import MeteorCandidates, RejectSegment
 from tentaikansoku.pipeline.operator import (
@@ -125,6 +126,16 @@ class StackParams(BaseModel):
         le=2048,
         title="分块大小",
         description="合并阶段每块的边长（像素）；0 表示按内存上限与帧数自动选择。",
+    )
+    window_minutes: float = Field(
+        60.0,
+        ge=0.0,
+        le=1440.0,
+        title="时间窗口（分钟）",
+        description="只堆栈拍摄时间在基准帧前后各一半窗口内的帧；0 表示全部。"
+        "整夜序列中星空转动大，固定在地平线上的光害相对星空移动，堆在一起会被抹成一片；"
+        "流星识别与贴回仍使用全部帧。",
+        json_schema_extra={"x-ui": {"widget": "number"}},
     )
 
 
@@ -289,6 +300,15 @@ def stack_tile(
     cov.flush()
 
 
+def merge_parallel(ctx: OpContext, n_frames: int, tile: int) -> int:
+    """合并阶段同时处理的块数：每块约需 ``帧数 × 块面积 × 42 B``，不超过内存上限。
+
+    帧数很多时块边长已降到下限 128，仍可能超出，靠减少并行数把内存控制住。
+    """
+    per_tile = n_frames * tile * tile * _TILE_BYTES_PER_SAMPLE
+    return max(1, min(ctx.parallelism, int(ctx.memory_budget // max(per_tile, 1))))
+
+
 def choose_tile_size(requested: int, ctx: OpContext, n_frames: int) -> int:
     """合并阶段的块边长：``requested`` 非 0 时直接使用，否则按内存上限与帧数反推。"""
     if requested:
@@ -360,7 +380,7 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 5  # M5：按帧质量加权、跟踪模式
+    version: ClassVar[int] = 6  # 时间窗口；合并并行数按内存限制
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
         "把对齐成功的帧按全分辨率重采样到基准帧，只用天空样本逐像素合并，提高信噪比。"
@@ -403,6 +423,21 @@ class StackSkyOperator(Operator[StackParams]):
                     ctx, proxies, mask, ground_ids[0], [f.id for f in usable]
                 )
                 mask_path = str(_tracked_mask(ctx, mask))
+        allowed = time_window(
+            index.frames,
+            next((f for f in index.frames if f.id == transforms.reference), None),
+            params.window_minutes,
+        )
+        if allowed is not None:
+            outside = [f for f in usable if f.id not in allowed]
+            usable = [f for f in usable if f.id in allowed]
+            ctx.metric("frames_outside_window", len(outside))
+            if outside:
+                ctx.log.info(
+                    "时间窗口外的帧不参与天空堆栈",
+                    frames=len(outside),
+                    window_minutes=params.window_minutes,
+                )
         if not usable:
             raise ValueError("没有可堆栈的帧")
         n = len(usable)
@@ -493,6 +528,7 @@ class StackSkyOperator(Operator[StackParams]):
                 stack_tile,
                 tiles,
                 label="合并",
+                max_parallel=merge_parallel(ctx, n, tile),
                 store=str(store),
                 scales=scales,
                 offsets=offsets,

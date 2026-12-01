@@ -105,3 +105,19 @@ class ScaledTransform:
 def transform_matrix(transform: HomographyTransform | RotationTransform) -> Float64Array:
     """变换的 3×3 矩阵：单应 H 或旋转 R（序列化用）。"""
     return transform.h if isinstance(transform, HomographyTransform) else transform.r
+
+
+def relative_transform(
+    target: HomographyTransform | RotationTransform | Transform,
+    source: HomographyTransform | RotationTransform | Transform,
+) -> HomographyTransform | RotationTransform:
+    """把 ``source`` 帧像素映射到 ``target`` 帧像素的变换（以 ``target`` 帧为「基准」）。
+
+    两帧都以同一基准帧描述：旋转直接相乘（``v_t = R_tᵀ · R_s · v_s``），单应 ``H_t⁻¹ · H_s``。
+    不经过基准帧的像素坐标：整夜序列中两帧都可能指向基准帧画面以外的天区。
+    """
+    if isinstance(target, RotationTransform) and isinstance(source, RotationTransform):
+        return RotationTransform(target.camera, target.r.T @ source.r)
+    if isinstance(target, HomographyTransform) and isinstance(source, HomographyTransform):
+        return HomographyTransform(np.linalg.inv(target.h) @ source.h)
+    raise TypeError("两帧的变换模型不同，无法组合")

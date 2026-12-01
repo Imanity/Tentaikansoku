@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 from scipy.optimize import least_squares
-from scipy.sparse import lil_matrix
+from scipy.sparse import coo_matrix, csr_matrix
 from scipy.spatial.transform import Rotation
 
 from tentaikansoku.core.align.camera import CameraModel
@@ -118,13 +118,7 @@ def refine_rotation_sequence(
         out[n_obs + 2] = (params[2] - camera.k2) / _K_PRIOR
         return out
 
-    sparsity = lil_matrix((n_obs + 3, x0.size), dtype=np.int8)
-    for i in range(n):
-        rows = slice(int(offsets[i]), int(offsets[i + 1]))
-        sparsity[rows, :_SHARED] = 1
-        sparsity[rows, _SHARED + 3 * i : _SHARED + 3 * i + 3] = 1
-    for j in range(_SHARED):
-        sparsity[n_obs + j, j] = 1
+    sparsity = _sparsity(offsets, n_obs, x0.size)
 
     result = least_squares(
         fun,
@@ -139,3 +133,23 @@ def refine_rotation_sequence(
     cam, rv = unpack(result.x)
     transforms = [RotationTransform(cam, Rotation.from_rotvec(v).as_matrix()) for v in rv]
     return SequenceFit(cam, transforms, float(result.cost))
+
+
+def _sparsity(offsets: npt.NDArray[np.int64], n_obs: int, n_params: int) -> csr_matrix:
+    """雅可比的稀疏结构：每帧的残差只依赖共享内参与该帧的 3 个旋转参数；末 3 行为内参先验。
+
+    直接按下标构造（帧数上千、残差上百万行时，逐行赋值的 lil 矩阵要几十秒）。
+    """
+    rows_list, cols_list = [], []
+    for i in range(len(offsets) - 1):
+        rows = np.arange(int(offsets[i]), int(offsets[i + 1]))
+        cols = np.concatenate([np.arange(_SHARED), _SHARED + 3 * i + np.arange(3)])
+        rows_list.append(np.repeat(rows, len(cols)))
+        cols_list.append(np.tile(cols, len(rows)))
+    prior = np.arange(_SHARED)
+    rows_list.append(n_obs + prior)
+    cols_list.append(prior)
+    r = np.concatenate(rows_list)
+    c = np.concatenate(cols_list)
+    data = np.ones(len(r), dtype=np.int8)
+    return coo_matrix((data, (r, c)), shape=(n_obs + 3, n_params)).tocsr()

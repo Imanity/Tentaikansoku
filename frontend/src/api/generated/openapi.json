@@ -5571,21 +5571,73 @@
             "type": "boolean",
             "title": "Accept Default"
           },
-          "x0": {
+          "fx0": {
             "type": "number",
-            "title": "X0"
+            "title": "Fx0",
+            "description": "线段端点（所在帧的像素坐标）"
+          },
+          "fy0": {
+            "type": "number",
+            "title": "Fy0"
+          },
+          "fx1": {
+            "type": "number",
+            "title": "Fx1"
+          },
+          "fy1": {
+            "type": "number",
+            "title": "Fy1"
+          },
+          "x0": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X0",
+            "description": "端点在基准帧中的坐标；换算不了时为 null"
           },
           "y0": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Y0"
           },
           "x1": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "X1"
           },
           "y1": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Y1"
+          },
+          "in_view": {
+            "type": "boolean",
+            "title": "In View",
+            "description": "是否落在基准帧画面内（按星空对齐时贴得上）",
+            "default": true
           },
           "width": {
             "type": "number",
@@ -5648,10 +5700,10 @@
           "kind",
           "confidence",
           "accept_default",
-          "x0",
-          "y0",
-          "x1",
-          "y1",
+          "fx0",
+          "fy0",
+          "fx1",
+          "fy1",
           "width",
           "snr",
           "peak_snr",

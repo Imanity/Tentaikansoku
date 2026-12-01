@@ -58,7 +58,7 @@ Tentaikansoku/
 │   │   ├── core/              # 纯算法：numpy 进 numpy 出
 │   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像 / FITS、EXIF、方向、帧指纹、JPEG 编码
 │   │   │   ├── stars/         # 星点检测（sep）
-│   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换；地景平移估计（translation）
+│   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换与相对变换；天极模型与按时间预测配对（pole）；地景平移估计（translation）
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类

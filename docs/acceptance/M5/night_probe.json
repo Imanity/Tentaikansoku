@@ -1,0 +1,506 @@
+{
+  "note": "整夜流星合成小样本验证：基准簇 9 帧（23:35–23:43）+ 之前每 15 分钟一帧（4 帧）+ 之后每 15 分钟一帧（12 帧）+ 02:53–03:01 连续 30 帧；预设「整夜流星合成」",
+  "frames": 55,
+  "first_run_elapsed_s": 193.0,
+  "step_seconds": {
+    "ingest": 2.973389200051315,
+    "calibrate": 0.0711687000002712,
+    "decode": 11.506324299960397,
+    "analyze": 11.381836600019597,
+    "scenario": 0.6816756000043824,
+    "segment": 3.2526784000219777,
+    "align": 4.186207699938677,
+    "meteors": 38.710037200013176,
+    "stack": 41.36946249997709,
+    "ground": 17.015383000019938,
+    "compose": 2.898826500051655,
+    "gradient": 2.5659508999669924,
+    "stars": 0.11707019992172718,
+    "paste": null,
+    "export": 4.1046818000031635
+  },
+  "align": {
+    "aligned_by_time": 46.0,
+    "align_rms_median_px": 0.8672,
+    "focal_35mm": 14.4822,
+    "k1": -0.0096,
+    "k2": -0.0025,
+    "failed_count": 0.0
+  },
+  "stack": {
+    "rejected_segments": 166.0,
+    "frames_outside_window": 42.0,
+    "progress_frames": 13.0,
+    "progress_total": 13.0,
+    "weight_min": 0.838,
+    "weight_max": 1.0632,
+    "frames_stacked": 13.0,
+    "snr_gain": 2.4167
+  },
+  "ground": {
+    "ground_shift_max_px": 1.3579,
+    "ground_shifted_frames": 4.0,
+    "frames_stacked": 13.0
+  },
+  "meteors_after_halo_rule": {
+    "kinds": {
+      "other": 82,
+      "satellite": 69,
+      "meteor": 17,
+      "plane": 2
+    },
+    "accepted": 14,
+    "meteors_outside_view": 10
+  },
+  "paste_stars_mode": {
+    "accepted": 14,
+    "pasted": 5,
+    "outside_view": 9
+  },
+  "alignment": [
+    {
+      "name": "DSC05982.ARW",
+      "time": "22:40:00",
+      "status": "ok",
+      "rms": 0.8737,
+      "matched": 31,
+      "reason": null
+    },
+    {
+      "name": "DSC06036.ARW",
+      "time": "22:54:57",
+      "status": "ok",
+      "rms": 0.789,
+      "matched": 401,
+      "reason": null
+    },
+    {
+      "name": "DSC06090.ARW",
+      "time": "23:09:53",
+      "status": "ok",
+      "rms": 0.6539,
+      "matched": 504,
+      "reason": null
+    },
+    {
+      "name": "DSC06144.ARW",
+      "time": "23:24:49",
+      "status": "ok",
+      "rms": 0.5014,
+      "matched": 622,
+      "reason": null
+    },
+    {
+      "name": "DSC06194.ARW",
+      "time": "23:38:39",
+      "status": "ok",
+      "rms": 0.2455,
+      "matched": 666,
+      "reason": null
+    },
+    {
+      "name": "DSC06195.ARW",
+      "time": "23:38:56",
+      "status": "ok",
+      "rms": 0.2338,
+      "matched": 690,
+      "reason": null
+    },
+    {
+      "name": "DSC06196.ARW",
+      "time": "23:39:12",
+      "status": "ok",
+      "rms": 0.2372,
+      "matched": 700,
+      "reason": null
+    },
+    {
+      "name": "DSC06197.ARW",
+      "time": "23:39:29",
+      "status": "ok",
+      "rms": 0.2537,
+      "matched": 723,
+      "reason": null
+    },
+    {
+      "name": "DSC06198.ARW",
+      "time": "23:39:46",
+      "status": "reference",
+      "rms": 0.0,
+      "matched": 800,
+      "reason": null
+    },
+    {
+      "name": "DSC06199.ARW",
+      "time": "23:40:02",
+      "status": "ok",
+      "rms": 0.2341,
+      "matched": 719,
+      "reason": null
+    },
+    {
+      "name": "DSC06200.ARW",
+      "time": "23:40:19",
+      "status": "ok",
+      "rms": 0.239,
+      "matched": 707,
+      "reason": null
+    },
+    {
+      "name": "DSC06201.ARW",
+      "time": "23:40:35",
+      "status": "ok",
+      "rms": 0.2385,
+      "matched": 702,
+      "reason": null
+    },
+    {
+      "name": "DSC06202.ARW",
+      "time": "23:40:52",
+      "status": "ok",
+      "rms": 0.2328,
+      "matched": 684,
+      "reason": null
+    },
+    {
+      "name": "DSC06252.ARW",
+      "time": "23:54:42",
+      "status": "ok",
+      "rms": 0.5262,
+      "matched": 536,
+      "reason": null
+    },
+    {
+      "name": "DSC06306.ARW",
+      "time": "00:09:38",
+      "status": "ok",
+      "rms": 0.7249,
+      "matched": 378,
+      "reason": null
+    },
+    {
+      "name": "DSC06360.ARW",
+      "time": "00:24:35",
+      "status": "ok",
+      "rms": 0.7898,
+      "matched": 154,
+      "reason": null
+    },
+    {
+      "name": "DSC06414.ARW",
+      "time": "00:39:31",
+      "status": "ok",
+      "rms": 0.8196,
+      "matched": 196,
+      "reason": null
+    },
+    {
+      "name": "DSC06468.ARW",
+      "time": "00:54:27",
+      "status": "ok",
+      "rms": 0.8635,
+      "matched": 131,
+      "reason": null
+    },
+    {
+      "name": "DSC06522.ARW",
+      "time": "01:09:23",
+      "status": "ok",
+      "rms": 0.9595,
+      "matched": 103,
+      "reason": null
+    },
+    {
+      "name": "DSC06576.ARW",
+      "time": "01:24:20",
+      "status": "ok",
+      "rms": 0.8827,
+      "matched": 77,
+      "reason": null
+    },
+    {
+      "name": "DSC06630.ARW",
+      "time": "01:39:16",
+      "status": "ok",
+      "rms": 0.8665,
+      "matched": 62,
+      "reason": null
+    },
+    {
+      "name": "DSC06684.ARW",
+      "time": "01:54:12",
+      "status": "ok",
+      "rms": 0.9385,
+      "matched": 87,
+      "reason": null
+    },
+    {
+      "name": "DSC06738.ARW",
+      "time": "02:09:09",
+      "status": "ok",
+      "rms": 0.8343,
+      "matched": 72,
+      "reason": null
+    },
+    {
+      "name": "DSC06792.ARW",
+      "time": "02:24:05",
+      "status": "ok",
+      "rms": 0.9561,
+      "matched": 62,
+      "reason": null
+    },
+    {
+      "name": "DSC06846.ARW",
+      "time": "02:39:01",
+      "status": "ok",
+      "rms": 0.8255,
+      "matched": 57,
+      "reason": null
+    },
+    {
+      "name": "DSC06900.ARW",
+      "time": "02:53:58",
+      "status": "ok",
+      "rms": 0.8509,
+      "matched": 52,
+      "reason": null
+    },
+    {
+      "name": "DSC06901.ARW",
+      "time": "02:54:14",
+      "status": "ok",
+      "rms": 0.8814,
+      "matched": 58,
+      "reason": null
+    },
+    {
+      "name": "DSC06902.ARW",
+      "time": "02:54:31",
+      "status": "ok",
+      "rms": 0.8493,
+      "matched": 58,
+      "reason": null
+    },
+    {
+      "name": "DSC06903.ARW",
+      "time": "02:54:47",
+      "status": "ok",
+      "rms": 0.8354,
+      "matched": 54,
+      "reason": null
+    },
+    {
+      "name": "DSC06904.ARW",
+      "time": "02:55:04",
+      "status": "ok",
+      "rms": 0.8678,
+      "matched": 59,
+      "reason": null
+    },
+    {
+      "name": "DSC06905.ARW",
+      "time": "02:55:21",
+      "status": "ok",
+      "rms": 0.8851,
+      "matched": 57,
+      "reason": null
+    },
+    {
+      "name": "DSC06906.ARW",
+      "time": "02:55:37",
+      "status": "ok",
+      "rms": 0.8658,
+      "matched": 50,
+      "reason": null
+    },
+    {
+      "name": "DSC06907.ARW",
+      "time": "02:55:54",
+      "status": "ok",
+      "rms": 0.8655,
+      "matched": 56,
+      "reason": null
+    },
+    {
+      "name": "DSC06908.ARW",
+      "time": "02:56:10",
+      "status": "ok",
+      "rms": 0.8315,
+      "matched": 55,
+      "reason": null
+    },
+    {
+      "name": "DSC06909.ARW",
+      "time": "02:56:27",
+      "status": "ok",
+      "rms": 0.8899,
+      "matched": 56,
+      "reason": null
+    },
+    {
+      "name": "DSC06910.ARW",
+      "time": "02:56:44",
+      "status": "ok",
+      "rms": 0.8597,
+      "matched": 54,
+      "reason": null
+    },
+    {
+      "name": "DSC06911.ARW",
+      "time": "02:57:00",
+      "status": "ok",
+      "rms": 0.8708,
+      "matched": 54,
+      "reason": null
+    },
+    {
+      "name": "DSC06912.ARW",
+      "time": "02:57:17",
+      "status": "ok",
+      "rms": 0.8898,
+      "matched": 58,
+      "reason": null
+    },
+    {
+      "name": "DSC06913.ARW",
+      "time": "02:57:33",
+      "status": "ok",
+      "rms": 0.8931,
+      "matched": 57,
+      "reason": null
+    },
+    {
+      "name": "DSC06914.ARW",
+      "time": "02:57:50",
+      "status": "ok",
+      "rms": 0.8679,
+      "matched": 54,
+      "reason": null
+    },
+    {
+      "name": "DSC06915.ARW",
+      "time": "02:58:07",
+      "status": "ok",
+      "rms": 0.8893,
+      "matched": 52,
+      "reason": null
+    },
+    {
+      "name": "DSC06916.ARW",
+      "time": "02:58:23",
+      "status": "ok",
+      "rms": 0.9079,
+      "matched": 55,
+      "reason": null
+    },
+    {
+      "name": "DSC06917.ARW",
+      "time": "02:58:40",
+      "status": "ok",
+      "rms": 0.8648,
+      "matched": 54,
+      "reason": null
+    },
+    {
+      "name": "DSC06918.ARW",
+      "time": "02:58:56",
+      "status": "ok",
+      "rms": 0.8735,
+      "matched": 53,
+      "reason": null
+    },
+    {
+      "name": "DSC06919.ARW",
+      "time": "02:59:13",
+      "status": "ok",
+      "rms": 0.8919,
+      "matched": 49,
+      "reason": null
+    },
+    {
+      "name": "DSC06920.ARW",
+      "time": "02:59:30",
+      "status": "ok",
+      "rms": 0.8908,
+      "matched": 54,
+      "reason": null
+    },
+    {
+      "name": "DSC06921.ARW",
+      "time": "02:59:46",
+      "status": "ok",
+      "rms": 0.8728,
+      "matched": 55,
+      "reason": null
+    },
+    {
+      "name": "DSC06922.ARW",
+      "time": "03:00:03",
+      "status": "ok",
+      "rms": 0.9104,
+      "matched": 50,
+      "reason": null
+    },
+    {
+      "name": "DSC06923.ARW",
+      "time": "03:00:19",
+      "status": "ok",
+      "rms": 0.9061,
+      "matched": 52,
+      "reason": null
+    },
+    {
+      "name": "DSC06924.ARW",
+      "time": "03:00:36",
+      "status": "ok",
+      "rms": 0.9081,
+      "matched": 53,
+      "reason": null
+    },
+    {
+      "name": "DSC06925.ARW",
+      "time": "03:00:53",
+      "status": "ok",
+      "rms": 0.9181,
+      "matched": 53,
+      "reason": null
+    },
+    {
+      "name": "DSC06926.ARW",
+      "time": "03:01:09",
+      "status": "ok",
+      "rms": 0.9177,
+      "matched": 53,
+      "reason": null
+    },
+    {
+      "name": "DSC06927.ARW",
+      "time": "03:01:26",
+      "status": "ok",
+      "rms": 0.89,
+      "matched": 53,
+      "reason": null
+    },
+    {
+      "name": "DSC06928.ARW",
+      "time": "03:01:42",
+      "status": "ok",
+      "rms": 0.95,
+      "matched": 52,
+      "reason": null
+    },
+    {
+      "name": "DSC06929.ARW",
+      "time": "03:01:59",
+      "status": "ok",
+      "rms": 0.8845,
+      "matched": 53,
+      "reason": null
+    }
+  ],
+  "paste_ground_mode": {
+    "accepted": 14,
+    "pasted": 14
+  }
+}

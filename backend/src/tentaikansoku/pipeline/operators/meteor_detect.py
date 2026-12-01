@@ -1,22 +1,21 @@
 """meteor_detect：流星识别（algorithms.md §7）。
 
-在代理分辨率上检测：每帧代理图按对齐变换重采样到基准帧（源位置在地景上的样本记为无效），
-减去前后各 k 帧的逐像素中值得到残差，找线状候选，再跨帧关联、按规则分类。候选几何换算到
-全分辨率基准帧坐标；全部候选都从天空堆栈中剔除，被接受的流星由 meteor_paste 贴回。
+在代理分辨率上、**每帧自己的坐标中**检测：前后各 k 帧按相对变换重采样到本帧（源位置在地景上的
+样本记为无效），减去逐像素中值得到残差，找线状候选，再跨帧关联、按规则分类。候选同时记录帧坐标
+与换算到基准帧的坐标；全部候选都从天空堆栈中剔除，被接受的流星由 meteor_paste 贴回。
 """
 
 from __future__ import annotations
 
-import shutil
 from collections.abc import Mapping
-from pathlib import Path
 from typing import ClassVar
 
 import cv2
 import numpy as np
+import numpy.typing as npt
 from pydantic import BaseModel, Field
 
-from tentaikansoku.core.align.transform import ScaledTransform
+from tentaikansoku.core.align.transform import ScaledTransform, Transform, relative_transform
 from tentaikansoku.core.meteors import (
     Classification,
     DetectParams,
@@ -28,17 +27,24 @@ from tentaikansoku.core.meteors import (
     temporal_background,
 )
 from tentaikansoku.core.stack.warp import warp_strips
-from tentaikansoku.pipeline.alignment import CameraSpec, TransformSet, TransformSpec
+from tentaikansoku.pipeline.alignment import (
+    CameraSpec,
+    FrameAlignment,
+    TransformSet,
+    TransformSpec,
+)
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames
 from tentaikansoku.pipeline.meteors import MeteorCandidate, MeteorCandidates, candidate_id
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
 from tentaikansoku.pipeline.segmentation import SkyMask
 
+Float32Array = npt.NDArray[np.float32]
 _PRE_BLUR = 1.0
 # 源图中离地景多远（代理像素）以内的样本不用：预模糊把地面灯光、树梢渗进天空边缘，
 # 而地景在基准帧坐标中随天空变换移动，这些渗出的亮斑会成为线状残差
 _GROUND_MARGIN = 5
+_DRIFT_PAIRS = 50  # 估计相邻帧位移时最多取这么多对
 _CROP_PAD = 24  # 裁剪图在线段外留出的边距（代理像素）
 _CROP_MIN = 96
 _CROP_MAX_EDGE = 320
@@ -86,49 +92,77 @@ class MeteorParams(BaseModel):
     )
 
 
+def _source_mask(mask_path: str | None, proxy_width: int) -> Float32Array | None:
+    """地景蒙版向天空一侧腐蚀：源位置离地景太近的样本不用（见 ``_GROUND_MARGIN``）。"""
+    if mask_path is None:
+        return None
+    mask = np.load(mask_path).astype(np.float32) / np.float32(255.0)
+    r = max(1, round(_GROUND_MARGIN * mask.shape[1] / proxy_width))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    return np.asarray(cv2.erode(mask, kernel), dtype=np.float32)
+
+
 def warp_luminance(
-    item: tuple[int, str, TransformSpec],
+    proxy: str,
+    transform: Transform,
     *,
-    out_dir: str,
-    camera: CameraSpec | None,
     width: int,
     height: int,
     scale: float,
-    mask_path: str | None,
-) -> None:
-    """计算进程中执行：一帧代理图重采样到基准帧（代理分辨率），存亮度（float16，NaN = 无数据）。"""
-    index, proxy, spec = item
+    mask: Float32Array | None,
+) -> Float32Array:
+    """一帧代理图按 ``transform`` 重采样（代理分辨率）后的亮度，float32，NaN = 无数据。"""
     # 轻微模糊：代理图上的星点只有一两个像素宽，重采样的亚像素相位会让峰值起伏很大，
     # 逐帧不同就成了残差；模糊后各帧的星点形状一致，长的线状目标几乎不受影响
     rgb = np.asarray(cv2.GaussianBlur(np.load(proxy), (0, 0), _PRE_BLUR), dtype=np.uint16)
-    mask = None
-    if mask_path is not None:
-        mask = np.load(mask_path).astype(np.float32) / np.float32(255.0)
-        r = max(1, round(_GROUND_MARGIN * mask.shape[1] / rgb.shape[1]))
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-        mask = np.asarray(cv2.erode(mask, kernel), dtype=np.float32)
-    transform = ScaledTransform(spec.to_core(camera), scale)
     lum = np.full((height, width), np.nan, dtype=np.float32)
     for y0, y1, block in warp_strips(
-        rgb, transform, width, height, strip=height, interpolation="linear", source_mask=mask
+        rgb,
+        ScaledTransform(transform, scale),
+        width,
+        height,
+        strip=height,
+        interpolation="linear",
+        source_mask=mask,
     ):
         part = block.mean(axis=2, dtype=np.float32) / np.float32(65535.0)
         part[block.min(axis=2) == 0] = np.nan
         lum[y0:y1] = part
-    np.save(Path(out_dir) / f"{index}.npy", lum.astype(np.float16))
+    return lum
 
 
 def detect_frame(
     index: int,
     *,
-    files: list[str],
+    sources: list[tuple[str, TransformSpec]],
+    camera: CameraSpec | None,
+    width: int,
+    height: int,
+    scale: float,
+    mask_path: str | None,
     sky_path: str,
     window: int,
     params: DetectParams,
 ) -> list[Streak]:
-    """计算进程中执行：第 ``index`` 帧的残差与线状候选（坐标为基准帧代理像素）。"""
-    lo, hi = max(0, index - window), min(len(files), index + window + 1)
-    frames = [np.load(files[j]).astype(np.float32) for j in range(lo, hi)]
+    """计算进程中执行：在第 ``index`` 帧**自己的坐标**中找线状目标（坐标为该帧代理像素）。
+
+    前后各 ``window`` 帧按相对变换重采样到本帧，逐像素中值作背景。整夜序列中离基准帧很远的帧
+    大半天区落在基准帧画面以外，在本帧坐标中检测才不会丢流星。
+    """
+    lo, hi = max(0, index - window), min(len(sources), index + window + 1)
+    mask = _source_mask(mask_path, width)
+    target = sources[index][1].to_core(camera)
+    frames = [
+        warp_luminance(
+            sources[j][0],
+            relative_transform(target, sources[j][1].to_core(camera)),
+            width=width,
+            height=height,
+            scale=scale,
+            mask=mask,
+        )
+        for j in range(lo, hi)
+    ]
     background = temporal_background(frames, index - lo)
     residual = np.asarray(frames[index - lo] - background, dtype=np.float32)
     return find_streaks(
@@ -136,9 +170,28 @@ def detect_frame(
     )
 
 
+def frame_drift(
+    specs: list[TransformSpec], camera: CameraSpec | None, width: int, height: int
+) -> float:
+    """相邻帧之间星空的典型位移（全分辨率像素）：在帧坐标中关联跨帧轨迹时放宽的容差。"""
+    if len(specs) < 2:
+        return 0.0
+    gx, gy = np.meshgrid(np.linspace(0, width - 1, 3), np.linspace(0, height - 1, 3))
+    steps = min(_DRIFT_PAIRS, len(specs) - 1)
+    picks = sorted({round(k * (len(specs) - 2) / max(1, steps - 1)) for k in range(steps)})
+    shifts = []
+    for k in picks:
+        rel = relative_transform(specs[k].to_core(camera), specs[k + 1].to_core(camera))
+        x, y = rel.to_reference(gx.ravel(), gy.ravel())
+        d = np.hypot(np.asarray(x) - gx.ravel(), np.asarray(y) - gy.ravel())
+        if np.isfinite(d).any():
+            shifts.append(float(np.nanmax(d)))
+    return float(np.median(shifts)) if shifts else 0.0
+
+
 class MeteorDetectOperator(Operator[MeteorParams]):
     id: ClassVar[str] = "meteor_detect"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2  # 在各帧自己的坐标中检测（整夜序列）
     title: ClassVar[str] = "流星识别"
     description: ClassVar[str] = (
         "在对齐后的帧上找出流星、飞机、卫星等线状瞬态目标并分类。全部候选都不进入天空堆栈；"
@@ -181,51 +234,44 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         inner = cv2.erode((sky >= 0.5).astype(np.uint8), np.ones((9, 9), np.uint8))
         np.save(sky_path, inner.astype(bool))
         mask_path = str(mask.path(mask.file)) if mask.has_ground else None
-        warped = ctx.workdir / "_warped"
-        warped.mkdir(exist_ok=True)
         detect = DetectParams(
             k_sigma=params.sensitivity,
             min_length=max(10.0, params.min_length * pw),
             max_width=max(6.0, 0.004 * pw),
         )
-        ctx.log.info("开始流星识别", frames=len(usable), proxy=f"{pw}x{ph}", window=params.window)
+        specs = [f.transform for f in usable if f.transform is not None]
+        drift = frame_drift(specs, transforms.camera, transforms.width, transforms.height) * scale
+        ctx.log.info(
+            "开始流星识别",
+            frames=len(usable),
+            proxy=f"{pw}x{ph}",
+            window=params.window,
+            drift_px=round(drift, 2),
+        )
         try:
-            ctx.map(
-                warp_luminance,
-                [
-                    (i, str(proxies.path(by_id[f.id].file)), f.transform)
-                    for i, f in enumerate(usable)
-                ],
-                label="重采样到基准帧",
-                out_dir=str(warped),
+            per_frame = ctx.map(
+                detect_frame,
+                list(range(len(usable))),
+                label="检测线状目标",
+                sources=[(str(proxies.path(by_id[f.id].file)), f.transform) for f in usable],
                 camera=transforms.camera,
                 width=pw,
                 height=ph,
                 scale=scale,
                 mask_path=mask_path,
-            )
-            files = [str(warped / f"{i}.npy") for i in range(len(usable))]
-            per_frame = ctx.map(
-                detect_frame,
-                list(range(len(usable))),
-                label="检测线状目标",
-                files=files,
                 sky_path=str(sky_path),
                 window=params.window,
                 params=detect,
             )
         finally:
-            shutil.rmtree(warped, ignore_errors=True)
             sky_path.unlink(missing_ok=True)
 
         streaks = [s for frame_streaks in per_frame for s in frame_streaks]
-        classes = classify(
-            streaks, associate(streaks, tolerance=max(4.0, 0.002 * pw)), image_width=pw
-        )
+        # 各线段在自己帧的坐标中；相邻帧之间星空只移动 drift 像素，关联时放宽相应的容差
+        tolerance = max(4.0, 0.002 * pw) + 2.0 * drift
+        classes = classify(streaks, associate(streaks, tolerance=tolerance), image_width=pw)
         candidates = [
-            self._candidate(
-                ctx, s, c, usable[s.frame].id, order, scale, params, proxies, transforms
-            )
+            self._candidate(ctx, s, c, usable[s.frame], order, scale, params, proxies, transforms)
             for s, c in zip(streaks, classes, strict=True)
         ]
         self._publish(ctx, candidates, len(usable), ref.view, proxies, scale, params)
@@ -243,7 +289,7 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         ctx: OpContext,
         s: Streak,
         c: Classification,
-        frame_id: str,
+        aligned: FrameAlignment,
         order: Mapping[str, int],
         scale: float,
         params: MeteorParams,
@@ -253,9 +299,12 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         def full(v: float) -> float:
             return (v + 0.5) / scale - 0.5
 
-        x0, y0, x1, y1 = full(s.x0), full(s.y0), full(s.x1), full(s.y1)
-        cid = candidate_id(frame_id, x0, y0, x1, y1)
-        crop = self._crop(ctx, cid, frame_id, (x0, y0, x1, y1), scale, proxies, transforms)
+        frame_id = aligned.id
+        fx0, fy0, fx1, fy1 = full(s.x0), full(s.y0), full(s.x1), full(s.y1)
+        cid = candidate_id(frame_id, fx0, fy0, fx1, fy1)
+        crop = self._crop(ctx, cid, frame_id, (fx0, fy0, fx1, fy1), scale, proxies)
+        ref = self._to_reference(aligned, (fx0, fy0, fx1, fy1), transforms)
+        in_view = ref is not None and _in_view(ref, transforms.width, transforms.height)
         return MeteorCandidate(
             id=cid,
             frame_id=frame_id,
@@ -264,16 +313,37 @@ class MeteorDetectOperator(Operator[MeteorParams]):
             confidence=c.confidence,
             track=c.track,
             accept_default=c.kind == "meteor" and c.confidence >= params.accept_confidence,
-            x0=round(x0, 2),
-            y0=round(y0, 2),
-            x1=round(x1, 2),
-            y1=round(y1, 2),
+            fx0=round(fx0, 2),
+            fy0=round(fy0, 2),
+            fx1=round(fx1, 2),
+            fy1=round(fy1, 2),
+            x0=None if ref is None else round(ref[0], 2),
+            y0=None if ref is None else round(ref[1], 2),
+            x1=None if ref is None else round(ref[2], 2),
+            y1=None if ref is None else round(ref[3], 2),
+            in_view=in_view,
             width=round(s.width / scale, 2),
             snr=round(s.snr, 2),
             peak_snr=round(s.peak_snr, 2),
             reasons=[r for r in c.reasons if r],
             crop=crop,
         )
+
+    @staticmethod
+    def _to_reference(
+        aligned: FrameAlignment,
+        segment: tuple[float, float, float, float],
+        transforms: TransformSet,
+    ) -> tuple[float, float, float, float] | None:
+        """帧坐标的线段换算到基准帧；离基准帧太远（方向在基准相机背后等）时返回 ``None``。"""
+        if aligned.transform is None:
+            return None
+        t = aligned.transform.to_core(transforms.camera)
+        x, y = t.to_reference(np.array(segment[0::2]), np.array(segment[1::2]))
+        xs, ys = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+        if not (np.isfinite(xs).all() and np.isfinite(ys).all()):
+            return None
+        return (float(xs[0]), float(ys[0]), float(xs[1]), float(ys[1]))
 
     def _crop(
         self,
@@ -283,19 +353,16 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         segment: tuple[float, float, float, float],
         scale: float,
         proxies: ProxyFrames,
-        transforms: TransformSet,
     ) -> str | None:
         """审核用裁剪图：在该帧自己的显示图上（未对齐的原始构图）截取线段附近。"""
         frame = next((p for p in proxies.frames if p.id == frame_id), None)
-        aligned = next((f for f in transforms.frames if f.id == frame_id), None)
-        if frame is None or aligned is None or aligned.transform is None:
+        if frame is None:
             return None
         view = cv2.imdecode(np.fromfile(proxies.path(frame.view), np.uint8), cv2.IMREAD_COLOR)
         if view is None:
             return None
-        t = aligned.transform.to_core(transforms.camera)
-        fx, fy = t.from_reference(np.array(segment[0::2]), np.array(segment[1::2]))
-        px, py = (np.asarray(fx) + 0.5) * scale - 0.5, (np.asarray(fy) + 0.5) * scale - 0.5
+        px = (np.array(segment[0::2]) + 0.5) * scale - 0.5
+        py = (np.array(segment[1::2]) + 0.5) * scale - 0.5
         h, w = view.shape[:2]
         cx, cy = float(px.mean()), float(py.mean())
         half_w = max(_CROP_MIN, float(px.max() - px.min()) + 2 * _CROP_PAD) / 2
@@ -332,14 +399,19 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         for kind, n in counts.items():
             ctx.metric(f"{kind}_count", n)
         accepted = sum(c.accept_default for c in candidates)
+        outside = sum(c.kind == "meteor" and not c.in_view for c in candidates)
         ctx.metric("candidate_count", len(candidates))
+        ctx.metric("meteors_outside_view", outside)
         ctx.metric("meteor_accepted_default", accepted)
         view = cv2.imdecode(np.fromfile(proxies.path(ref_view), np.uint8), cv2.IMREAD_COLOR)
         if view is not None:
             rgb = np.asarray(cv2.cvtColor(view, cv2.COLOR_BGR2RGB), dtype=np.uint8)
             for c in candidates:
-                p0 = (round((c.x0 + 0.5) * scale - 0.5), round((c.y0 + 0.5) * scale - 0.5))
-                p1 = (round((c.x1 + 0.5) * scale - 0.5), round((c.y1 + 0.5) * scale - 0.5))
+                seg = c.reference_segment
+                if seg is None or not c.in_view:
+                    continue
+                p0 = (round((seg[0] + 0.5) * scale - 0.5), round((seg[1] + 0.5) * scale - 0.5))
+                p1 = (round((seg[2] + 0.5) * scale - 0.5), round((seg[3] + 0.5) * scale - 0.5))
                 cv2.line(rgb, p0, p1, _KIND_COLORS[c.kind], 2, cv2.LINE_AA)
             ctx.preview("meteors", rgb)
         uncertain = [c for c in candidates if c.kind == "meteor" and not c.accept_default]
@@ -356,4 +428,12 @@ class MeteorDetectOperator(Operator[MeteorParams]):
             planes=counts["plane"],
             satellites=counts["satellite"],
             accepted_default=accepted,
+            meteors_outside_view=outside,
         )
+
+
+def _in_view(seg: tuple[float, float, float, float], width: int, height: int) -> bool:
+    """线段（端点或中点）是否落在基准帧画面内。"""
+    x0, y0, x1, y1 = seg
+    points = ((x0, y0), (x1, y1), ((x0 + x1) / 2, (y0 + y1) / 2))
+    return any(0 <= x < width and 0 <= y < height for x, y in points)

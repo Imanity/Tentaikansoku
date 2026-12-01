@@ -90,6 +90,10 @@
 | 产物 | Artifact | 算子的有类型输出，按内容寻址缓存 |
 | 用户输入 / 项目输入 | user input / project input | 人工操作的结构化记录（源文件、剔除、指定基准帧、笔刷、审核等）。在模板中以 `project.<名称>` 引用，内容哈希参与缓存键 |
 | 场景模板 | PipelineTemplate | fixed / tracking（已实现）/ panorama / startrail |
+| 天极模型 / 按时间预测对齐 | pole model / time-predicted alignment | 固定机位下各帧的旋转绕同一天极、转角与拍摄时间差成正比；由已对齐的帧拟合，预测远处帧的旋转再引导星点配对（整夜序列，algorithms.md §6.6） |
+| 时间窗口 | time window | 天空 / 地景堆栈只用基准帧前后一段时间内的帧（默认 60 分钟），流星识别与贴回仍用全部帧 |
+| 贴回位置 | paste placement | 星空对齐：流星贴到基准时刻的星空位置（辐射点汇聚）；地景对齐：流星留在原片中的位置（整夜的流星都在画面内） |
+| 画面外 | off view | 流星所在天区已转出基准帧画面，按星空对齐贴不上 |
 | 可选输入 | optional input | 算子声明、模板可以不接的输入（`Operator.optional_inputs`）；没接时不进入缓存键（ADR-0010） |
 | 预设 | preset | 模板 + 跨步骤参数覆盖 |
 | 自定义预设 | user preset | 用户把当前生效参数存成的预设（ID 前缀 `user_`），可导出 / 导入 JSON；选用时参数快照进 project.json |

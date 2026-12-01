@@ -41,6 +41,9 @@ _DIPOLE_RATIO = 0.4  # 一侧负残差超过线上平均残差的这个比例 �
 _METEOR_ELONGATION = 6.0  # 流星的长度至少是线宽的这么多倍
 _MIN_METEOR_SNR = 1.5  # 沿线平均残差低于此（噪声 σ 倍数）的短暗线多为噪声或星点残留
 _NOISE_BLOCK = 32  # 局部噪声估计的块大小（像素）
+_HALO_GAP = 4.0  # 侧带离线边缘的距离（像素）
+_HALO_HALF = 3.0  # 侧带半宽（像素）
+_HALO_RATIO = 0.35  # 两侧残差（中值）超过线上残差的这个比例 → 成片的亮残差（云边、光晕）
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,8 @@ class Streak:
     """沿线（从 (x0, y0) 到 (x1, y1)）等分的平均残差，已按最大值归一化。"""
     coverage: float = 1.0
     """中段连续程度（0–1）：线上（星点排除区以外）残差过半阈值的比例。"""
+    halo: float = 0.0
+    """线两侧稍远处的残差相对线上残差的比例（两侧取大者，见 :func:`halo_ratio`）。"""
 
     @property
     def length(self) -> float:
@@ -413,6 +418,29 @@ def _is_dipole(
     return mean > 0 and min(sides) < -_DIPOLE_RATIO * mean
 
 
+def halo_ratio(
+    residual: Float32Array, seg: tuple[float, float, float, float], width: float, mean: float
+) -> float:
+    """线两侧稍远处（离线边缘 ``_HALO_GAP`` 像素起、宽 ``2 × _HALO_HALF``）残差的中值相对线上残差的
+    比例，取两侧中较大者。
+
+    流星、卫星是细线，两侧接近背景；移动的云边、地平线上起伏的光害是成片的亮残差，阈值化后也可能
+    留下一条细长的「线」，但线外同样亮。
+    """
+    if mean <= 0:
+        return 0.0
+    x0, y0, x1, y1 = seg
+    length = max(math.hypot(x1 - x0, y1 - y0), 1e-9)
+    nx, ny = -(y1 - y0) / length, (x1 - x0) / length
+    offset = width / 2 + _HALO_GAP + _HALO_HALF
+    sides = []
+    for sign in (-1.0, 1.0):
+        dx, dy = sign * offset * nx, sign * offset * ny
+        band = line_profile(residual, x0 + dx, y0 + dy, x1 + dx, y1 + dy, _HALO_HALF, 8)
+        sides.append(float(np.median(band)))
+    return max(sides) / mean
+
+
 def find_streaks(
     residual: Float32Array,
     frame: int,
@@ -465,6 +493,7 @@ def find_streaks(
         if coverage < params.min_coverage:
             continue
         shape = prof / peak if peak > 0 else prof
+        halo = halo_ratio(norm, (x0, y0, x1, y1), width, mean)
         out.append(
             Streak(
                 frame=frame,
@@ -477,6 +506,7 @@ def find_streaks(
                 peak_snr=peak,
                 profile=tuple(round(float(v), 4) for v in shape),
                 coverage=round(coverage, 3),
+                halo=round(halo, 3),
             )
         )
     return out
@@ -653,7 +683,8 @@ def classify(
     """规则分类（v1）。
 
     - 跨帧轨迹：频闪 → 飞机，否则卫星；
-    - 单帧：频闪 → 飞机；两端不渐暗、亮度均匀且较长 → 卫星（可能只拍到一帧）；其余细长线 → 流星。
+    - 单帧：频闪 → 飞机；两侧也是成片亮残差 → 其他（云边、光晕）；两端不渐暗、亮度均匀且较长
+      → 卫星（可能只拍到一帧）；其余细长线 → 流星。
     """
     out: list[Classification] = []
     for s, track in zip(streaks, tracks, strict=True):
@@ -674,6 +705,9 @@ def classify(
             continue
         if s.length < _METEOR_ELONGATION * s.width:  # 星点残留、噪声团：长度只有线宽的几倍
             out.append(Classification("other", 0.5, None, ("太短",)))
+            continue
+        if s.halo > _HALO_RATIO:  # 移动的云边、起伏的光害：线外也是成片的亮残差
+            out.append(Classification("other", 0.5, None, ("两侧也有成片的亮残差（云、光晕）",)))
             continue
         if taper < 0.2 and flat > 0.7:  # 卫星可能只拍到一帧（另一帧被地景遮挡或进入地影）
             out.append(Classification("satellite", 0.6, None, ("亮度均匀", "两端不渐暗")))

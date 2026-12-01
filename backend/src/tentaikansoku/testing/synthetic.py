@@ -393,6 +393,28 @@ def sky_truth(spec: SkySpec, index: int, *, reference: int = 0) -> SkyFrameTruth
     return SkyFrameTruth(index=index, rotation=rotation)
 
 
+def sky_star_positions(index: int, spec: SkySpec) -> tuple[Float64Array, Float64Array]:
+    """第 ``index`` 帧中星点的像素坐标 ``(N, 2)`` 与通量（只含落在画面内、地平线以上的星）。
+
+    不渲染图像，供对齐算法的单元测试直接使用。
+    """
+    world, flux = _sky_stars(spec)
+    cam_dirs = world @ spec.world_to_camera().T @ _camera_rotation(spec, index).T
+    x, y = spec.camera.ray_to_pixel(cam_dirs)
+    inside = (
+        np.isfinite(x) & np.isfinite(y) & (x >= 0) & (y >= 0) & (x < spec.width) & (y < spec.height)
+    )
+    if spec.horizon:
+        below = _skyline_below(spec)
+        idx = np.flatnonzero(inside)
+        xi = np.clip(np.round(x[idx]), 0, spec.width - 1).astype(np.intp)
+        yi = np.clip(np.round(y[idx]), 0, spec.height - 1).astype(np.intp)
+        inside[idx[below[yi, xi]]] = False
+    order = np.argsort(-flux[inside])
+    xy = np.stack([x[inside], y[inside]], axis=1)[order]
+    return xy, flux[inside][order]
+
+
 def sky_frame(
     index: int, spec: SkySpec, *, reference: int = 0
 ) -> tuple[Float32Array, SkyFrameTruth]:

@@ -60,4 +60,10 @@ describe('MeteorView', () => {
     await userEvent.click(screen.getByRole('button', { name: '接受（A）' }));
     expect(decide).toHaveBeenLastCalledWith('c', 'accept', expect.anything());
   });
+
+  it('marks meteors that fall outside the reference view', () => {
+    meteors = { ...meteors, candidates: [candidate('far', { in_view: false, x0: null })] };
+    renderWithProviders(<MeteorView projectId="p" onSelectFrame={vi.fn()} />);
+    expect(screen.getByText('画面外')).toBeInTheDocument();
+  });
 });

@@ -32,6 +32,7 @@ from tentaikansoku.core.align.models import (
     refine_rotation_sequence,
     residuals,
 )
+from tentaikansoku.core.align.pole import fit_pole, match_predicted
 from tentaikansoku.core.align.transform import (
     HomographyTransform,
     RotationTransform,
@@ -48,7 +49,12 @@ from tentaikansoku.pipeline.alignment import (
 )
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.calibration import MasterFrames
-from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, FrameInfo
+from tentaikansoku.pipeline.frames import (
+    FrameAnalysis,
+    FrameIndex,
+    FrameInfo,
+    capture_seconds,
+)
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input, get_optional_input
 from tentaikansoku.pipeline.segmentation import SkyMask
 
@@ -63,6 +69,16 @@ _STATIC_MIN_MOTION_PX = 2.0  # 而该处天球应已移动超过此值 → 静�
 _PREVIEW_WIDTH = 1600
 _REVIEW_FAILED_FRACTION = 0.25  # 失败帧超过此比例时请求审核
 _RESIDUAL_GAIN = 100.0
+_PREVIEW_FRAMES = 60  # 残差图最多画这么多帧
+_JOINT_MAX = 200  # 联合估计内参时最多用这么多帧；其余帧固定内参分块解旋转
+_MIN_CORE = 3  # 用来估计内参的帧少于这么多时，改用全部帧
+_INTRINSICS_WINDOW_S = 1800.0  # 内参由基准帧前后 30 分钟内的帧估计（与天空堆栈的默认窗口一致）
+_TRUST_S = 600.0  # 基准帧前后 10 分钟内的直接匹配可信，用来起算天极；更远的帧按时间预测重配
+_RING_GROWTH = 1.5  # 每圈向外扩大的倍数
+_PREDICT_RADIUS_PX = 8.0  # 预测位置附近找星的半径下限（全分辨率像素）
+_PREDICT_RADIUS_FRACTION = 0.003  # 或画宽的这个比例（7000 宽约 21 像素）
+_PREDICT_REFINE_PX = 3.0
+_RADIUS_MAX_SCALE = 4.0  # 外推很远时找星半径最多放大到这么多倍
 
 
 class AlignParams(BaseModel):
@@ -95,6 +111,13 @@ class AlignParams(BaseModel):
         True,
         title="估计镜头畸变",
         description="rotation3d 时联合估计径向畸变 k1、k2（广角镜头建议开启）。",
+    )
+    long_range: bool = Field(
+        True,
+        title="长序列按时间预测对齐",
+        description="rotation3d 时，与基准帧直接匹配失败的帧（整夜序列中离基准帧几十分钟以上，"
+        "星空转动大）按拍摄时间与天极转动预测位置，再与基准帧的星配对。"
+        "固定机位整夜流星合成需要开启。",
     )
 
 
@@ -129,6 +152,43 @@ def _match_frame(
         workers.log("warning", "星点匹配失败", frame_id=frame_id)
         return frame_id, None, None
     return frame_id, src[result.src_idx], dst[result.dst_idx]
+
+
+def _match_predicted(
+    item: tuple[str, str, list[list[float]], float],
+    *,
+    ref_stars: str,
+    max_stars: int,
+    sky: SkyFilter | None,
+    camera: CameraSpec,
+    refine_radius: float,
+) -> tuple[str, Float64Array | None, Float64Array | None]:
+    """计算进程中执行：从按时间预测的旋转出发，在 ``radius`` 内把一帧的星与基准帧配对。"""
+    frame_id, path, rotation, radius = item
+    pairs = match_predicted(
+        camera.to_core(),
+        np.asarray(rotation, dtype=np.float64),
+        _load_xy(path, max_stars, sky),
+        _load_xy(ref_stars, max_stars, sky),
+        radius=radius,
+        refine_radius=refine_radius,
+    )
+    if pairs is None:
+        return frame_id, None, None
+    return frame_id, pairs.frame, pairs.ref
+
+
+def _near_reference(index: FrameIndex, ref: FrameInfo) -> set[str] | None:
+    """拍摄时间在基准帧前后 ``_INTRINSICS_WINDOW_S`` 内的帧；没有拍摄时间时返回 ``None``。"""
+    t_ref = capture_seconds(ref)
+    if t_ref is None:
+        return None
+    out = set()
+    for f in index.frames:
+        t = capture_seconds(f)
+        if t is not None and abs(t - t_ref) <= _INTRINSICS_WINDOW_S:
+            out.add(f.id)
+    return out
 
 
 def _choose_reference(
@@ -183,15 +243,49 @@ def _fit(
     camera: CameraModel | None,
     pairs: Mapping[str, PointPairs],
     fit_distortion: bool,
+    order: Mapping[str, int],
+    primary: set[str] | None = None,
 ) -> tuple[dict[str, FitTransform], CameraModel | None]:
+    """拟合各帧变换。
+
+    焦距与畸变只由 ``primary``（基准帧附近、会参与堆栈的帧）联合估计：远处的帧星点高度角变了，
+    大气折射不同，会把共享内参拉偏。帧很多时按时间等间隔取至多 ``_JOINT_MAX`` 帧联合估计，
+    其余帧固定内参、分块只解各自的旋转。"""
     if model == "homography" or camera is None:
         return {fid: fit_homography(p) for fid, p in pairs.items()}, None
-    ids = list(pairs)
-    initial = [fit_rotation(camera, pairs[i]) for i in ids]
+    ids = sorted(pairs, key=lambda fid: order.get(fid, 0))
+    core = [i for i in ids if primary is None or i in primary]
+    if len(core) < _MIN_CORE:
+        core = ids
+    if len(core) == len(ids) and len(ids) <= _JOINT_MAX:
+        initial = [fit_rotation(camera, pairs[i]) for i in ids]
+        fit = refine_rotation_sequence(
+            camera, [pairs[i] for i in ids], initial, fit_distortion=fit_distortion
+        )
+        return dict(zip(ids, fit.transforms, strict=True)), fit.camera
+    count = min(len(core), _JOINT_MAX)
+    picks = sorted({round(k * (len(core) - 1) / max(1, count - 1)) for k in range(count)})
+    subset = [core[k] for k in picks]
     fit = refine_rotation_sequence(
-        camera, [pairs[i] for i in ids], initial, fit_distortion=fit_distortion
+        camera,
+        [pairs[i] for i in subset],
+        [fit_rotation(camera, pairs[i]) for i in subset],
+        fit_distortion=fit_distortion,
     )
-    return dict(zip(ids, fit.transforms, strict=True)), fit.camera
+    cam = fit.camera
+    out: dict[str, FitTransform] = dict(zip(subset, fit.transforms, strict=True))
+    rest = [i for i in ids if i not in out]
+    for k in range(0, len(rest), _JOINT_MAX):
+        chunk = rest[k : k + _JOINT_MAX]
+        part = refine_rotation_sequence(
+            cam,
+            [pairs[i] for i in chunk],
+            [fit_rotation(cam, pairs[i]) for i in chunk],
+            fit_focal=False,
+            fit_distortion=False,
+        )
+        out.update(zip(chunk, part.transforms, strict=True))
+    return out, cam
 
 
 def _residual_preview(
@@ -200,10 +294,18 @@ def _residual_preview(
     transforms: Mapping[str, FitTransform],
     pairs: Mapping[str, PointPairs],
 ) -> npt.NDArray[np.uint8]:
-    """残差矢量图：所有帧匹配星在基准帧上的残差（放大 100 倍），用于发现系统性偏差。"""
+    """残差矢量图：匹配星在基准帧上的残差（放大 100 倍），用于发现系统性偏差。
+
+    帧很多时只画等间隔的一部分帧（矢量太多既慢又看不清）。"""
     scale = _PREVIEW_WIDTH / width
     canvas = np.full((round(height * scale), _PREVIEW_WIDTH, 3), 16, dtype=np.uint8)
-    for fid, p in pairs.items():
+    ids = list(pairs)
+    if len(ids) > _PREVIEW_FRAMES:
+        ids = [
+            ids[round(k * (len(ids) - 1) / (_PREVIEW_FRAMES - 1))] for k in range(_PREVIEW_FRAMES)
+        ]
+    for fid in ids:
+        p = pairs[fid]
         x, y = transforms[fid].to_reference(p.frame[:, 0], p.frame[:, 1])
         for (rx, ry), ex, ey in zip(p.ref, x - p.ref[:, 0], y - p.ref[:, 1], strict=True):
             if not (math.isfinite(ex) and math.isfinite(ey)):
@@ -222,7 +324,7 @@ def _residual_preview(
 
 class AlignOperator(Operator[AlignParams]):
     id: ClassVar[str] = "align"
-    version: ClassVar[int] = 4  # M5：lensfun 畸变作为初值
+    version: ClassVar[int] = 5  # 长序列按时间预测对齐
     title: ClassVar[str] = "星点对齐"
     description: ClassVar[str] = (
         "把每帧的星点与基准帧匹配并估计几何变换。广角固定机位默认使用三维旋转模型，"
@@ -300,7 +402,32 @@ class AlignOperator(Operator[AlignParams]):
                 pairs[fid] = PointPairs(frame_xy, ref_xy)
         ctx.check_cancelled()
 
-        transforms, fitted_camera = _fit(model, camera, pairs, params.fit_distortion)
+        order = {f.id: i for i, f in enumerate(index.frames)}
+        primary = _near_reference(index, ref)
+        transforms, fitted_camera = _fit(
+            model, camera, pairs, params.fit_distortion, order, primary
+        )
+        if model == "rotation3d" and camera is not None and params.long_range:
+            added, dropped = self._extend_by_time(
+                ctx,
+                index,
+                ref,
+                targets,
+                pairs,
+                reasons,
+                transforms,
+                fitted_camera or camera,
+                star_files,
+                sky,
+                params,
+            )
+            for fid in dropped:
+                pairs.pop(fid, None)
+            if added or dropped:
+                pairs.update(added)
+                transforms, fitted_camera = _fit(
+                    model, fitted_camera or camera, pairs, params.fit_distortion, order, primary
+                )
         # 第二轮：用拟合模型在全部星点中重新关联，剔除静止源（地景）后再拟合
         ref_xy_all = _load_xy(star_files[ref.id], params.max_stars, sky)
         all_stars = {fid: _load_xy(star_files[fid], params.max_stars, sky) for fid in pairs}
@@ -316,7 +443,7 @@ class AlignOperator(Operator[AlignParams]):
                 reasons[fid] = f"匹配星数不足（{len(frame_xy)}）"
         ctx.check_cancelled()
         transforms, fitted_camera = _fit(
-            model, fitted_camera or camera, refined, params.fit_distortion
+            model, fitted_camera or camera, refined, params.fit_distortion, order, primary
         )
         if static.any():
             ctx.log.info("剔除静止源（地景亮斑）", count=int(static.sum()))
@@ -330,7 +457,7 @@ class AlignOperator(Operator[AlignParams]):
         if bad and len(refined) > len(bad):
             good = {fid: p for fid, p in refined.items() if fid not in bad}
             transforms_good, fitted_camera = _fit(
-                model, fitted_camera or camera, good, params.fit_distortion
+                model, fitted_camera or camera, good, params.fit_distortion, order, primary
             )
             transforms.update(transforms_good)
             for fid in good:
@@ -413,3 +540,100 @@ class AlignOperator(Operator[AlignParams]):
                 frames=results,
             )
         }
+
+    @staticmethod
+    def _extend_by_time(
+        ctx: OpContext,
+        index: FrameIndex,
+        ref: FrameInfo,
+        targets: list[FrameInfo],
+        pairs: Mapping[str, PointPairs],
+        reasons: dict[str, str],
+        transforms: Mapping[str, FitTransform],
+        camera: CameraModel,
+        star_files: Mapping[str, str],
+        sky: SkyFilter | None,
+        params: AlignParams,
+    ) -> tuple[dict[str, PointPairs], set[str]]:
+        """长序列：离基准帧超过 ``_TRUST_S`` 的帧按拍摄时间与天极转动预测旋转，由近及远一圈圈
+        与基准帧配对（已直接匹配上的也重配：远处的三角形初配可能整组配错）。
+
+        天极由直接匹配的帧投票拟合（配错的帧被排除），每圈结束后加入新对齐的帧重新估计，
+        外推误差不累积。
+
+        Returns:
+            ``(新的配对, 应丢弃直接配对的帧)``。
+        """
+        times = {f.id: capture_seconds(f) for f in index.frames}
+        t_ref = times.get(ref.id)
+        if t_ref is None:
+            return {}, set()
+
+        def dt(fid: str) -> float:
+            return float(times[fid] or 0.0) - t_ref
+
+        timed = [f for f in targets if f.id in star_files and times.get(f.id) is not None]
+        far = [f for f in timed if f.id not in pairs or abs(dt(f.id)) > _TRUST_S]
+        if not far:
+            return {}, set()
+        direct = {
+            fid: t.r
+            for fid, t in transforms.items()
+            if isinstance(t, RotationTransform) and fid in pairs and times.get(fid) is not None
+        }
+        rotations = dict(direct)  # 配错的远处帧由 fit_pole 的一致性投票排除
+        limit = _TRUST_S * _RING_GROWTH
+        base_radius = max(_PREDICT_RADIUS_PX, _PREDICT_RADIUS_FRACTION * ref.width)
+
+        def radius(fid: str) -> float:
+            """外推得越远（相对已对齐帧的时间跨度），预测误差越大，找星的半径相应放大。"""
+            reach = max((abs(dt(f)) for f in rotations), default=0.0)
+            ratio = abs(dt(fid)) / max(reach, _TRUST_S)
+            return base_radius * min(_RADIUS_MAX_SCALE, max(1.0, ratio))
+
+        spec = CameraSpec.from_core(camera)
+        added: dict[str, PointPairs] = {}
+        dropped: set[str] = set()
+        while far:
+            pole = fit_pole(list(rotations.values()), [dt(f) for f in rotations])
+            if pole is None:
+                ctx.log.info(
+                    "已对齐帧的星空转动太小或不像固定机位，不按时间预测对齐",
+                    aligned=len(rotations),
+                    pending=len(far),
+                )
+                break
+            ring = [f for f in far if abs(dt(f.id)) <= limit]
+            limit *= _RING_GROWTH
+            if not ring:
+                continue
+            ctx.check_cancelled()
+            results = ctx.map(
+                _match_predicted,
+                [
+                    (f.id, star_files[f.id], pole.rotation(dt(f.id)).tolist(), radius(f.id))
+                    for f in ring
+                ],
+                label=f"按时间预测对齐（基准帧前后 {limit / _RING_GROWTH / 60:.0f} 分钟）",
+                ref_stars=star_files[ref.id],
+                max_stars=params.max_stars,
+                sky=sky,
+                camera=spec,
+                refine_radius=_PREDICT_REFINE_PX,
+            )
+            for fid, frame_xy, ref_xy in results:
+                if frame_xy is None or ref_xy is None or len(frame_xy) < params.min_matches:
+                    n = 0 if frame_xy is None else len(frame_xy)
+                    reasons[fid] = f"按时间预测后匹配星数不足（{n}）：共同天区太少或有云"
+                    if fid in pairs:
+                        dropped.add(fid)
+                    continue
+                p = PointPairs(frame_xy, ref_xy)
+                added[fid] = p
+                rotations[fid] = fit_rotation(camera, p).r
+            done = {f.id for f in ring}
+            far = [f for f in far if f.id not in done]
+        if added:
+            ctx.metric("aligned_by_time", len(added))
+            ctx.log.info("按时间预测对齐", frames=len(added), dropped=len(dropped))
+        return added, dropped

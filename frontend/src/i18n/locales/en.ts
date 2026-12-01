@@ -199,6 +199,9 @@ const en: Messages = {
     summary: '{{frames}} frames checked · {{accepted}} to paste · {{pending}} to confirm',
     autoOff: 'auto-accept is off',
     frame: 'Frame {{index}} · {{name}}',
+    outside: 'Off view',
+    outsideHint:
+      'Too far from the reference time: this part of the sky has rotated out of the reference view, so star-aligned pasting cannot place it. Set the paste placement to ground-aligned.',
     accept: 'Accept (A)',
     reject: 'Reject (R)',
     keys: 'Arrows move · A accept · R reject · U back to auto · Enter / double-click shows the frame',

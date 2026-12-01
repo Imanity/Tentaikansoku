@@ -62,6 +62,24 @@ METEOR_SHOWER = Preset(
     auto=False,
 )
 
+METEOR_NIGHT = Preset(
+    id="meteor_night",
+    template="fixed",
+    title="整夜流星合成",
+    description="固定机位整夜（数小时）连续拍摄的流星合成：全部帧按拍摄时间预测对齐，流星在各帧中识别；"
+    "天空与地景只用基准帧前后 30 分钟的帧堆栈（星空转动大，光害会被抹开）；流星按地景对齐贴回，"
+    "整夜的流星都留在画面内。",
+    params={
+        "align": {"model": "auto", "fit_distortion": True, "long_range": True},
+        "meteors": {"sensitivity": 3.5, "accept_confidence": 0.6},
+        "stack": {"window_minutes": 60},
+        "ground": {"window_minutes": 60},
+        "paste": {"auto_accept": True, "placement": "ground"},
+        "export": {"meteor_layer": True},
+    },
+    auto=False,
+)
+
 TRACKING = Preset(
     id="tracking",
     template="tracking",
@@ -77,7 +95,7 @@ TRACKING = Preset(
 )
 
 PRESETS: dict[str, Preset] = {
-    p.id: p for p in (FIXED_WIDE, FIXED_STANDARD, METEOR_SHOWER, TRACKING)
+    p.id: p for p in (FIXED_WIDE, FIXED_STANDARD, METEOR_SHOWER, METEOR_NIGHT, TRACKING)
 }
 DEFAULT_PRESETS: dict[str, str] = {"fixed": FIXED_WIDE.id, "tracking": TRACKING.id}
 """模板 → 没有焦距信息时使用的预设。没有列出的模板不使用预设。"""

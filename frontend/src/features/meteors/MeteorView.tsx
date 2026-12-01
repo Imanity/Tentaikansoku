@@ -251,6 +251,13 @@ function MeteorTile({ candidate: c, active, ready, onSelect, onOpen, onDecide }:
         <Text size="xs" c="dimmed">
           {Math.round(c.confidence * 100)}%
         </Text>
+        {c.in_view === false && (
+          <Tooltip label={t('meteors.outsideHint')} multiline w={260}>
+            <Badge size="xs" variant="outline" color="gray">
+              {t('meteors.outside')}
+            </Badge>
+          </Tooltip>
+        )}
         <Badge size="xs" variant="dot" color={STATE_COLORS[state]} ml="auto">
           {t(`meteors.states.${state}`)}
         </Badge>

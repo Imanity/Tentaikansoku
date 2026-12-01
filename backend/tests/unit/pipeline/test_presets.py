@@ -35,7 +35,12 @@ def test_preset_params_are_valid(preset: Preset) -> None:
 def test_every_template_default_exists() -> None:
     for template, preset_id in DEFAULT_PRESETS.items():
         assert PRESETS[preset_id].template == template
-    assert {p.id for p in presets_for("fixed")} == {"fixed_wide", "fixed_standard", "meteor_shower"}
+    assert {p.id for p in presets_for("fixed")} == {
+        "fixed_wide",
+        "fixed_standard",
+        "meteor_shower",
+        "meteor_night",
+    }
 
 
 @pytest.mark.parametrize(
