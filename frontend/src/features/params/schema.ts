@@ -8,6 +8,7 @@ export interface UiHints {
   widget?: Widget;
   step?: number;
   group?: string;
+  labels?: Record<string, string>;
 }
 
 export interface PropertySchema {

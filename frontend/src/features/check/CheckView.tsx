@@ -91,9 +91,16 @@ export default function CheckView({
           title={t('check.mask.title')}
           step={segment}
           status={segment ? statusOf(segment) : 'idle'}
-          lowConfidence={confidence !== undefined && confidence < LOW_CONFIDENCE}
+          lowConfidence={
+            (confidence !== undefined && confidence < LOW_CONFIDENCE) ||
+            (seg.model_disagreement ?? 0) > 0.05
+          }
           image={maskPreview}
           facts={[
+            seg.model_used !== undefined &&
+              t(seg.model_used ? 'check.mask.ai' : 'check.mask.classic', {
+                device: seg.model_cuda ? 'GPU' : 'CPU',
+              }),
             confidence !== undefined &&
               t('check.mask.confidence', {
                 value: Math.round(confidence * 100),
@@ -102,6 +109,10 @@ export default function CheckView({
             seg.ground_fraction !== undefined &&
               t('check.mask.ground', { value: Math.round(seg.ground_fraction * 100) }),
             t('check.mask.strokes', { count: seg.stroke_count ?? 0 }),
+            seg.model_used === 1 &&
+              t('check.mask.disagreement', {
+                value: ((seg.model_disagreement ?? 0) * 100).toFixed(1),
+              }),
           ]}
           actions={
             <>

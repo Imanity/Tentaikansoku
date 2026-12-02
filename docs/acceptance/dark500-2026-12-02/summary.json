@@ -1,0 +1,252 @@
+{
+  "input_files": 500,
+  "raw_frames": 250,
+  "preset": "fixed_wide",
+  "review_policy": "always",
+  "status": "done",
+  "processing_job_s": 1477.4547521000495,
+  "steps": [
+    {
+      "id": "ingest",
+      "title": "导入",
+      "status": "done",
+      "duration_s": 2.5816375999711454,
+      "attempts": 1
+    },
+    {
+      "id": "calibrate",
+      "title": "校准",
+      "status": "done",
+      "duration_s": 0.07393779989797622,
+      "attempts": 1
+    },
+    {
+      "id": "decode",
+      "title": "解码",
+      "status": "done",
+      "duration_s": 36.2891907999292,
+      "attempts": 1
+    },
+    {
+      "id": "analyze",
+      "title": "质量分析",
+      "status": "done",
+      "duration_s": 58.017273999983445,
+      "attempts": 1
+    },
+    {
+      "id": "scenario",
+      "title": "场景识别",
+      "status": "done",
+      "duration_s": 0.748011999996379,
+      "attempts": 1
+    },
+    {
+      "id": "segment",
+      "title": "天地分离",
+      "status": "done",
+      "duration_s": 4.755323000019416,
+      "attempts": 1
+    },
+    {
+      "id": "align",
+      "title": "星点对齐",
+      "status": "done",
+      "duration_s": 13.0596130999038,
+      "attempts": 1
+    },
+    {
+      "id": "meteors",
+      "title": "流星识别",
+      "status": "done",
+      "duration_s": 148.67635339999106,
+      "attempts": 1
+    },
+    {
+      "id": "stack",
+      "title": "天空堆栈",
+      "status": "done",
+      "duration_s": 820.5237400999758,
+      "attempts": 1
+    },
+    {
+      "id": "ground",
+      "title": "地景堆栈",
+      "status": "done",
+      "duration_s": 361.4019826001022,
+      "attempts": 1
+    },
+    {
+      "id": "compose",
+      "title": "天地合成",
+      "status": "done",
+      "duration_s": 3.6112497000722215,
+      "attempts": 1
+    },
+    {
+      "id": "gradient",
+      "title": "去除背景梯度",
+      "status": "done",
+      "duration_s": 2.7329456000588834,
+      "attempts": 1
+    },
+    {
+      "id": "stars",
+      "title": "缩星",
+      "status": "done",
+      "duration_s": 4.152877799933776,
+      "attempts": 1
+    },
+    {
+      "id": "paste",
+      "title": "流星贴回",
+      "status": "done",
+      "duration_s": 18.183932499960065,
+      "attempts": 1
+    },
+    {
+      "id": "export",
+      "title": "导出",
+      "status": "done",
+      "duration_s": 2.6081127000506967,
+      "attempts": 1
+    }
+  ],
+  "metrics": {
+    "ingest": {
+      "frame_count": 250.0,
+      "skipped_count": 0.0
+    },
+    "calibrate": {
+      "lens_k1": -0.005263181812020745,
+      "lens_k2": -0.0019079070056276432
+    },
+    "decode": {
+      "hot_pixel_count": 191242.0
+    },
+    "analyze": {
+      "flagged_count": 31.0
+    },
+    "scenario": {
+      "scenario_confidence": 0.9,
+      "star_motion_px": 3.0380623094989483
+    },
+    "segment": {
+      "ground_fraction": 0.32264959812164307,
+      "confidence": 0.9969596266746521,
+      "stroke_count": 0.0,
+      "stroke_edited_fraction": 0.0,
+      "model_used": 1.0,
+      "model_frames": 3.0,
+      "model_seconds": 1.3671544999815524,
+      "model_disagreement": 0.0260467529296875,
+      "model_cuda": 1.0
+    },
+    "align": {
+      "aligned_by_time": 177.0,
+      "align_rms_median_px": 0.624,
+      "focal_35mm": 14.488628713659523,
+      "k1": -0.0110005884938506,
+      "k2": -0.0005328838140253525,
+      "failed_count": 0.0
+    },
+    "meteors": {
+      "meteor_count": 73.0,
+      "plane_count": 27.0,
+      "satellite_count": 860.0,
+      "other_count": 470.0,
+      "candidate_count": 1430.0,
+      "meteors_outside_view": 4.0,
+      "meteor_accepted_default": 54.0
+    },
+    "stack": {
+      "rejected_segments": 1430.0,
+      "frames_outside_window": 38.0,
+      "progress_frames": 212.0,
+      "progress_total": 212.0,
+      "weight_min": 0.6651,
+      "weight_max": 1.071,
+      "frames_stacked": 212.0,
+      "snr_gain": 3.608268991375658
+    },
+    "ground": {
+      "ground_shift_max_px": 1.4211216282863217,
+      "ground_shifted_frames": 170.0,
+      "frames_stacked": 217.0
+    },
+    "compose": {
+      "fill_fraction": 0.0014671344295364983
+    },
+    "gradient": {
+      "samples_used": 375.0,
+      "samples_rejected": 51.0,
+      "gradient_amplitude": 2.034210205078125
+    },
+    "stars": {
+      "star_fraction": 0.30948421980669316
+    },
+    "paste": {
+      "meteors_outside_view": 0.0,
+      "meteors_pasted": 47.0
+    }
+  },
+  "warning_counts": {
+    "analyze: 可疑帧": 31,
+    "align: 星点匹配失败": 12,
+    "meteors: 需要审核": 1
+  },
+  "resource_peaks": {
+    "rss_sum_gb": 14.726493835449219,
+    "private_sum_gb": 21.124637603759766,
+    "gpu_used_mb": 5039.0,
+    "project_gb": 22.327687033452094
+  },
+  "gpu_baseline_mb": 1673.0,
+  "sample_period_s": 5,
+  "source_size_and_mtime_unchanged": true,
+  "reviews": [
+    {
+      "step": "scenario",
+      "actor": "agent",
+      "note": "抽查首帧、推荐基准146帧、中段和末帧；固定机位正确，31张质量标记保留用于默认全序列基线。",
+      "time": "2026-12-02T04:07:46.808530+00:00"
+    },
+    {
+      "step": "segment",
+      "actor": "agent",
+      "note": "检查AI蒙版和帧叠加：火山、地景与雾带边界正常，模型使用CUDA，未加笔刷；同意继续基线。",
+      "time": "2026-12-02T04:08:57.847476+00:00"
+    },
+    {
+      "step": "align",
+      "actor": "agent",
+      "note": "250帧全部可用，177帧采用时间预测；残差中位0.624px、最大0.845px，高于短序列目标，保留为长序列精度问题并继续观察堆栈星形。",
+      "time": "2026-12-02T04:10:03.090020+00:00"
+    },
+    {
+      "step": "meteors",
+      "actor": "agent",
+      "note": "检查73个流星候选及相邻帧；拒绝7个确认跨帧持续目标，54个默认接受降至47；发现同颗分段候选，未改算法，其他保持默认。",
+      "time": "2026-12-02T04:16:38.895497+00:00"
+    }
+  ],
+  "previews": [
+    "06_segment_mask.jpg",
+    "07_align_residuals.jpg",
+    "08_meteors_meteors.jpg",
+    "09_stack_corners.jpg",
+    "09_stack_coverage.jpg",
+    "09_stack_progress.jpg",
+    "09_stack_result.jpg",
+    "10_ground_ground.jpg",
+    "11_compose_corners.jpg",
+    "11_compose_horizon.jpg",
+    "11_compose_result.jpg",
+    "12_gradient_background.jpg",
+    "12_gradient_result.jpg",
+    "12_gradient_samples.jpg",
+    "13_stars_detail.jpg",
+    "13_stars_result.jpg",
+    "14_paste_result.jpg"
+  ]
+}

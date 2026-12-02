@@ -1,0 +1,7 @@
+{
+  "cpu_percent_sum": 1119.6,
+  "equivalent_logical_cores": 11.2,
+  "machine_disk_read_mb_s": 44.5,
+  "machine_disk_write_mb_s": 2.2,
+  "note": "Two-second snapshot during sky merge; disk counters are machine-wide."
+}

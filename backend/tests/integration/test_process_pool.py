@@ -2,16 +2,50 @@
 
 from __future__ import annotations
 
+import multiprocessing as mp
+import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from tentaikansoku.api.app import create_app
 from tentaikansoku.config import Settings
+from tentaikansoku.pipeline import workers
+from tentaikansoku.pipeline.operator import Cancelled
 from tests.conftest import TEST_TOKEN
 
 from .api_helpers import create_project, make_fast, run_and_wait
+
+
+def _cancellable_work(_item: int, *, started: Any) -> None:
+    started.set()
+    for _ in range(1000):
+        workers.check_cancelled()
+        time.sleep(0.01)
+
+
+@pytest.mark.slow
+def test_running_worker_observes_job_cancellation() -> None:
+    ctx = mp.get_context("spawn")
+    with ctx.Manager() as manager:
+        cancelled = manager.dict()
+        started = manager.Event()
+        with ProcessPoolExecutor(
+            max_workers=1,
+            mp_context=ctx,
+            initializer=workers.init_worker,
+            initargs=(None, cancelled),
+        ) as pool:
+            future = pool.submit(
+                workers.run_task, _cancellable_work, "job", "meteors", 0, {"started": started}
+            )
+            assert started.wait(timeout=10)
+            cancelled["job"] = True
+            with pytest.raises(Cancelled):
+                future.result(timeout=3)
 
 
 @pytest.mark.slow

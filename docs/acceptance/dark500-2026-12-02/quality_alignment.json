@@ -1,0 +1,29 @@
+{
+  "frames": 250,
+  "width": 7008,
+  "height": 4672,
+  "span_minutes": 68.88253333333334,
+  "reference": {
+    "index_zero_based": 146,
+    "name": "DSC06944.ARW"
+  },
+  "quality_flagged": 31,
+  "flag_counts": {
+    "trailed": 10,
+    "blurry": 2,
+    "bright_background": 24
+  },
+  "alignment_rms_px_quantiles": {
+    "min": 0.0,
+    "median": 0.62375,
+    "p90": 0.81594,
+    "max": 0.8447
+  },
+  "meteor_timing_s": {
+    "total": 148.676919,
+    "detection": 144.685306,
+    "after_detection": 3.991613,
+    "after_99_percent_save": 0.011997
+  },
+  "no_complete_ground_truth": true
+}

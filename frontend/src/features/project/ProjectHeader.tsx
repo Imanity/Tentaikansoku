@@ -38,6 +38,7 @@ export function ProjectHeader({ summary, running, selectedStep }: ProjectHeaderP
   const navigate = useNavigate();
   const connection = useEventStore((s) => s.connection);
   const run = useRunJob(summary.id);
+  const needsReview = summary.steps.some((step) => step.status === 'needs_review');
   const notify = (error: unknown) =>
     notifications.show({ color: 'red', message: errorMessage(t, error) });
 
@@ -46,7 +47,13 @@ export function ProjectHeader({ summary, running, selectedStep }: ProjectHeaderP
 
   // Ctrl+Enter：一键处理（product.md §11）
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !running && !run.isPending) {
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      e.key === 'Enter' &&
+      !running &&
+      !needsReview &&
+      !run.isPending
+    ) {
       e.preventDefault();
       start(false);
     }
@@ -94,7 +101,7 @@ export function ProjectHeader({ summary, running, selectedStep }: ProjectHeaderP
           </Text>
         </Group>
         <CacheButton projectId={summary.id} running={running} />
-        <ReviewPolicyMenu summary={summary} />
+        <ReviewPolicyMenu summary={summary} disabled={running} />
         <Tooltip label={t('project.rerun')}>
           <ActionIcon
             variant="default"
@@ -110,7 +117,7 @@ export function ProjectHeader({ summary, running, selectedStep }: ProjectHeaderP
           <Button
             leftSection={<IconPlayerPlay size={16} />}
             onClick={() => start(false)}
-            disabled={running}
+            disabled={running || needsReview}
             loading={run.isPending}
           >
             {t('project.oneClick')}
@@ -172,17 +179,21 @@ function TemplateMenu({ summary, disabled }: { summary: ProjectSummary; disabled
 }
 
 /** 一键处理的暂停策略（审核检查点，product.md §6）。 */
-function ReviewPolicyMenu({ summary }: { summary: ProjectSummary }) {
+function ReviewPolicyMenu({ summary, disabled }: { summary: ProjectSummary; disabled: boolean }) {
   const { t } = useTranslation();
   const setPolicy = useSetReviewPolicy(summary.id);
-  const policy = summary.review_policy ?? 'smart';
+  const policy = summary.review_policy ?? 'always';
   return (
-    <Menu position="bottom-end" width={280}>
+    <Menu position="bottom-end" width={280} disabled={disabled}>
       <Menu.Target>
         <Tooltip label={`${t('review.policy')}：${t(`review.policies.${policy}`)}`}>
-          <ActionIcon variant="default" size="lg" aria-label={t('review.policy')}>
-            <IconPlayerPause size={16} />
-          </ActionIcon>
+          <Button
+            variant="default"
+            leftSection={<IconPlayerPause size={16} />}
+            aria-label={t('review.policy')}
+          >
+            {t(`review.policies.${policy}`)}
+          </Button>
         </Tooltip>
       </Menu.Target>
       <Menu.Dropdown>

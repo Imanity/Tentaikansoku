@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 import cv2
 import numpy as np
@@ -16,6 +16,8 @@ import numpy.typing as npt
 from pydantic import BaseModel, Field
 
 from tentaikansoku.core.align.transform import ScaledTransform, Transform, relative_transform
+from tentaikansoku.core.errors import AccelerationUnavailableError
+from tentaikansoku.core.gpu import temporal_background_cuda
 from tentaikansoku.core.meteors import (
     Classification,
     DetectParams,
@@ -27,6 +29,7 @@ from tentaikansoku.core.meteors import (
     temporal_background,
 )
 from tentaikansoku.core.stack.warp import warp_strips
+from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.alignment import (
     CameraSpec,
     FrameAlignment,
@@ -57,6 +60,13 @@ _KIND_COLORS = {  # 预览图中的颜色（RGB）
 
 
 class MeteorParams(BaseModel):
+    background_device: Literal["cpu", "cuda"] = Field(
+        "cuda",
+        title="背景计算设备",
+        description="默认 cuda（试验），用 NVIDIA GPU 加速时间背景中值；cpu 可显式改用 CPU。"
+        "需要安装可选 CUDA 依赖。"
+        "设备或显存不可用时自动回退 CPU。其他识别计算仍在 CPU 上，完整步骤的收益取决于数据。",
+    )
     sensitivity: float = Field(
         4.0,
         ge=2.5,
@@ -143,6 +153,8 @@ def detect_frame(
     sky_path: str,
     window: int,
     params: DetectParams,
+    background_device: Literal["cpu", "cuda"] = "cuda",
+    parallelism: int = 1,
 ) -> list[Streak]:
     """计算进程中执行：在第 ``index`` 帧**自己的坐标**中找线状目标（坐标为该帧代理像素）。
 
@@ -152,21 +164,38 @@ def detect_frame(
     lo, hi = max(0, index - window), min(len(sources), index + window + 1)
     mask = _source_mask(mask_path, width)
     target = sources[index][1].to_core(camera)
-    frames = [
-        warp_luminance(
-            sources[j][0],
-            relative_transform(target, sources[j][1].to_core(camera)),
-            width=width,
-            height=height,
-            scale=scale,
-            mask=mask,
+    frames = []
+    for j in range(lo, hi):
+        workers.check_cancelled()
+        frames.append(
+            warp_luminance(
+                sources[j][0],
+                relative_transform(target, sources[j][1].to_core(camera)),
+                width=width,
+                height=height,
+                scale=scale,
+                mask=mask,
+            )
         )
-        for j in range(lo, hi)
-    ]
-    background = temporal_background(frames, index - lo)
+    background = None
+    if background_device == "cuda":
+        try:
+            background = temporal_background_cuda(frames, index - lo, parallelism=parallelism)
+        except AccelerationUnavailableError as exc:
+            workers.log_once(
+                "cuda_fallback", "warning", "CUDA 背景计算不可用，回退 CPU", reason=str(exc)
+            )
+    if background is None:
+        background = temporal_background(frames, index - lo)
+    workers.check_cancelled()
     residual = np.asarray(frames[index - lo] - background, dtype=np.float32)
     return find_streaks(
-        residual, index, sky=np.load(sky_path), exclude=star_mask(background), params=params
+        residual,
+        index,
+        sky=np.load(sky_path),
+        exclude=star_mask(background),
+        params=params,
+        check_cancelled=workers.check_cancelled,
     )
 
 
@@ -191,7 +220,7 @@ def frame_drift(
 
 class MeteorDetectOperator(Operator[MeteorParams]):
     id: ClassVar[str] = "meteor_detect"
-    version: ClassVar[int] = 2  # 在各帧自己的坐标中检测（整夜序列）
+    version: ClassVar[int] = 4  # 默认 CUDA 背景计算，不可用时回退 CPU
     title: ClassVar[str] = "流星识别"
     description: ClassVar[str] = (
         "在对齐后的帧上找出流星、飞机、卫星等线状瞬态目标并分类。全部候选都不进入天空堆栈；"
@@ -247,12 +276,17 @@ class MeteorDetectOperator(Operator[MeteorParams]):
             proxy=f"{pw}x{ph}",
             window=params.window,
             drift_px=round(drift, 2),
+            background_device=params.background_device,
         )
         try:
+            # 时间中值还会复制邻域数组；同时在途的检测任务也受内存预算约束。
+            frame_bytes = pw * ph * ((2 * params.window + 1) * 12 + 80)
             per_frame = ctx.map(
                 detect_frame,
                 list(range(len(usable))),
                 label="检测线状目标",
+                progress_range=(0.0, 0.85),
+                max_parallel=max(1, ctx.memory_budget // frame_bytes),
                 sources=[(str(proxies.path(by_id[f.id].file)), f.transform) for f in usable],
                 camera=transforms.camera,
                 width=pw,
@@ -262,6 +296,8 @@ class MeteorDetectOperator(Operator[MeteorParams]):
                 sky_path=str(sky_path),
                 window=params.window,
                 params=detect,
+                background_device=params.background_device,
+                parallelism=ctx.parallelism,
             )
         finally:
             sky_path.unlink(missing_ok=True)
@@ -269,12 +305,36 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         streaks = [s for frame_streaks in per_frame for s in frame_streaks]
         # 各线段在自己帧的坐标中；相邻帧之间星空只移动 drift 像素，关联时放宽相应的容差
         tolerance = max(4.0, 0.002 * pw) + 2.0 * drift
-        classes = classify(streaks, associate(streaks, tolerance=tolerance), image_width=pw)
-        candidates = [
-            self._candidate(ctx, s, c, usable[s.frame], order, scale, params, proxies, transforms)
-            for s, c in zip(streaks, classes, strict=True)
-        ]
+        ctx.progress(0, 1, "关联跨帧轨迹", fraction=0.85)
+        tracks = associate(streaks, tolerance=tolerance, check_cancelled=ctx.check_cancelled)
+        ctx.progress(0, 1, "分类流星候选", fraction=0.88)
+        classes = classify(streaks, tracks, image_width=pw, check_cancelled=ctx.check_cancelled)
+        candidates: list[MeteorCandidate] = []
+        current_frame: int | None = None
+        view: npt.NDArray[np.uint8] | None = None
+        ctx.progress(0, len(streaks), "生成审核图", fraction=0.90)
+        for i, (s, c) in enumerate(zip(streaks, classes, strict=True)):
+            ctx.check_cancelled()
+            aligned = usable[s.frame]
+            if s.frame != current_frame:
+                current_frame = s.frame
+                frame = by_id[aligned.id]
+                decoded = cv2.imdecode(
+                    np.fromfile(proxies.path(frame.view), np.uint8), cv2.IMREAD_COLOR
+                )
+                view = None if decoded is None else np.asarray(decoded, dtype=np.uint8)
+            candidates.append(
+                self._candidate(ctx, s, c, aligned, order, scale, params, view, transforms)
+            )
+            ctx.progress(
+                i + 1, len(streaks), "生成审核图", fraction=0.90 + 0.08 * (i + 1) / len(streaks)
+            )
+        del view
+        ctx.check_cancelled()
+        ctx.progress(0, 1, "生成流星预览", fraction=0.98)
         self._publish(ctx, candidates, len(usable), ref.view, proxies, scale, params)
+        ctx.check_cancelled()
+        ctx.progress(0, 1, "保存识别结果", fraction=0.99)
         return {
             "candidates": MeteorCandidates(
                 width=transforms.width,
@@ -293,7 +353,7 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         order: Mapping[str, int],
         scale: float,
         params: MeteorParams,
-        proxies: ProxyFrames,
+        view: npt.NDArray[np.uint8] | None,
         transforms: TransformSet,
     ) -> MeteorCandidate:
         def full(v: float) -> float:
@@ -302,7 +362,7 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         frame_id = aligned.id
         fx0, fy0, fx1, fy1 = full(s.x0), full(s.y0), full(s.x1), full(s.y1)
         cid = candidate_id(frame_id, fx0, fy0, fx1, fy1)
-        crop = self._crop(ctx, cid, frame_id, (fx0, fy0, fx1, fy1), scale, proxies)
+        crop = self._crop(ctx, cid, (fx0, fy0, fx1, fy1), scale, view)
         ref = self._to_reference(aligned, (fx0, fy0, fx1, fy1), transforms)
         in_view = ref is not None and _in_view(ref, transforms.width, transforms.height)
         return MeteorCandidate(
@@ -349,16 +409,11 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         self,
         ctx: OpContext,
         cid: str,
-        frame_id: str,
         segment: tuple[float, float, float, float],
         scale: float,
-        proxies: ProxyFrames,
+        view: npt.NDArray[np.uint8] | None,
     ) -> str | None:
         """审核用裁剪图：在该帧自己的显示图上（未对齐的原始构图）截取线段附近。"""
-        frame = next((p for p in proxies.frames if p.id == frame_id), None)
-        if frame is None:
-            return None
-        view = cv2.imdecode(np.fromfile(proxies.path(frame.view), np.uint8), cv2.IMREAD_COLOR)
         if view is None:
             return None
         px = (np.array(segment[0::2]) + 0.5) * scale - 0.5
@@ -374,9 +429,14 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         crop = view[ya:yb, xa:xb]
         factor = _CROP_MAX_EDGE / max(crop.shape[:2])
         if factor < 1:
-            crop = cv2.resize(crop, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
+            crop = np.asarray(
+                cv2.resize(crop, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA),
+                dtype=np.uint8,
+            )
         elif factor > 2:
-            crop = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
+            crop = np.asarray(
+                cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST), dtype=np.uint8
+            )
         (ctx.workdir / "crops").mkdir(exist_ok=True)
         name = f"crops/{cid}.jpg"
         ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 88])

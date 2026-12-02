@@ -96,6 +96,7 @@ class StepContext:
         self._log = _ObserverLogger(observer, step_id)
         self._last_progress_at = 0.0
         self._progress_started: dict[str, float] = {}
+        self._last_count: tuple[str, int, int] | None = None
 
     # ---- 属性 ----
     @property
@@ -123,7 +124,9 @@ class StepContext:
         return self._memory_budget
 
     # ---- 上报 ----
-    def progress(self, current: int, total: int, message: str = "") -> None:
+    def progress(
+        self, current: int, total: int, message: str = "", *, fraction: float | None = None
+    ) -> None:
         now = time.monotonic()
         started = self._progress_started.setdefault(message, now)
         is_edge = current <= 0 or current >= total
@@ -131,9 +134,11 @@ class StepContext:
             return
         self._last_progress_at = now
         eta: float | None = None
-        if 0 < current < total:
+        count = (message, current, total)
+        if 0 < current < total and count != self._last_count:
             eta = (now - started) / current * (total - current)
-        self._observer.on_progress(self._step_id, current, total, message, eta)
+        self._last_count = count
+        self._observer.on_progress(self._step_id, current, total, message, eta, fraction)
 
     def metric(self, name: str, value: float, *, frame_id: str | None = None) -> None:
         self._observer.on_metric(self._step_id, name, float(value), frame_id)
@@ -168,16 +173,27 @@ class StepContext:
         label: str,
         max_parallel: int | None = None,
         on_result: Callable[[int, R], None] | None = None,
+        progress_range: tuple[float, float] | None = None,
         **kwargs: Any,
     ) -> list[R]:
         total = len(items)
         if total == 0:
             return []
-        self.progress(0, total, label)
+
+        def report(current: int, count: int) -> None:
+            fraction = None
+            if progress_range is not None:
+                start, end = progress_range
+                fraction = start + (end - start) * current / max(1, count)
+            self.progress(current, count, label, fraction=fraction)
+
+        report(0, total)
         if self._pool is None:
-            return self._map_serial(fn, items, label, kwargs, on_result)
-        limit = total if max_parallel is None else max(1, max_parallel)
-        return self._map_pool(self._pool, fn, items, label, kwargs, limit, on_result)
+            return self._map_serial(fn, items, kwargs, on_result, report)
+        limit = min(total, self._parallelism * 2)
+        if max_parallel is not None:
+            limit = min(limit, max(1, max_parallel))
+        return self._map_pool(self._pool, fn, items, kwargs, limit, on_result, report)
 
     def _serial_sink(self, record: workers.WorkerLogRecord) -> None:
         self._observer.on_log(self._step_id, _as_level(record.level), record.msg, record.data)
@@ -186,20 +202,26 @@ class StepContext:
         self,
         fn: Callable[..., R],
         items: Sequence[T],
-        label: str,
         kwargs: dict[str, Any],
         on_result: Callable[[int, R], None] | None,
+        report: Callable[[int, int], None],
     ) -> list[R]:
         results: list[R] = []
         for i, item in enumerate(items):
             self.check_cancelled()
             result = workers.run_task(
-                fn, self._job_id, self._step_id, item, kwargs, sink=self._serial_sink
+                fn,
+                self._job_id,
+                self._step_id,
+                item,
+                kwargs,
+                sink=self._serial_sink,
+                cancel_check=self.check_cancelled,
             )
             results.append(result)
             if on_result is not None:
                 on_result(i, result)
-            self.progress(i + 1, len(items), label)
+            report(i + 1, len(items))
         return results
 
     def _map_pool[T, R](
@@ -207,10 +229,10 @@ class StepContext:
         pool: Executor,
         fn: Callable[..., R],
         items: Sequence[T],
-        label: str,
         kwargs: dict[str, Any],
         limit: int,
         on_result: Callable[[int, R], None] | None,
+        report: Callable[[int, int], None],
     ) -> list[R]:
         """在进程池中执行；同时在途的任务不超过 ``limit``（控制内存峰值）。"""
         total = len(items)
@@ -229,6 +251,7 @@ class StepContext:
                 next_item += 1
 
         results: dict[int, R] = {}
+        last_report = time.monotonic()
         try:
             submit_more()
             while pending:
@@ -238,8 +261,9 @@ class StepContext:
                     results[i] = fut.result()
                     if on_result is not None:
                         on_result(i, results[i])
-                if done:
-                    self.progress(len(results), total, label)
+                if done or time.monotonic() - last_report >= 2.0:
+                    report(len(results), total)
+                    last_report = time.monotonic()
                 self.check_cancelled()
                 submit_more()
         except BaseException:

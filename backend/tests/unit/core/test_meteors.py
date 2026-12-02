@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import pytest
 
+import tentaikansoku.core.meteors as meteors
 from tentaikansoku.core.errors import InvalidInputError
 from tentaikansoku.core.meteors import (
     DetectParams,
@@ -32,6 +33,84 @@ from tentaikansoku.testing.synthetic import (
 )
 
 N = 12
+
+
+def test_dense_compact_residuals_do_not_scan_every_pair_in_python(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """密集噪声团不能让末帧退化为数千万次 Python 配对。"""
+    pieces = [
+        meteors._piece(np.array([x, x + 1.0]), np.array([y, y + 1.0]), np.ones(2))
+        for y in range(0, 200, 10)
+        for x in range(0, 100, 10)
+    ]
+    comparisons = 0
+    original = meteors._mergeable
+
+    def counted(a: meteors._Piece, b: meteors._Piece, max_gap: float) -> bool:
+        nonlocal comparisons
+        comparisons += 1
+        return original(a, b, max_gap)
+
+    monkeypatch.setattr(meteors, "_mergeable", counted)
+    result = meteors._merge(pieces, max_gap=12.0)
+    assert len(result) == len(pieces)
+    assert comparisons < 4 * len(pieces)
+
+
+def test_incremental_merge_preserves_greedy_merge_order() -> None:
+    """合并会改变方向和可达范围；新配对、失效配对都必须按原贪心顺序处理。"""
+    rng = np.random.default_rng(91)
+    pieces = []
+    for _ in range(90):
+        x, y = rng.uniform(0, 180), rng.choice([20.0, 40.0, 60.0])
+        xs = x + np.arange(rng.integers(3, 20), dtype=np.float64)
+        ys = np.full_like(xs, y) + rng.normal(0, 0.4, xs.size)
+        pieces.append(meteors._piece(xs, ys, np.ones_like(xs)))
+
+    expected = sorted(pieces, key=lambda p: -p.length)
+    while True:
+        pair = next(
+            (
+                (i, j)
+                for i, a in enumerate(expected)
+                for j in range(i + 1, len(expected))
+                if meteors._mergeable(a, expected[j], 12.0)
+            ),
+            None,
+        )
+        if pair is None:
+            break
+        i, j = pair
+        a, b = expected[i], expected.pop(j)
+        expected[i] = meteors._piece(
+            np.concatenate([a.xs, b.xs]),
+            np.concatenate([a.ys, b.ys]),
+            np.concatenate([a.w, b.w]),
+        )
+    result = meteors._merge(list(pieces), 12.0)
+    assert len(result) == len(expected)
+    for actual, wanted in zip(result, expected, strict=True):
+        assert actual.cx == pytest.approx(wanted.cx, abs=1e-10)
+        assert actual.cy == pytest.approx(wanted.cy, abs=1e-10)
+        assert actual.length == pytest.approx(wanted.length, abs=1e-10)
+
+
+def test_line_features_do_not_copy_the_whole_residual_for_each_sample(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    residual = _line_image([(40.0, 60.0, 260.0, 120.0)])
+    original = np.nan_to_num
+    full_copies = 0
+
+    def counted(values: np.ndarray, *args: object, **kwargs: object) -> np.ndarray:
+        nonlocal full_copies
+        full_copies += values.shape == residual.shape
+        return original(values, *args, **kwargs)
+
+    monkeypatch.setattr(np, "nan_to_num", counted)
+    assert find_streaks(residual, 0)
+    assert full_copies <= 1
 
 
 def _spec(seed: int) -> SkySpec:

@@ -142,10 +142,12 @@ class Executor:
         )
         try:
             outputs = node.operator().run(ctx, inputs, node.params)
+            ctx.check_cancelled()
             _check_outputs(node, outputs)
             for art in outputs.values():
                 art.bind(workdir)
             self._cache.commit(key, workdir, outputs)
+            ctx.progress(1, 1, "处理完成", fraction=1.0)
         except BaseException:
             self._cache.discard(workdir)
             raise

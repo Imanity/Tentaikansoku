@@ -308,28 +308,91 @@ def _mergeable(a: _Piece, b: _Piece, max_gap: float) -> bool:
     return gap <= max_gap
 
 
-def _merge(pieces: list[_Piece], max_gap: float) -> list[_Piece]:
-    merged = True
+def _possible_pairs(
+    a: npt.NDArray[np.float64], b: npt.NDArray[np.float64], max_gap: float
+) -> npt.NDArray[np.bool_]:
+    """批量排除不可能合并的配对；只创建一行候选，内存为 O(碎段数)。"""
+    longer_a = a[..., 4] >= b[..., 4]
+    length = np.maximum(a[..., 4], b[..., 4])
+    width = np.where(longer_a, a[..., 5], b[..., 5])
+    ux = np.where(longer_a, a[..., 2], b[..., 2])
+    uy = np.where(longer_a, a[..., 3], b[..., 3])
+    dx, dy = b[..., 0] - a[..., 0], b[..., 1] - a[..., 1]
+    # 粗筛略放宽边界，最终仍用原标量判据，避免浮点舍入改变临界配对。
+    eps = 1e-10
+    return np.asarray(
+        (length >= _ANCHOR_MIN_LENGTH - eps)
+        & (length >= _ANCHOR_ELONGATION * width - eps)
+        & (
+            (np.minimum(a[..., 4], b[..., 4]) < 6 + eps)
+            | (
+                np.abs(a[..., 2] * b[..., 2] + a[..., 3] * b[..., 3])
+                >= math.cos(math.radians(6)) - eps
+            )
+        )
+        & (np.abs(-dx * uy + dy * ux) <= np.maximum(3.0, 0.75 * width) + eps)
+        & (np.abs(dx * ux + dy * uy) <= (a[..., 4] + b[..., 4]) / 2 + max_gap + eps),
+        dtype=bool,
+    )
+
+
+def _merge(
+    pieces: list[_Piece], max_gap: float, check_cancelled: Callable[[], None] | None = None
+) -> list[_Piece]:
+    """保持首次可合并配对的贪心顺序，仅重查合并后发生变化的配对。"""
     pieces = sorted(pieces, key=lambda p: -p.length)
-    while merged:
-        merged = False
-        for i in range(len(pieces)):
-            for j in range(i + 1, len(pieces)):
-                if _mergeable(pieces[i], pieces[j], max_gap):
-                    xs = np.concatenate([pieces[i].xs, pieces[j].xs])
-                    ys = np.concatenate([pieces[i].ys, pieces[j].ys])
-                    w = np.concatenate([pieces[i].w, pieces[j].w])
-                    pieces[i] = _piece(xs, ys, w)
-                    del pieces[j]
-                    merged = True
-                    break
-            if merged:
-                break
-    return pieces
+    n = len(pieces)
+    if n < 2:
+        return pieces
+    geometry = np.array([[p.cx, p.cy, p.ux, p.uy, p.length, p.width] for p in pieces])
+    ids = np.arange(n)
+    active = np.ones(n, dtype=bool)
+    first = np.full(n, -1, dtype=np.intp)
+
+    def first_match(i: int) -> int:
+        if check_cancelled is not None:
+            check_cancelled()
+        later = ids[active & (ids > i)]
+        possible = later[_possible_pairs(geometry[i], geometry[later], max_gap)]
+        return next((int(j) for j in possible if _mergeable(pieces[i], pieces[j], max_gap)), -1)
+
+    for i in range(n):
+        first[i] = first_match(i)
+    while True:
+        rows = ids[active & (first >= 0)]
+        if rows.size == 0:
+            break
+        i = int(rows[0])
+        j = int(first[i])
+        a, b = pieces[i], pieces[j]
+        pieces[i] = p = _piece(
+            np.concatenate([a.xs, b.xs]),
+            np.concatenate([a.ys, b.ys]),
+            np.concatenate([a.w, b.w]),
+        )
+        geometry[i] = (p.cx, p.cy, p.ux, p.uy, p.length, p.width)
+        active[j] = False
+        # 删除 j、改变 i 只会使引用它们的首配对失效，其他配对仍可复用。
+        for k in ids[active & ((first == j) | (first == i))]:
+            first[k] = first_match(int(k))
+        # 更早的行也可能新近能与 i 合并，且 i 比它原来的首配对更靠前。
+        earlier = ids[active & (ids < i) & ((first < 0) | (first > i))]
+        for k in earlier[_possible_pairs(geometry[earlier], geometry[i], max_gap)]:
+            if _mergeable(pieces[k], p, max_gap):
+                first[k] = i
+    return [pieces[i] for i in ids[active]]
 
 
 def line_profile(
-    residual: Float32Array, x0: float, y0: float, x1: float, y1: float, half_width: float, bins: int
+    residual: Float32Array,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    half_width: float,
+    bins: int,
+    *,
+    assume_finite: bool = False,
 ) -> npt.NDArray[np.float64]:
     """沿线段等分 ``bins`` 段，每段取垂直方向 ±``half_width`` 内残差的平均。"""
     length = math.hypot(x1 - x0, y1 - y0)
@@ -340,7 +403,7 @@ def line_profile(
     xs = x0 + (x1 - x0) * s[:, None] - uy * offsets[None, :]
     ys = y0 + (y1 - y0) * s[:, None] + ux * offsets[None, :]
     values = cv2.remap(
-        np.nan_to_num(residual, nan=0.0),
+        residual if assume_finite else np.nan_to_num(residual, nan=0.0),
         xs.astype(np.float32),
         ys.astype(np.float32),
         cv2.INTER_LINEAR,
@@ -352,7 +415,9 @@ def line_profile(
     return np.array([along[a:b].mean() if b > a else 0.0 for a, b in itertools.pairwise(edges)])
 
 
-def cross_fwhm(residual: Float32Array, seg: tuple[float, float, float, float]) -> float | None:
+def cross_fwhm(
+    residual: Float32Array, seg: tuple[float, float, float, float], *, assume_finite: bool = False
+) -> float | None:
     """线的截面半高全宽（像素）：沿线中间 60% 取垂直截面的平均，与亮度无关。"""
     x0, y0, x1, y1 = seg
     length = math.hypot(x1 - x0, y1 - y0)
@@ -364,7 +429,7 @@ def cross_fwhm(residual: Float32Array, seg: tuple[float, float, float, float]) -
     xs = x0 + (x1 - x0) * s[:, None] - uy * offsets[None, :]
     ys = y0 + (y1 - y0) * s[:, None] + ux * offsets[None, :]
     values = cv2.remap(
-        np.nan_to_num(residual, nan=0.0),
+        residual if assume_finite else np.nan_to_num(residual, nan=0.0),
         xs.astype(np.float32),
         ys.astype(np.float32),
         cv2.INTER_LINEAR,
@@ -403,7 +468,12 @@ def line_coverage(
 
 
 def _is_dipole(
-    residual: Float32Array, seg: tuple[float, float, float, float], width: float, mean: float
+    residual: Float32Array,
+    seg: tuple[float, float, float, float],
+    width: float,
+    mean: float,
+    *,
+    assume_finite: bool = False,
 ) -> bool:
     """对齐误差留下的正负成对残差（亮星错位）：线的一侧紧挨着明显的负残差。真实线状目标两侧是背景。"""
     x0, y0, x1, y1 = seg
@@ -413,13 +483,20 @@ def _is_dipole(
     sides = []
     for sign in (-1.0, 1.0):
         dx, dy = sign * offset * nx, sign * offset * ny
-        band = line_profile(residual, x0 + dx, y0 + dy, x1 + dx, y1 + dy, 1.5, 8)
+        band = line_profile(
+            residual, x0 + dx, y0 + dy, x1 + dx, y1 + dy, 1.5, 8, assume_finite=assume_finite
+        )
         sides.append(float(band.mean()))
     return mean > 0 and min(sides) < -_DIPOLE_RATIO * mean
 
 
 def halo_ratio(
-    residual: Float32Array, seg: tuple[float, float, float, float], width: float, mean: float
+    residual: Float32Array,
+    seg: tuple[float, float, float, float],
+    width: float,
+    mean: float,
+    *,
+    assume_finite: bool = False,
 ) -> float:
     """线两侧稍远处（离线边缘 ``_HALO_GAP`` 像素起、宽 ``2 × _HALO_HALF``）残差的中值相对线上残差的
     比例，取两侧中较大者。
@@ -436,7 +513,9 @@ def halo_ratio(
     sides = []
     for sign in (-1.0, 1.0):
         dx, dy = sign * offset * nx, sign * offset * ny
-        band = line_profile(residual, x0 + dx, y0 + dy, x1 + dx, y1 + dy, _HALO_HALF, 8)
+        band = line_profile(
+            residual, x0 + dx, y0 + dy, x1 + dx, y1 + dy, _HALO_HALF, 8, assume_finite=assume_finite
+        )
         sides.append(float(np.median(band)))
     return max(sides) / mean
 
@@ -448,6 +527,7 @@ def find_streaks(
     sky: npt.NDArray[np.bool_] | None = None,
     exclude: npt.NDArray[np.bool_] | None = None,
     params: DetectParams = DetectParams(),
+    check_cancelled: Callable[[], None] | None = None,
 ) -> list[Streak]:
     """在一帧残差中找线状候选。
 
@@ -456,6 +536,7 @@ def find_streaks(
         frame: 帧序号（写入结果）。
         sky: 可选的天空区域；区域外（地景）不检测。
         exclude: 可选的排除区域（如 :func:`star_mask`），不作为线段像素，但仍参与亮度剖面。
+        check_cancelled: 可选的取消检查回调，在合并与特征循环中调用。
     """
     if residual.ndim != 2:
         raise InvalidInputError("残差应为 (H, W)")
@@ -472,28 +553,38 @@ def find_streaks(
         candidate &= ~exclude
     binary = candidate.astype(np.uint8)
     # 星点排除区会把线切出缺口（约 5–10 像素），合并的间隙要能跨过
-    pieces = _merge(_pieces(binary, smooth, params), max_gap=max(12.0, 2 * params.min_length))
+    pieces = _merge(
+        _pieces(binary, smooth, params),
+        max_gap=max(12.0, 2 * params.min_length),
+        check_cancelled=check_cancelled,
+    )
     out: list[Streak] = []
+    # 所有线特征共用一份有限值图；逐条清理会为每条候选反复复制整幅代理图。
+    sampling = np.nan_to_num(norm, nan=0.0)
     for p in pieces:
+        if check_cancelled is not None:
+            check_cancelled()
         if p.length < params.min_length or p.width > _SPLIT_FACTOR * params.max_width:
             continue
         half = p.length / 2
         x0, y0 = p.cx - p.ux * half, p.cy - p.uy * half
         x1, y1 = p.cx + p.ux * half, p.cy + p.uy * half
         # 阈值化后的线宽随亮度变宽；宽度判断用与亮度无关的截面半高全宽
-        width = cross_fwhm(norm, (x0, y0, x1, y1)) or p.width
+        width = cross_fwhm(sampling, (x0, y0, x1, y1), assume_finite=True) or p.width
         if width > params.max_width or p.length / max(width, 1.0) < params.min_elongation:
             continue
-        prof = line_profile(norm, x0, y0, x1, y1, max(1.0, width / 2), _PROFILE_BINS)
+        prof = line_profile(
+            sampling, x0, y0, x1, y1, max(1.0, width / 2), _PROFILE_BINS, assume_finite=True
+        )
         mean = float(prof.mean())
         peak = float(prof.max())
-        if _is_dipole(norm, (x0, y0, x1, y1), width, mean):
+        if _is_dipole(sampling, (x0, y0, x1, y1), width, mean, assume_finite=True):
             continue
         coverage = line_coverage(above, exclude, (x0, y0, x1, y1))
         if coverage < params.min_coverage:
             continue
         shape = prof / peak if peak > 0 else prof
-        halo = halo_ratio(norm, (x0, y0, x1, y1), width, mean)
+        halo = halo_ratio(sampling, (x0, y0, x1, y1), width, mean, assume_finite=True)
         out.append(
             Streak(
                 frame=frame,
@@ -534,7 +625,11 @@ def _continues(a: Streak, b: Streak, tolerance: float) -> bool:
 
 
 def associate(
-    streaks: Sequence[Streak], *, tolerance: float = 4.0, max_frame_gap: int = 2
+    streaks: Sequence[Streak],
+    *,
+    tolerance: float = 4.0,
+    max_frame_gap: int = 2,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> list[int | None]:
     """把相邻帧中首尾相接的共线线段归为同一移动目标，返回每条线段的轨迹编号（单帧为 None）。"""
     parent = list(range(len(streaks)))
@@ -547,7 +642,10 @@ def associate(
 
     order = sorted(range(len(streaks)), key=lambda i: streaks[i].frame)
     for ii, i in enumerate(order):
-        for j in order[ii + 1 :]:
+        if check_cancelled is not None:
+            check_cancelled()
+        for jj in range(ii + 1, len(order)):
+            j = order[jj]
             df = streaks[j].frame - streaks[i].frame
             if df == 0:
                 continue
@@ -557,7 +655,7 @@ def associate(
                 streaks[j], streaks[i], tolerance
             ):
                 parent[find(j)] = find(i)
-    _attach_to_tracks(streaks, parent, find, tolerance, max_frame_gap)
+    _attach_to_tracks(streaks, parent, find, tolerance, max_frame_gap, check_cancelled)
     roots = [find(i) for i in range(len(streaks))]
     counts: dict[int, int] = {}
     for r in roots:
@@ -590,6 +688,7 @@ def _attach_to_tracks(
     find: Callable[[int], int],
     tolerance: float,
     max_frame_gap: int,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> None:
     """第二轮：首尾相接判断漏掉的单帧线段（相邻帧的一段没检出、被星点截短等），如果落在某条
     已有轨迹的直线上、位置与轨迹的运动一致（按每帧前进的距离外推），就归入该轨迹。
@@ -599,6 +698,8 @@ def _attach_to_tracks(
         groups.setdefault(find(i), []).append(i)
     tracks = [members for members in groups.values() if len(members) >= 2]
     for members in groups.values():
+        if check_cancelled is not None:
+            check_cancelled()
         if len(members) != 1:
             continue
         i = members[0]
@@ -678,7 +779,11 @@ def _flatness(profile: Sequence[float]) -> float:
 
 
 def classify(
-    streaks: Sequence[Streak], tracks: Sequence[int | None], *, image_width: int
+    streaks: Sequence[Streak],
+    tracks: Sequence[int | None],
+    *,
+    image_width: int,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> list[Classification]:
     """规则分类（v1）。
 
@@ -688,6 +793,8 @@ def classify(
     """
     out: list[Classification] = []
     for s, track in zip(streaks, tracks, strict=True):
+        if check_cancelled is not None:
+            check_cancelled()
         blink = _blinking(s.profile)
         taper = _taper(s.profile)
         flat = _flatness(s.profile)

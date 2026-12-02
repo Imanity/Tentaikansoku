@@ -31,7 +31,13 @@ class ExecutionObserver(Protocol):
     ) -> None: ...
 
     def on_progress(
-        self, step_id: str, current: int, total: int, message: str, eta_s: float | None
+        self,
+        step_id: str,
+        current: int,
+        total: int,
+        message: str,
+        eta_s: float | None,
+        fraction: float | None = None,
     ) -> None: ...
 
     def on_log(self, step_id: str, level: LogLevel, msg: str, data: dict[str, Any]) -> None: ...

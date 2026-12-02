@@ -41,6 +41,8 @@
 | `api` | HTTP/WS 协议适配：校验、DTO 转换、错误映射 | `services` | 直接调用 `core` / `pipeline` 做计算 |
 | `ai` | 模型推理适配、Agent 工具 | `services`（Agent 工具）、`core`（模型算子） | 绕过 services 修改项目状态 |
 
+AI-02 首个模型按 ADR-0013 提前接入：资产下载 / 校验和 ONNX 会话位于 `pipeline/models.py`，纯数组前后处理位于 `core/sky_model.py`，不让 pipeline 反向依赖未来的 Agent 层。服务从模型安装目录构造 `project.sky_model` 运行环境输入：固定模型身份与安装状态参与缓存键，本机路径只绑定在内存中，不写入项目文件。默认推理不联网；模型安装是独立 CLI 管理操作。
+
 用 `import-linter` 在 CI 中强制这些规则（M0 配置）。
 
 ## 3. 管线引擎
@@ -102,7 +104,7 @@ class AlignOperator(Operator[AlignParams]):
 
 `idle → queued → running → done | cached | needs_review | failed | cancelled`，参数变动后 `→ stale`。
 
-`needs_review`（M3，ADR-0008）：可审核步骤（天地分离、星点对齐）的结果请求了审核（产物目录中的 `review.json`），或暂停策略为「总是」，且这份结果（缓存键）尚未被批准。一键处理在此暂停时任务以 `paused` 结束（`job.finished` 带 `review_step`），批准后再运行即从缓存继续。
+`needs_review`（ADR-0008）：可审核步骤（帧与场景、天地分离、对齐、流星）的结果请求了审核（产物目录中的 `review.json`），或暂停策略为「总是」（默认），且这份结果（缓存键）尚未被批准。任务以 `paused` 结束（`job.finished` 带 `review_step`），批准后重新提交任务，从缓存继续。添加源文件不启动任务。
 
 ## 4. 项目与存储
 
@@ -148,6 +150,8 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 ```
 
 - **取消**：`DELETE /jobs/{id}` 设置取消标志；`ctx.check_cancelled()` 与 `ctx.map()` 响应，未开始的子任务丢弃。
+- **工作进程取消**：JobManager 管理共享取消标记（标准库 Manager），`workers.check_cancelled()` 节流查询；流星合并与线特征支持中途退出。串行路径直接查询同一线程事件。进程池在途队列数量有界。
+- **阶段进度**：`step.progress.fraction` 可选表示整个步骤比例，`current / total` 保留当前阶段计数；前端优先采用 fraction。等待工作结果时定期重报，计数不变则清除过时 ETA；产物提交成功后才报告完成。CUDA 试验后端见 ADR-0012。
 - **断线重连**：客户端带上最后收到的 `seq` 重新订阅，服务端先补发再推送实时事件。
 - **崩溃恢复**（P1）：已写入缓存的产物有完整性标记，重启后直接复用。
 

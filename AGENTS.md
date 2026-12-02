@@ -61,6 +61,7 @@ Tentaikansoku/
 │   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换与相对变换；天极模型与按时间预测配对（pole）；地景平移估计（translation）
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
+│   │   │   ├── sky_model.py   # 天空 U²-Net 的纯数组前后处理（显示拉伸、RGB 归一化、概率校验）
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
 │   │   │   ├── background.py  # 背景梯度：网格取样、剔除亮结构、多项式 / RBF 背景模型
 │   │   │   ├── star_reduce.py # 缩星：白顶帽星点蒙版、灰度腐蚀（不低于背景面）、asinh / 线性工作域
@@ -81,6 +82,7 @@ Tentaikansoku/
 │   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_paste / export；demo
 │   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
 │   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
+│   │   │   ├── models.py      # 本地模型资产：固定权重下载 / 校验、安装状态输入、有界 ONNX 会话（ADR-0013）
 │   │   │   └── templates.py   # 场景模板：fixed、tracking（由 fixed 派生，另接地景帧）、demo
 │   │   ├── services/          # 项目服务（含崩溃恢复）、帧服务（含校准帧 / 地景帧 / 场景识别 / 排除区域）、结果服务（DZI / 导出）、流星服务、预设服务（自定义预设）、缓存服务、产物读取、任务管理、事件总线、文件浏览
 │   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目、自定义预设（user_presets.json）
@@ -109,7 +111,9 @@ Tentaikansoku/
 ./scripts/dev.ps1
 
 # 后端（backend/ 下）
-uv sync                        # 安装依赖
+uv sync                        # 安装依赖（可选 CUDA 时间背景：uv sync --extra cuda）
+uv sync --extra cuda --extra ai # 可选：CUDA 时间背景 + 本地天空模型运行库
+uv run tks models install skyseg-u2net # 下载 / 校验固定版本天空模型（约 176 MB）
 uv run tks serve --reload      # API: http://127.0.0.1:8765（单独启动时需设置 TKS_TOKEN 或看日志里的令牌）
 uv run pytest                  # 测试（含真实进程池用例，约 10 秒）
 uv run ruff check . ; uv run ruff format . ; uv run mypy src ; uv run lint-imports
@@ -203,7 +207,7 @@ pnpm e2e                       # Playwright 端到端（约 15 秒）；本机�
 - 合成数据生成器在 `tentaikansoku.testing.synthetic`，带真值；新算法优先扩展它而不是依赖真实照片。需要「文件」时用 `tentaikansoku.testing.files.write_synthetic_jpeg`（可附 EXIF）。
 - API / WebSocket 集成测试用 `tests/conftest.py` 的 `client` 夹具（串行模式、带令牌）；需要真实进程池的放进 `test_process_pool.py`。
 - 前端：关键交互用 Vitest + Testing Library，渲染用 `src/test/render.tsx`（`MantineProvider env="test"` 关闭过渡，带 QueryClient）。openapi-fetch 在创建客户端时就取走了 `fetch`，组件测试要模拟后端时 mock `@/api/queries` 的 hooks，不要 spy 全局 `fetch`。
-- 端到端：`frontend/e2e/`（Playwright），覆盖 S1 四个阶段、≤ 5 次点击与「只重算下游」；CI 中单独一个 job。界面文案固定为中文，测试直接用中文定位。
+- 端到端：`frontend/e2e/`（Playwright），覆盖 S1 四阶段、显式开始、四个默认审核点、≤ 10 次点击与「只重算下游」；CI 中单独一个 job。界面文案固定为中文，测试直接用中文定位。
 - 提交前本地跑通 lint + typecheck + test。
 - **里程碑验收必须对关键步骤截图**，与验收结果一并提交（做法见 `docs/acceptance/README.md`）：
   - 用 `backend/scripts/capture_acceptance.py` 在运行中的服务上跑一遍管线，保存各步骤预览与指标；

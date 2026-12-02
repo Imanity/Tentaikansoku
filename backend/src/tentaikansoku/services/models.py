@@ -96,7 +96,7 @@ class ProjectSummary(BaseModel):
     preset_auto: bool = Field(False, description="预设是否按焦距自动推荐（用户未手动选择）")
     preset_focal_35mm: float | None = Field(None, description="自动推荐时依据的等效焦距")
     review_policy: Literal["smart", "always", "never"] = Field(
-        "smart", description="一键处理的暂停策略"
+        "always", description="处理的暂停策略，默认每个可审核步骤都暂停"
     )
 
 

@@ -1,9 +1,11 @@
 // S1 端到端（M3 验收）：固定机位合成序列，从新建项目到下载导出结果。
 // - 四个阶段：① 导入（选文件夹、按焦距推荐预设）② 检查（检查卡）③ 合成（一键处理）④ 导出（下载）；
-// - NFR-01：主路径点击 ≤ 5 次（选择文件的操作不计）；
+// - NFR-01：导入不自动运行，显式启动，四个检查点逐一批准；
 // - 流星（M4）：合成照片中有一颗流星，检查卡与「流星」视图中可见，按 R 否决只让贴回与导出过期；
 // - 修改合成参数后再一键处理，只重算合成与导出（上游全部命中缓存）。
 import { type APIRequestContext, expect, type Locator, test } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 import { E2E } from './env';
 
@@ -29,10 +31,7 @@ async function waitAllDone(request: APIRequestContext, pid: string): Promise<voi
     .toBe(true);
 }
 
-test('S1：选择文件夹 → 一键处理 → 导出（≤ 5 次点击），改合成参数只重算下游', async ({
-  page,
-  request,
-}) => {
+test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数只重算下游', async ({ page, request }) => {
   let clicks = 0;
   const click = async (target: Locator) => {
     clicks += 1;
@@ -57,13 +56,58 @@ test('S1：选择文件夹 → 一键处理 → 导出（≤ 5 次点击），�
   await page.getByRole('button', { name: '选择当前文件夹' }).click();
   await expect(page.getByText('按 14mm 自动推荐')).toBeVisible();
 
-  // ③ 合成：选好文件夹即自动一键处理到导出
+  // 导入只登记源文件，必须等用户显式启动。
+  await expect(
+    page.getByText('照片已添加，尚未开始处理。准备好后点击顶部「开始处理」。'),
+  ).toBeVisible();
+  const beforeStart = await request.get(`/api/projects/${pid}/events`, { headers: HEADERS });
+  expect(
+    ((await beforeStart.json()) as { type: string }[]).some((e) => e.type === 'job.started'),
+  ).toBe(false);
+  expect((await steps(request, pid)).every((s) => s.status === 'idle')).toBe(true);
+  const captureDir = process.env.TKS_CAPTURE_WORKFLOW;
+  if (captureDir) {
+    await mkdir(captureDir, { recursive: true });
+    await expect(page.getByText(/^已添加 \d+ 个文件/)).toBeHidden({ timeout: 10_000 });
+    await page.screenshot({
+      path: resolve(captureDir, 'workflow_ready.jpg'),
+      type: 'jpeg',
+      quality: 85,
+    });
+  }
+  await click(page.getByRole('button', { name: '开始处理', exact: true }));
+  for (const [step, next] of [
+    ['scenario', 'segment'],
+    ['segment', 'align'],
+    ['align', 'meteors'],
+    ['meteors', 'stack'],
+  ]) {
+    await expect
+      .poll(async () => (await steps(request, pid)).find((s) => s.id === step)?.status, {
+        timeout: 240_000,
+      })
+      .toBe('needs_review');
+    expect((await steps(request, pid)).find((s) => s.id === next)?.status).toBe('idle');
+    await expect(page.getByRole('button', { name: '开始处理', exact: true })).toBeDisabled();
+    if (step === 'meteors') {
+      await expect(page.getByRole('listbox', { name: '流星候选' })).toBeVisible();
+    }
+    if (captureDir && (step === 'segment' || step === 'meteors')) {
+      await page.waitForLoadState('networkidle');
+      await page.screenshot({
+        path: resolve(captureDir, `workflow_${step}.jpg`),
+        type: 'jpeg',
+        quality: 85,
+      });
+    }
+    await click(page.getByRole('button', { name: '看起来没问题，继续' }));
+  }
   await waitAllDone(request, pid);
 
   // ② 检查：检查卡显示自动结果（可选步骤，不计入主路径点击）
   await page.getByText('检查', { exact: true }).click();
   await expect(page.getByText('天空蒙版')).toBeVisible();
-  await expect(page.getByText(/^置信度 \d+%/)).toBeVisible();
+  await expect(page.getByText(/^分割评分 \d+%/)).toBeVisible();
   await expect(page.getByText(/^识别为：固定机位/)).toBeVisible(); // 场景识别（PRE-09）
   await expect(page.getByText(/基准帧：第 \d+ 帧/)).toBeVisible();
   await expect(page.getByText(/^流星 1 · /)).toBeVisible();
@@ -73,7 +117,7 @@ test('S1：选择文件夹 → 一键处理 → 导出（≤ 5 次点击），�
   const download = page.waitForEvent('download');
   await click(page.getByRole('link', { name: 'JPEG' }));
   expect((await download).suggestedFilename()).toBe('result.jpg');
-  expect(clicks).toBeLessThanOrEqual(5);
+  expect(clicks).toBeLessThanOrEqual(10);
 
   // 流星审核：键盘 R 否决唯一的候选，只有贴回与导出过期
   await page.getByText('检查', { exact: true }).click();
@@ -105,7 +149,7 @@ test('S1：选择文件夹 → 一键处理 → 导出（≤ 5 次点击），�
     data: { ...values, edge_shift_px: 2 },
   });
   expect(put.ok()).toBeTruthy();
-  await page.getByRole('button', { name: '一键处理' }).click();
+  await page.getByRole('button', { name: '开始处理', exact: true }).click();
   await waitAllDone(request, pid);
 
   const events = (await (

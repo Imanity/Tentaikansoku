@@ -57,6 +57,33 @@ describe('schema helpers', () => {
 });
 
 describe('SchemaForm', () => {
+  it('shows translated enum labels while submitting stable API values', async () => {
+    const onChange = vi.fn();
+    renderWithProviders(
+      <SchemaForm
+        schema={{
+          properties: {
+            method: {
+              type: 'string',
+              title: '分割算法',
+              enum: ['auto', 'classic'],
+              'x-ui': {
+                basic: true,
+                widget: 'select',
+                labels: { auto: '自动（优先 AI）', classic: '经典分割' },
+              },
+            },
+          },
+        }}
+        values={{ method: 'auto' }}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByDisplayValue('自动（优先 AI）')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: '分割算法' }));
+    fireEvent.click(await screen.findByRole('option', { name: '经典分割' }));
+    expect(onChange).toHaveBeenCalledWith('method', 'classic');
+  });
   it('shows basic fields and hides advanced ones until expanded', () => {
     renderWithProviders(
       <SchemaForm schema={schema} values={{ frames: 12, method: 'mean' }} onChange={() => {}} />,

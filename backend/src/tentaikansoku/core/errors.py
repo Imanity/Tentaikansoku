@@ -15,3 +15,7 @@ class UnsupportedFormatError(TentaikansokuError):
 
 class DecodeError(TentaikansokuError):
     """文件无法解码（损坏、截断或读取失败）。"""
+
+
+class AccelerationUnavailableError(TentaikansokuError):
+    """可选计算设备不可用，调用方可回退到 CPU。"""

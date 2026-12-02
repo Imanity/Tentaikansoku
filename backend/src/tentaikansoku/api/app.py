@@ -67,6 +67,7 @@ def create_app(
         bus,
         RecentProjects(settings.data_dir),
         UserPresets(settings.data_dir),
+        models_dir=settings.data_dir / "models",
     )
     job_manager = JobManager(
         project_service,

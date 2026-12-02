@@ -37,7 +37,7 @@ export function JobProgress({
   const finished = planSteps.filter((s) => ['done', 'cached'].includes(statusOf(s))).length;
   const current = planSteps.find((s) => statusOf(s) === 'running');
   const p = current ? progress[current.id] : undefined;
-  const fraction = p && p.total > 0 ? p.current / p.total : 0;
+  const fraction = p?.fraction ?? (p && p.total > 0 ? p.current / p.total : 0);
   const overall = planSteps.length > 0 ? ((finished + fraction) / planSteps.length) * 100 : 0;
 
   return (

@@ -120,10 +120,19 @@ class _JobObserver:
         )
 
     def on_progress(
-        self, step_id: str, current: int, total: int, message: str, eta_s: float | None
+        self,
+        step_id: str,
+        current: int,
+        total: int,
+        message: str,
+        eta_s: float | None,
+        fraction: float | None = None,
     ) -> None:
         self._publish(
-            StepProgressPayload(current=current, total=total, message=message, eta_s=eta_s), step_id
+            StepProgressPayload(
+                current=current, total=total, message=message, eta_s=eta_s, fraction=fraction
+            ),
+            step_id,
         )
 
     def on_log(self, step_id: str, level: LogLevel, msg: str, data: dict[str, Any]) -> None:
@@ -168,6 +177,8 @@ class JobManager:
         self._use_processes = use_processes
         self._pool: ProcessPoolExecutor | None = None
         self._log_queue: Any = None
+        self._manager: Any = None
+        self._cancelled_jobs: Any = None
         self._drain_thread: threading.Thread | None = None
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._active: dict[str, Job] = {}
@@ -178,12 +189,14 @@ class JobManager:
         if not self._use_processes:
             return
         ctx = mp.get_context("spawn")
+        self._manager = ctx.Manager()
+        self._cancelled_jobs = self._manager.dict()
         self._log_queue = ctx.Queue()
         self._pool = ProcessPoolExecutor(
             max_workers=self._max_workers,
             mp_context=ctx,
             initializer=workers.init_worker,
-            initargs=(self._log_queue,),
+            initargs=(self._log_queue, self._cancelled_jobs),
         )
         self._drain_thread = threading.Thread(
             target=self._drain_worker_logs, name="worker-log-drain", daemon=True
@@ -194,6 +207,8 @@ class JobManager:
         with self._lock:
             running = list(self._active.values())
         for job in running:
+            if self._cancelled_jobs is not None:
+                self._cancelled_jobs[job.id] = True
             job.cancel_event.set()
         for job in running:
             if job.thread is not None:
@@ -207,6 +222,9 @@ class JobManager:
                 self._drain_thread.join(timeout=2.0)
             self._log_queue.close()
             self._log_queue = None
+        if self._manager is not None:
+            self._manager.shutdown()
+            self._manager = self._cancelled_jobs = None
 
     def _drain_worker_logs(self) -> None:
         while True:
@@ -264,6 +282,8 @@ class JobManager:
 
     def cancel(self, project_id: str, job_id: str) -> Job:
         job = self.get(project_id, job_id)
+        if self._cancelled_jobs is not None:
+            self._cancelled_jobs[job.id] = True
         job.cancel_event.set()
         return job
 

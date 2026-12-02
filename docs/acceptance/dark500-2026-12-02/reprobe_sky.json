@@ -1,0 +1,12 @@
+{
+  "stage": "sky_decode_and_resample",
+  "frames": 212,
+  "first_run_with_intrusive_directory_scan_s": 321.50494,
+  "clean_resample_s": 316.543683,
+  "clean_from_step_start_s": 316.581003,
+  "comparison_job_status": "cancelled",
+  "cancelled_intentionally_after_resampling": true,
+  "original_manifest_unchanged": true,
+  "original_previews_restored": true,
+  "note": "Only the affected resampling stage was repeated. The baseline merge stage already used lightweight sampling. No algorithm or parameter changed; no claim of an algorithmic speedup."
+}

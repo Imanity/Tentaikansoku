@@ -1,0 +1,49 @@
+{
+  "actor": "agent",
+  "rejected": [
+    {
+      "number": 2,
+      "id": "13150c4ddf7a",
+      "frame": "DSC06805.ARW",
+      "reason": "相邻三帧中持续移动的橙色短线，按非流星拒绝"
+    },
+    {
+      "number": 18,
+      "id": "735d5a576f1b",
+      "frame": "DSC06917.ARW",
+      "reason": "相邻三帧中持续移动的橙色短线，按非流星拒绝"
+    },
+    {
+      "number": 23,
+      "id": "5ae4f3828bea",
+      "frame": "DSC06933.ARW",
+      "reason": "相邻三帧中持续移动的橙色短线，按非流星拒绝"
+    },
+    {
+      "number": 31,
+      "id": "d9a2a558ec9d",
+      "frame": "DSC06962.ARW",
+      "reason": "相邻三帧中持续移动的橙色短线，按非流星拒绝"
+    },
+    {
+      "number": 33,
+      "id": "191cf7f6f807",
+      "frame": "DSC06967.ARW",
+      "reason": "相邻三帧中持续移动的橙色短线，按非流星拒绝"
+    },
+    {
+      "number": 37,
+      "id": "37ee46ee17e3",
+      "frame": "DSC06984.ARW",
+      "reason": "相邻三帧中持续移动的橙色短线，按非流星拒绝"
+    },
+    {
+      "number": 39,
+      "id": "0320bbfa0465",
+      "frame": "DSC06985.ARW",
+      "reason": "相邻三帧中持续移动的橙色短线，按非流星拒绝"
+    }
+  ],
+  "accepted_after_review": 47,
+  "note": "仅对明确跨帧持续目标作否决，未对全部候选与漏检建立完整真值"
+}

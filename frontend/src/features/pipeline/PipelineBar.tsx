@@ -27,8 +27,8 @@ export function PipelineBar({ steps, statusOf, progress, selected, onSelect }: P
         const meta = statusMeta(status);
         const p = progress[step.id];
         let detail = t(`status.${status}`);
-        if (status === 'running' && p && p.total > 0) {
-          detail = `${Math.floor((p.current / p.total) * 100)}%`;
+        if (status === 'running' && p && (p.fraction != null || p.total > 0)) {
+          detail = `${Math.min(99, Math.floor((p.fraction ?? p.current / p.total) * 100))}%`;
         } else if ((status === 'done' || status === 'failed') && step.duration_s != null) {
           detail = `${t(`status.${status}`)} · ${formatDuration(step.duration_s)}`;
         }

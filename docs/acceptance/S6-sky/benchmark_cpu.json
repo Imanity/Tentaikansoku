@@ -1,0 +1,23 @@
+{
+  "model": "skyseg-u2net",
+  "revision": "3ba8c6df1d9ba9ff26f637c7ba9568ac11a9aa7f",
+  "sha256": "ab9c34c64c3d821220a2886a4a06da4642ffa14d5b30e8d5339056a089aa1d39",
+  "model_bytes": 175997079,
+  "device": "cpu",
+  "fallback": null,
+  "sampled_frames": 24,
+  "model_frames": 3,
+  "model_load_s": 0.3854709999868646,
+  "inference_with_preprocessing_s": [
+    0.31738889997359365,
+    0.34180189995095134,
+    0.3056933000916615
+  ],
+  "classic_s": 1.4962240000022575,
+  "fusion_s": 1.4734166000271216,
+  "ai_total_s": 2.8237717000301927,
+  "classic_ground_fraction": 0.34915775060653687,
+  "ai_ground_fraction": 0.322637140750885,
+  "model_classic_disagreement": 0.027071634928385418,
+  "note": "One sequence, no independently annotated ground truth; not an accuracy benchmark."
+}

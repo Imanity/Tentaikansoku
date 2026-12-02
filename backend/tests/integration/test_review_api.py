@@ -34,7 +34,9 @@ def _project(client: TestClient, workspace: Path, frames: int) -> str:
             focal_35mm=14,
         )
         write_synthetic_jpeg(folder / f"SKY_{i}.jpg", sky_frame(i * 6, SPEC)[0], exif=exif)
-    pid: str = create_project(client, workspace, name=f"审核{frames}", template=None)["id"]
+    pid: str = create_project(
+        client, workspace, name=f"审核{frames}", template=None, review_policy=None
+    )["id"]
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(folder)]})
     return pid
 
@@ -54,6 +56,7 @@ def test_smart_policy_pauses_only_when_review_requested(
 ) -> None:
     # 只有 2 帧：无法利用星点移动，天地分离请求审核
     pid = _project(client, workspace, frames=2)
+    client.put(f"/api/projects/{pid}/review-policy", json={"policy": "smart"})
     job = run_and_wait(client, pid, timeout=180)
     assert job["status"] == "paused"
     assert _finished(client, pid)["review_step"] == "segment"
@@ -77,7 +80,7 @@ def test_review_policies(client: TestClient, workspace: Path) -> None:
 
     # 「总是」：每个可审核步骤都停一次（天地分离、星点对齐、流星识别）
     assert client.put(url, json={"policy": "always"}).json()["review_policy"] == "always"
-    for step in ("segment", "align", "meteors"):
+    for step in ("scenario", "segment", "align", "meteors"):
         assert run_and_wait(client, pid, timeout=180)["status"] == "paused"
         assert _finished(client, pid)["review_step"] == step
         client.post(f"/api/projects/{pid}/steps/{step}/approve")
@@ -100,3 +103,16 @@ def test_approve_requires_current_result(client: TestClient, workspace: Path) ->
     resp = client.post(f"/api/projects/{pid}/steps/segment/approve")
     assert resp.status_code == 409
     assert resp.json()["error"]["message_key"] == "errors.nothing_to_review"
+
+
+def test_default_workflow_waits_for_start_and_reviews_preparation(
+    client: TestClient, workspace: Path
+) -> None:
+    pid = _project(client, workspace, frames=3)
+    assert client.get(f"/api/projects/{pid}").json()["review_policy"] == "always"
+    assert not any(
+        e["type"] == "job.started" for e in client.get(f"/api/projects/{pid}/events").json()
+    )
+    assert run_and_wait(client, pid, timeout=180)["status"] == "paused"
+    assert _finished(client, pid)["review_step"] == "scenario"
+    assert _steps(client, pid)["segment"]["status"] == "idle"

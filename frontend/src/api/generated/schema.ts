@@ -1768,8 +1768,8 @@ export interface components {
             preset_focal_35mm?: number | null;
             /**
              * Review Policy
-             * @description 一键处理的暂停策略
-             * @default smart
+             * @description 处理的暂停策略，默认每个可审核步骤都暂停
+             * @default always
              * @enum {string}
              */
             review_policy?: "smart" | "always" | "never";
@@ -2138,6 +2138,11 @@ export interface components {
             message?: string;
             /** Eta S */
             eta_s?: number | null;
+            /**
+             * Fraction
+             * @description 整个步骤的完成比例；current/total 为当前阶段的计数
+             */
+            fraction?: number | null;
         };
         /** StepStatusEvent */
         StepStatusEvent: {

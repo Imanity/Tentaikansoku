@@ -1,0 +1,20 @@
+{
+  "frames": 3,
+  "job_status": "done",
+  "segment_seconds": 1.8718912999611348,
+  "metrics": {
+    "ground_fraction": 0.3226583003997803,
+    "confidence": 0.9969894886016846,
+    "stroke_count": 0.0,
+    "stroke_edited_fraction": 0.0,
+    "model_used": 1.0,
+    "model_frames": 3.0,
+    "model_seconds": 0.9549094999674708,
+    "model_disagreement": 0.026440938313802082,
+    "model_cuda": 1.0
+  },
+  "writes": "isolated temporary project only",
+  "source_files": "read only",
+  "real_model": "skyseg-u2net",
+  "device": "cuda"
+}

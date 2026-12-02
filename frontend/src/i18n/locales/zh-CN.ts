@@ -42,8 +42,9 @@ const zhCN = {
     notOpenBody: '服务可能已重启，请从首页重新打开项目。',
     backHome: '返回首页',
     run: '运行',
-    oneClick: '一键处理',
-    oneClickHint: '从当前进度自动处理到导出，遇到需要审核的步骤按暂停策略停下（Ctrl+Enter）',
+    oneClick: '开始处理',
+    oneClickHint:
+      '由你决定何时开始；默认在选帧、蒙版、对齐和流星识别后暂停，审核确认后继续（Ctrl+Enter）',
     rerun: '强制重算',
     cancel: '取消',
     template: '模板：{{name}}',
@@ -131,7 +132,7 @@ const zhCN = {
     policies: { smart: '智能', always: '总是', never: '从不' },
     descriptions: {
       smart: '只在结果可能不可靠时暂停（如天地分离置信度低）',
-      always: '每个可审核步骤（天地分离、星点对齐）都暂停，确认后再继续',
+      always: '依次审核帧与场景、天空蒙版、星点对齐和流星候选，确认后再继续（默认）',
       never: '全自动跑完，不暂停',
     },
   },
@@ -144,7 +145,10 @@ const zhCN = {
     notYet: '「{{step}}」完成后在此显示',
     mask: {
       title: '天空蒙版',
-      confidence: '置信度 {{value}}%（{{level}}）',
+      confidence: '分割评分 {{value}}%（{{level}}）',
+      ai: 'AI 与时序融合 · {{device}}',
+      classic: '经典分割',
+      disagreement: '与经典方法分歧 {{value}}%（请检查边界）',
       ground: '地景占画面 {{value}}%',
       strokes: '人工笔刷 {{count}} 笔',
       edit: '编辑蒙版',
@@ -209,6 +213,8 @@ const zhCN = {
     retry: '重试',
     review: '需要审核：{{step}}',
     reviewAlways: '暂停策略为「总是」：请检查这一步的结果，确认后继续。',
+    reviewPreparation:
+      '请先检查场景、质量曲线与推荐基准帧，可剔除坏帧或指定基准；确认后开始天地分离。',
     continue: '看起来没问题，继续',
     editMask: '编辑蒙版',
     showQuality: '查看质量曲线',
@@ -224,14 +230,14 @@ const zhCN = {
   frames: {
     title: '帧',
     empty: '还没有照片',
-    emptyHint: '选择存放照片的文件夹，将自动导入并分析质量',
+    emptyHint: '选择照片文件夹后，可先设置预设与校准帧，再手动开始处理',
     chooseFolder: '选择照片文件夹',
     changeFolder: '更换文件夹',
     preferRaw: 'RAW 与 JPG 同名时只用 RAW',
     sourcesSummary: '{{count}} 个文件 · {{size}}',
-    added: '已添加 {{count}} 个文件，开始处理',
+    added: '已添加 {{count}} 个文件，等待你开始处理',
     noneAdded: '该文件夹中没有支持的照片',
-    notIngested: '点击「运行」开始导入',
+    notIngested: '照片已添加，尚未开始处理。准备好后点击顶部「开始处理」。',
     stale: '源文件或参数已变化，重新运行后更新',
     skipped: '{{count}} 个文件被跳过',
     used: '{{used}} / {{total}} 帧参与合成',
@@ -372,7 +378,7 @@ const zhCN = {
   pipeline: {
     title: '管线',
     overall: '总进度',
-    eta: '剩余约 {{time}}',
+    eta: '本阶段剩余约 {{time}}',
     idle: '空闲',
   },
   status: {

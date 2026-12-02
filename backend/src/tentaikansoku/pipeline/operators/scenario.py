@@ -22,6 +22,7 @@ from tentaikansoku.core.scenario import (
     median_or_none,
     star_motion,
 )
+from tentaikansoku.pipeline.alignment import FrameSelectionInput
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import (
     FrameAnalysis,
@@ -31,7 +32,7 @@ from tentaikansoku.pipeline.frames import (
     ProxyFrames,
     ScenarioResult,
 )
-from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.operator import OpContext, Operator, get_input, get_optional_input
 
 _STARS = 300  # 每帧参与匹配的最亮星数
 _MATCH_RADIUS = 0.03  # 最近邻匹配的最大距离（画宽的比例）
@@ -52,7 +53,7 @@ class ScenarioParams(BaseModel):
 
 class ScenarioOperator(Operator[ScenarioParams]):
     id: ClassVar[str] = "scenario"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2  # 场景与准备审核跟随用户选帧变化
     title: ClassVar[str] = "场景识别"
     description: ClassVar[str] = (
         "判断序列是固定机位、赤道仪跟踪还是全景：比较相邻帧的星点位移、首尾两帧地景的平移，"
@@ -63,8 +64,11 @@ class ScenarioOperator(Operator[ScenarioParams]):
         "frames": FrameIndex,
         "proxies": ProxyFrames,
         "analysis": FrameAnalysis,
+        "selection": FrameSelectionInput,
     }
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"selection"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"scenario": ScenarioResult}
+    reviewable: ClassVar[bool] = True
 
     def run(
         self, ctx: OpContext, inputs: Mapping[str, Artifact], params: ScenarioParams
@@ -72,7 +76,9 @@ class ScenarioOperator(Operator[ScenarioParams]):
         index = get_input(inputs, "frames", FrameIndex)
         proxies = get_input(inputs, "proxies", ProxyFrames)
         analysis = get_input(inputs, "analysis", FrameAnalysis)
-        frames = index.frames
+        selection = get_optional_input(inputs, "selection", FrameSelectionInput)
+        excluded = set(selection.excluded) if selection is not None else set()
+        frames = [f for f in index.frames if f.id not in excluded]
         width = max((f.width for f in frames), default=0)
         if len(frames) < 2 or width == 0:
             ctx.log.info("帧数太少，无法识别场景")

@@ -66,7 +66,9 @@ class OpContext(Protocol):
         """本步骤可使用的内存上限（字节，所有计算进程合计）。用于决定分块大小与并发数。"""
         ...
 
-    def progress(self, current: int, total: int, message: str = "") -> None:
+    def progress(
+        self, current: int, total: int, message: str = "", *, fraction: float | None = None
+    ) -> None:
         """上报进度（内部节流，可频繁调用）。"""
         ...
 
@@ -97,6 +99,7 @@ class OpContext(Protocol):
         label: str,
         max_parallel: int | None = None,
         on_result: Callable[[int, R], None] | None = None,
+        progress_range: tuple[float, float] | None = None,
         **kwargs: Any,
     ) -> list[R]:
         """并行执行 ``fn(item, **kwargs)``，按输入顺序返回结果，自动上报进度并响应取消。

@@ -47,6 +47,9 @@ class StepProgressPayload(BaseModel):
     total: int
     message: str = ""
     eta_s: float | None = None
+    fraction: float | None = Field(
+        None, ge=0, le=1, description="整个步骤的完成比例；current/total 为当前阶段的计数"
+    )
 
 
 class LogPayload(BaseModel):

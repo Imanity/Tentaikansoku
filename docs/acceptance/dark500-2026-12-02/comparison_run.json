@@ -1,0 +1,32 @@
+{
+  "status": "done",
+  "duration_s": 29.344800899969414,
+  "changes": {
+    "gradient.horizon_band": 0,
+    "extra_rejected_candidate_number": 50,
+    "extra_rejected_candidate_id": "efee8951414c"
+  },
+  "cached_steps": [
+    "ingest",
+    "calibrate",
+    "decode",
+    "analyze",
+    "scenario",
+    "segment",
+    "align",
+    "meteors",
+    "stack",
+    "ground",
+    "compose"
+  ],
+  "recomputed_steps": {
+    "gradient": 2.9301291999872774,
+    "stars": 4.078434800030664,
+    "paste": 19.26420849992428,
+    "export": 3.072028400027193
+  },
+  "notes": [
+    "Independent comparison project shares immutable baseline artifacts via hard links. Baseline project and its default parameters remain unchanged.",
+    "Rejecting candidate 50 is an artifact-localization experiment, not a ground-truth classification label. No algorithm was changed."
+  ]
+}

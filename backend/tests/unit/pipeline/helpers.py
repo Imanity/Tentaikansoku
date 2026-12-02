@@ -34,7 +34,13 @@ class RecordingObserver:
         self.statuses.append((step_id, status))
 
     def on_progress(
-        self, step_id: str, current: int, total: int, message: str, eta_s: float | None
+        self,
+        step_id: str,
+        current: int,
+        total: int,
+        message: str,
+        eta_s: float | None,
+        fraction: float | None = None,
     ) -> None:
         self.progress.append((step_id, current, total))
 

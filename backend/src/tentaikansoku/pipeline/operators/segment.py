@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import ExitStack
+from time import perf_counter
 from typing import ClassVar, Literal
 
 import cv2
@@ -13,6 +15,7 @@ from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.segment import LABEL_GROUND, LABEL_SKY, rasterize_strokes, segment_sky
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import FrameIndex, GroundFramesInput, ProxyFrames
+from tentaikansoku.pipeline.models import ModelUnavailableError, SkyModelInput, open_sky_predictor
 from tentaikansoku.pipeline.operator import (
     OpContext,
     Operator,
@@ -30,6 +33,38 @@ _STROKE_TINTS = {LABEL_SKY: (60.0, 170.0, 255.0), LABEL_GROUND: (230.0, 50.0, 50
 
 
 class SegmentParams(BaseModel):
+    method: Literal["auto", "classic", "ai"] = Field(
+        "auto",
+        title="分割算法",
+        description="auto：已安装天空模型时融合 AI 与时序线索，否则使用经典分割；"
+        "classic：仅使用时序与剪影；ai：必须使用天空模型。人工笔刷始终优先。",
+        json_schema_extra={
+            "x-ui": {
+                "basic": True,
+                "widget": "select",
+                "labels": {
+                    "auto": "自动（优先 AI）",
+                    "classic": "经典分割",
+                    "ai": "AI 与时序融合",
+                },
+            }
+        },
+    )
+    device: Literal["cuda", "cpu"] = Field(
+        "cuda",
+        title="模型计算设备",
+        description="默认优先 GPU；CUDA 不可用或显存不足时回退 CPU 模型推理。"
+        "每次只推理至多三张代理图，模型不会在各个 CPU 工作进程中重复加载。",
+        json_schema_extra={
+            "x-ui": {
+                "widget": "select",
+                "labels": {
+                    "cuda": "GPU（不可用时使用 CPU）",
+                    "cpu": "CPU",
+                },
+            }
+        },
+    )
     mode: SegmentMode = Field(
         "auto",
         title="分割方式",
@@ -96,10 +131,11 @@ def _overlay(mask: np.ndarray) -> np.ndarray:
 
 class SegmentOperator(Operator[SegmentParams]):
     id: ClassVar[str] = "segment"
-    version: ClassVar[int] = 3  # M3：置信度低时请求审核
+    version: ClassVar[int] = 4  # AI-02：可选模型与经典结果融合，笔刷优先
     title: ClassVar[str] = "天地分离"
     description: ClassVar[str] = (
-        "分出天空与地景，输出全序列共用的软蒙版。线索：天空中星点随时间移动而地景静止；"
+        "分出天空与地景，输出全序列共用的软蒙版。自动优先使用已安装的天空模型与时序融合，"
+        "也可选择经典方法。线索：天空中星点随时间移动而地景静止；"
         "看不到星的地平线附近，地景剪影比其上方的天空暗。"
         "用户的蒙版笔刷（加天空 / 加地景）作为硬约束，在笔刷附近重新分割，边缘自动贴合。"
     )
@@ -109,8 +145,9 @@ class SegmentOperator(Operator[SegmentParams]):
         "proxies": ProxyFrames,
         "strokes": MaskStrokesInput,
         "ground_frames": GroundFramesInput,
+        "model": SkyModelInput,
     }
-    optional_inputs: ClassVar[frozenset[str]] = frozenset({"ground_frames"})
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"ground_frames", "model"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"mask": SkyMask}
     reviewable: ClassVar[bool] = True
 
@@ -136,13 +173,50 @@ class SegmentOperator(Operator[SegmentParams]):
         ctx.log.info("开始天地分离", frames=len(picks), mode=params.mode, strokes=len(strokes))
 
         frames = []
+        probabilities: list[np.ndarray] = []
+        asset = get_optional_input(inputs, "model", SkyModelInput) or SkyModelInput()
+        use_ai = (
+            params.mode != "all_sky"
+            and params.method != "classic"
+            and (params.method == "ai" or asset.availability == "ready")
+        )
+        if use_ai and asset.availability != "ready":
+            raise ModelUnavailableError("天空模型未就绪，请安装 AI 依赖和权重，或选择 classic")
+        model_picks = {0, len(picks) // 2, len(picks) - 1}
         color_sum: np.ndarray | None = None
-        for k, i in enumerate(picks):
-            ctx.check_cancelled()
-            rgb = np.load(proxies.path(ordered[i].file)).astype(np.float32) / 65535.0
-            frames.append(np.ascontiguousarray(rgb.mean(axis=2), dtype=np.float32))
-            color_sum = rgb if color_sum is None else color_sum + rgb
-            ctx.progress(k + 1, len(picks), "读取代理图")
+        model_device: str | None = None
+        model_seconds = 0.0
+        with ExitStack() as stack:
+            predictor = None
+            if use_ai:
+                ctx.progress(0, 1, "加载天空分割模型", fraction=0.01)
+                started = perf_counter()
+                predictor = stack.enter_context(
+                    open_sky_predictor(asset, params.device, ctx.check_cancelled)
+                )
+                model_seconds += perf_counter() - started
+            elif params.method == "auto" and params.mode != "all_sky":
+                ctx.log.info("天空模型未就绪，使用经典分割", availability=asset.availability)
+            for k, i in enumerate(picks):
+                ctx.check_cancelled()
+                rgb = np.load(proxies.path(ordered[i].file)).astype(np.float32) / 65535.0
+                frames.append(np.ascontiguousarray(rgb.mean(axis=2), dtype=np.float32))
+                color_sum = rgb if color_sum is None else color_sum + rgb
+                if predictor is not None and k in model_picks:
+                    ctx.progress(
+                        k, len(picks), "模型识别天空", fraction=0.05 + 0.6 * k / len(picks)
+                    )
+                    started = perf_counter()
+                    probabilities.append(predictor.predict(rgb))
+                    model_seconds += perf_counter() - started
+                    ctx.check_cancelled()
+                ctx.progress(
+                    k + 1, len(picks), "读取代理图", fraction=0.05 + 0.6 * (k + 1) / len(picks)
+                )
+            if predictor is not None:
+                model_device = predictor.device
+                if predictor.fallback_reason:
+                    ctx.log.warning("天空模型回退 CPU", reason=predictor.fallback_reason)
         assert color_sum is not None
         color = (color_sum / np.float32(len(picks))).astype(np.float32)  # 笔刷精修的颜色依据
         del color_sum
@@ -151,8 +225,13 @@ class SegmentOperator(Operator[SegmentParams]):
         full_w, full_h = first.width, first.height
 
         edited = 0.0
+        disagreement = 0.0
         used_motion = True
         labels = None
+        probability = (
+            np.median(np.stack(probabilities), axis=0).astype(np.float32) if probabilities else None
+        )
+        ctx.progress(0, 1, "融合天空蒙版与笔刷修正", fraction=0.7)
         if params.mode == "all_sky":
             mask, confidence, has_ground = np.ones((mh, mw), np.float32), 1.0, False
             if strokes:
@@ -164,13 +243,17 @@ class SegmentOperator(Operator[SegmentParams]):
                 strokes=strokes,
                 stroke_reach=params.stroke_reach,
                 color=color,
+                sky_probability=probability,
             )
             mask, confidence, has_ground = result.mask, result.confidence, result.has_ground
             edited = result.edited_fraction
             used_motion = result.used_motion
+            disagreement = result.model_disagreement
             if strokes:
                 labels = rasterize_strokes(strokes, mw, mh)
+        ctx.progress(0, 1, "保存天空蒙版", fraction=0.94)
         np.save(ctx.workdir / "mask.npy", np.round(mask * 255).astype(np.uint8))
+        ctx.check_cancelled()
         ok, buf = cv2.imencode(".png", _overlay(mask))
         if ok:
             buf.tofile(ctx.workdir / "overlay.png")
@@ -180,9 +263,20 @@ class SegmentOperator(Operator[SegmentParams]):
         ctx.metric("confidence", confidence)
         ctx.metric("stroke_count", len(strokes))
         ctx.metric("stroke_edited_fraction", edited)
+        ctx.metric("model_used", int(use_ai))
+        ctx.metric("model_frames", len(probabilities))
+        ctx.metric("model_seconds", model_seconds)
+        ctx.metric("model_disagreement", disagreement)
+        if model_device is not None:
+            ctx.metric("model_cuda", int(model_device == "cuda"))
         median = np.median(np.stack(frames), axis=0).astype(np.float32)
         ctx.preview("mask", _preview(auto_stretch(median), mask, labels))
-        if has_ground and not strokes and not used_motion:
+        if use_ai and not strokes and disagreement > 0.05:
+            ctx.request_review(
+                f"模型与经典分割在 {disagreement:.1%} 的区域有分歧。"
+                "请检查地平线、云雾与树枝，必要时用笔刷修正；模型置信分数不代表真实正确率。"
+            )
+        elif has_ground and not strokes and not used_motion and not use_ai:
             ctx.request_review(
                 "帧数太少（少于 3 帧），无法利用星点移动，只按亮度分割，结果可能不准。"
                 "请在帧视图中检查蒙版（M），必要时用「编辑蒙版」的笔刷修正。"
@@ -199,6 +293,9 @@ class SegmentOperator(Operator[SegmentParams]):
             confidence=round(confidence, 2),
             strokes=len(strokes),
             edited_fraction=round(edited, 4),
+            method="ai" if use_ai else "classic",
+            device=model_device,
+            model_sha256=asset.sha256 if use_ai else None,
         )
         return {
             "mask": SkyMask(
@@ -210,5 +307,9 @@ class SegmentOperator(Operator[SegmentParams]):
                 mask_height=mh,
                 has_ground=has_ground,
                 confidence=round(confidence, 4),
+                method="ai" if use_ai else "classic",
+                model_id=asset.model_id if use_ai else None,
+                model_sha256=asset.sha256 if use_ai else None,
+                device=model_device,
             )
         }

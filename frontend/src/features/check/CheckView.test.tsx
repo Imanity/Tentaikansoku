@@ -54,6 +54,9 @@ describe('CheckView', () => {
       [
         ['segment', 'confidence', 0.42],
         ['segment', 'ground_fraction', 0.35],
+        ['segment', 'model_used', 1],
+        ['segment', 'model_cuda', 1],
+        ['segment', 'model_disagreement', 0.027],
         ['align', 'align_rms_median_px', 0.21],
       ].map(([s, name, value], i) => ({
         type: 'metric' as const,
@@ -98,7 +101,9 @@ describe('CheckView', () => {
         {...handlers}
       />,
     );
-    expect(screen.getByText('置信度 42%（偏低）')).toBeInTheDocument();
+    expect(screen.getByText('分割评分 42%（偏低）')).toBeInTheDocument();
+    expect(screen.getByText('AI 与时序融合 · GPU')).toBeInTheDocument();
+    expect(screen.getByText('与经典方法分歧 2.7%（请检查边界）')).toBeInTheDocument();
     expect(screen.getByText('需审核')).toBeInTheDocument();
     expect(screen.getByText('置信度较低')).toBeInTheDocument();
     expect(screen.getByText('基准帧：第 2 帧 DSC01.ARW（手动指定）')).toBeInTheDocument();

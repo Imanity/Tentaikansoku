@@ -6,7 +6,9 @@ import math
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from tentaikansoku.core.align.transform import RotationTransform
@@ -91,7 +93,9 @@ def _image(root: Path, key: str) -> np.ndarray:
     return np.load(root / "cache" / "artifacts" / key / "result.npy", mmap_mode="r")
 
 
-def test_meteors_are_rejected_from_stack_and_pasted(client: TestClient, workspace: Path) -> None:
+def test_meteors_are_rejected_from_stack_and_pasted(
+    client: TestClient, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert sum(t.kind == "meteor" for t in TRANSIENTS) == 3
     photos = workspace / "photos"
     _write_sequence(photos)
@@ -107,6 +111,33 @@ def test_meteors_are_rejected_from_stack_and_pasted(client: TestClient, workspac
     assert listing["fresh"]
     assert listing["frames_checked"] == N
     candidates = listing["candidates"]
+    progress = [
+        e["payload"]
+        for e in client.get(f"/api/projects/{pid}/events").json()
+        if e["type"] == "step.progress" and e["step"] == "meteors"
+    ]
+    assert {"检测线状目标", "关联跨帧轨迹", "分类流星候选", "生成审核图", "保存识别结果"} <= {
+        p["message"] for p in progress
+    }
+    fractions = [p["fraction"] for p in progress]
+    assert fractions == sorted(fractions)
+    assert all(f < 1 for f in fractions[:-1])
+    assert fractions[-1] == 1
+
+    decodes = 0
+    original_decode = cv2.imdecode
+
+    def count_decode(*args: Any, **kwargs: Any) -> Any:
+        nonlocal decodes
+        decodes += 1
+        return original_decode(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cv2, "imdecode", count_decode)
+        assert (
+            run_and_wait(client, pid, target="meteors", force=True, timeout=240)["status"] == "done"
+        )
+    assert decodes == len({c["frame_id"] for c in candidates}) + 1  # 每帧一次 + 总览
 
     meteor_segments = []
     for t in TRANSIENTS:

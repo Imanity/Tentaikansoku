@@ -129,7 +129,7 @@ def test_import_analyze_and_select(client: TestClient, workspace: Path) -> None:
 
     events = client.get(f"/api/projects/{pid}/events").json()
     inputs = [e for e in events if e["type"] == "user.input"]
-    assert [e["payload"]["kind"] for e in inputs] == ["sources", "selection"]
+    assert [e["payload"]["kind"] for e in inputs] == ["review", "sources", "selection"]
     assert all(e["actor"] == "user" for e in inputs)
 
 

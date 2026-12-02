@@ -9,6 +9,7 @@ from tentaikansoku.pipeline.calibration import CalibrationInput
 from tentaikansoku.pipeline.frames import GroundFramesInput, SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError, PipelineTemplate, StepSpec
 from tentaikansoku.pipeline.meteors import MeteorReviewInput
+from tentaikansoku.pipeline.models import SkyModelInput
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput
 from tentaikansoku.pipeline.templates import DEMO, FIXED, TRACKING
@@ -25,6 +26,7 @@ def _sources(*names: str, size: int = 100) -> dict[str, Artifact]:
         "mask_strokes": MaskStrokesInput(),
         "gradient_exclusions": GradientExclusionsInput(),
         "meteor_review": MeteorReviewInput(),
+        "sky_model": SkyModelInput(),
     }
 
 
@@ -133,13 +135,14 @@ def test_project_inputs_drive_cache_keys(registry: OperatorRegistry) -> None:
         assert all(other[step] != base[step] for step in base)
 
 
-def test_selection_only_invalidates_alignment_and_later(registry: OperatorRegistry) -> None:
+def test_selection_invalidates_preparation_review_and_alignment(registry: OperatorRegistry) -> None:
     base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
     inputs = _sources("a.ARW")
     inputs["selection"] = FrameSelectionInput(excluded=["0123456789abcdef"])
     changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
     changed_steps = [s for s in base if base[s] != changed[s]]
     assert changed_steps == [
+        "scenario",
         "align",
         "meteors",
         "stack",

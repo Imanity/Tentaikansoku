@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -82,6 +83,7 @@ class ExclusionStroke(_BrushStroke):
 
 class ProjectFile(BaseModel):
     format_version: int = FORMAT_VERSION
+    workflow_version: int = Field(2, description="工作流默认策略版本；旧智能策略升级为逐步审核")
     id: str
     name: str
     created_at: datetime
@@ -111,8 +113,8 @@ class ProjectFile(BaseModel):
         default_factory=lambda: FrameSelection(), description="用户对帧的人工选择"
     )
     review_policy: Literal["smart", "always", "never"] = Field(
-        "smart",
-        description="一键处理的暂停策略：smart 只在需要审核时暂停；always 每个可审核步骤都暂停",
+        "always",
+        description="处理的暂停策略：默认 always，每个可审核步骤都暂停；smart 只在需要审核时暂停",
     )
     approved_reviews: list[str] = Field(
         default_factory=list, description="用户审核通过的步骤结果（缓存键），按时间先后"
@@ -143,7 +145,12 @@ class ProjectFile(BaseModel):
             raw = path.read_text(encoding="utf-8")
         except OSError as exc:
             raise ProjectFileError(f"无法读取项目文件：{path}") from exc
-        project = cls.model_validate_json(raw)
+        data = json.loads(raw)
+        project = cls.model_validate(data)
+        if "workflow_version" not in data or project.workflow_version < 2:
+            if project.review_policy == "smart":
+                project.review_policy = "always"
+            project.workflow_version = 2
         if project.format_version > FORMAT_VERSION:
             raise ProjectFileError(
                 f"项目格式版本 {project.format_version} 高于本程序支持的 "

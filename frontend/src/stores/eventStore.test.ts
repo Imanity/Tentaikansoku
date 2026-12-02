@@ -58,7 +58,13 @@ describe('reduceEvents', () => {
     const running = reduceEvents(emptyEventData('p'), events);
     expect(running.activeJob).toEqual({ id: 'j', plan: ['generate', 'stack'], startSeq: 1 });
     expect(running.liveStatus).toEqual({ generate: 'running' });
-    expect(running.progress.generate).toEqual({ current: 2, total: 4, message: '生成', etaS: 1.5 });
+    expect(running.progress.generate).toEqual({
+      current: 2,
+      total: 4,
+      message: '生成',
+      etaS: 1.5,
+      fraction: null,
+    });
 
     const finished = reduceEvents(running, [
       {

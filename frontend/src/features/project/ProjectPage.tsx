@@ -86,9 +86,35 @@ export function ProjectPage() {
   const scenario = useScenario(projectId, hasFrames);
   const setTemplate = useSetTemplate(projectId);
   const [frameId, setFrameId] = useState<string | null>(null);
-  const [view, setView] = useState<CenterView | null>(null);
+  const review = project.data?.steps.find(
+    (step) => (liveStatus[step.id] ?? step.status) === 'needs_review',
+  );
+  const checkpoint = review ? `${review.id}:${review.cache_key}` : null;
+  const reviewView: CenterView | null = review
+    ? review.operator === 'scenario'
+      ? 'check'
+      : review.operator === 'align'
+        ? 'quality'
+        : review.operator === 'meteor_detect'
+          ? 'meteors'
+          : 'frame'
+    : null;
+  const [viewChoice, setViewChoice] = useState<{
+    value: CenterView;
+    checkpoint: string | null;
+  } | null>(null);
+  const view = viewChoice?.checkpoint === checkpoint ? viewChoice.value : reviewView;
+  const setView = (value: CenterView) => setViewChoice({ value, checkpoint });
   const [showStars, setShowStars] = useState(() => readLocal(SHOW_STARS_KEY) === 'true');
-  const [showMask, setShowMask] = useState(() => readLocal(SHOW_MASK_KEY) === 'true');
+  const [maskChoice, setMaskChoice] = useState(() => ({
+    value: readLocal(SHOW_MASK_KEY) === 'true',
+    checkpoint: null as string | null,
+  }));
+  const showMask =
+    maskChoice.checkpoint === checkpoint
+      ? maskChoice.value
+      : review?.operator === 'segment' || maskChoice.value;
+  const setShowMask = (value: boolean) => setMaskChoice({ value, checkpoint });
 
   // 帧检查状态（hooks 必须在下方提前返回之前调用）
   const frameList = frames.data;
@@ -164,7 +190,11 @@ export function ProjectPage() {
         ? { id: summary.active_job.id, plan: summary.active_job.plan }
         : null;
   const statusOf = (step: StepInfo): StepStatus => liveStatus[step.id] ?? step.status;
-  const selectedStep = summary.steps.find((s) => s.id === selected) ?? summary.steps.at(-1);
+  const selectedStep =
+    summary.steps.find((s) => s.id === selected) ??
+    review ??
+    summary.steps.find((s) => statusOf(s) === 'idle' || statusOf(s) === 'stale') ??
+    summary.steps.at(-1);
 
   const onCancel = () => {
     if (!activeJob) return;

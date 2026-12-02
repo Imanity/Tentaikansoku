@@ -21,6 +21,7 @@ export interface StepProgress {
   total: number;
   message: string;
   etaS: number | null;
+  fraction?: number | null;
 }
 
 export interface LivePreview {
@@ -93,6 +94,7 @@ export function reduceEvents(state: EventData, events: readonly ProjectEvent[]):
               total: ev.payload.total,
               message: ev.payload.message ?? '',
               etaS: ev.payload.eta_s ?? null,
+              fraction: ev.payload.fraction ?? null,
             },
           };
         }

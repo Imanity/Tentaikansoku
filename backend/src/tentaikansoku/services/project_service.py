@@ -23,6 +23,7 @@ from tentaikansoku.pipeline.calibration import CalibrationInput
 from tentaikansoku.pipeline.frames import GroundFramesInput, SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError
 from tentaikansoku.pipeline.meteors import MeteorReviewInput
+from tentaikansoku.pipeline.models import sky_model_input
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.presets import (
     DEFAULT_PRESETS,
@@ -87,11 +88,13 @@ class ProjectService:
         bus: EventBus,
         recent: RecentProjects,
         user_presets: UserPresets,
+        models_dir: Path | None = None,
     ) -> None:
         self._registry = registry
         self._bus = bus
         self._recent = recent
         self.user_presets = user_presets
+        self._models_dir = models_dir
         self._open: dict[str, OpenProject] = {}
         self._lock = threading.Lock()
 
@@ -267,7 +270,7 @@ class ProjectService:
                 get_template(project.file.template),
                 merge_params(preset_params(project.file), project.file.params),
                 self._registry,
-                project_inputs=project_inputs(project.file),
+                project_inputs=project_inputs(project.file, self._models_dir),
             )
         except (GraphError, KeyError) as exc:
             raise InvalidRequestError(str(exc), message_key="errors.invalid_pipeline") from exc
@@ -555,8 +558,10 @@ def _preset_info(preset: Preset) -> PresetInfo:
     )
 
 
-def project_inputs(project_file: ProjectFile) -> dict[str, Artifact]:
-    """由 project.json 构造管线的项目输入（``project.<名称>``）。"""
+def project_inputs(
+    project_file: ProjectFile, models_dir: Path | None = None
+) -> dict[str, Artifact]:
+    """由项目与本机模型安装状态构造管线输入（``project.<名称>``）。"""
     sources = SourceList(files=[SourceFile(**e.model_dump()) for e in project_file.sources])
     selection = FrameSelectionInput(
         excluded=list(project_file.selection.excluded), reference=project_file.selection.reference
@@ -571,6 +576,7 @@ def project_inputs(project_file: ProjectFile) -> dict[str, Artifact]:
     )
     return {
         "sources": sources,
+        "sky_model": sky_model_input(models_dir),
         "calibration": calibration,
         "ground_frames": GroundFramesInput(frames=list(project_file.ground_frames)),
         "selection": selection,

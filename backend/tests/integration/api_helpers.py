@@ -10,7 +10,12 @@ from tests.conftest import FAST_GENERATE, FAST_STACK
 
 
 def create_project(
-    client: TestClient, workspace: Path, name: str = "测试项目", template: str | None = "demo"
+    client: TestClient,
+    workspace: Path,
+    name: str = "测试项目",
+    template: str | None = "demo",
+    *,
+    review_policy: str | None = "never",
 ) -> dict[str, Any]:
     """新建项目。默认用演示模板（快、无需样例数据）；``template=None`` 表示用服务端默认模板。"""
     body = {"parent_dir": str(workspace), "name": name}
@@ -19,6 +24,9 @@ def create_project(
     resp = client.post("/api/projects", json=body)
     assert resp.status_code == 201, resp.text
     project: dict[str, Any] = resp.json()
+    # 算法集成测试显式选全自动；审核用例传 None 验证产品默认策略。
+    if review_policy is not None and template != "demo":
+        client.put(f"/api/projects/{project['id']}/review-policy", json={"policy": review_policy})
     return project
 
 

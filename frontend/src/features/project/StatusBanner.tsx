@@ -100,7 +100,10 @@ export function StatusBanner({
         title={t('banner.review', { step: review.title })}
         py={6}
       >
-        <Text size="sm">{review.review_reason ?? t('banner.reviewAlways')}</Text>
+        <Text size="sm">
+          {review.review_reason ??
+            t(review.operator === 'scenario' ? 'banner.reviewPreparation' : 'banner.reviewAlways')}
+        </Text>
         <Group gap="xs" mt={6}>
           <Button
             size="compact-sm"
@@ -120,7 +123,7 @@ export function StatusBanner({
               {t('banner.reviewMeteors')}
             </Button>
           )}
-          {review.operator === 'align' && (
+          {(review.operator === 'align' || review.operator === 'scenario') && (
             <Button size="compact-sm" variant="default" onClick={onShowQuality}>
               {t('banner.showQuality')}
             </Button>

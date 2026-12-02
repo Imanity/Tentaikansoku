@@ -178,6 +178,8 @@ class SegmentResult:
     """是否用了时间活动度（帧数不足时只能用亮度，置信度较低）。"""
     edited_fraction: float = 0.0
     """用户笔刷改变了自动结果的像素占比（工作分辨率下）。"""
+    model_disagreement: float = 0.0
+    """模型与经典二值结果的分歧面积，不代表真实误差率。"""
 
 
 def _noise(hp: Float32Array) -> float:
@@ -336,6 +338,7 @@ def segment_sky(
     strokes: Sequence[Stroke] = (),
     stroke_reach: float = 0.1,
     color: Float32Array | None = None,
+    sky_probability: Float32Array | None = None,
 ) -> SegmentResult:
     """由一组未对齐的亮度帧分割天空与地景。
 
@@ -347,6 +350,8 @@ def segment_sky(
         stroke_reach: 笔刷影响范围，占图像宽度的比例。
         color: ``(h, w, 3)`` float32 线性 RGB（如各帧平均），笔刷精修时作为颜色依据；
             缺省时只用亮度。
+        sky_probability: 可选的 ``(H, W)`` float32 模型天空概率，任意代理尺寸。
+            模型占 80%，经典结果占 20%；保留模型的非单地平线结构与树缝，笔刷仍为硬约束。
 
     Returns:
         :class:`SegmentResult`，蒙版与输入同分辨率。
@@ -358,6 +363,14 @@ def segment_sky(
         raise InvalidInputError("颜色图应为 (h, w, 3)，且与亮度帧同尺寸")
     if stroke_reach < 0:
         raise InvalidInputError("笔刷影响范围不能为负")
+    if sky_probability is not None and (
+        sky_probability.ndim != 2
+        or not sky_probability.size
+        or not np.isfinite(sky_probability).all()
+        or float(sky_probability.min()) < 0
+        or float(sky_probability.max()) > 1
+    ):
+        raise InvalidInputError("模型天空概率必须是有限值的二维 0–1 数组")
     scale = min(1.0, work_width / w)
     size = (max(16, round(w * scale)), max(16, round(h * scale)))
     small = [
@@ -397,6 +410,13 @@ def segment_sky(
     binary = np.where(in_band, score > 0, dp_sky).astype(np.uint8)
     min_area = max(16, (sw * sh) // 2000)
     binary = _remove_specks(binary, min_area=min_area)
+    model_disagreement = 0.0
+    if sky_probability is not None:
+        probability = np.asarray(cv2.resize(sky_probability, size), dtype=np.float32)
+        model_disagreement = float(np.mean((probability >= 0.5) != (binary > 0)))
+        # 不再强制每列只有一个地平线，也不清除模型给出的树缝 / 天空小孔。
+        binary = (0.8 * probability + 0.2 * binary >= 0.5).astype(np.uint8)
+        separation = float(np.mean(np.abs(probability - 0.5)) * 2)
 
     edited_fraction = 0.0
     ground_strokes = False
@@ -413,7 +433,8 @@ def segment_sky(
             binary = refine_with_strokes(
                 auto, _guide_image(median_small, small_color), labels_small, stroke_reach * sw
             )
-            binary = _remove_specks(binary, min_area=min_area)
+            if sky_probability is None:
+                binary = _remove_specks(binary, min_area=min_area)
             binary[labels_small == LABEL_SKY] = 1  # 去碎块不能推翻笔刷
             binary[labels_small == LABEL_GROUND] = 0
             edited_fraction = float(np.mean(binary != auto))
@@ -427,6 +448,7 @@ def segment_sky(
             has_ground=False,
             used_motion=used_motion,
             edited_fraction=edited_fraction,
+            model_disagreement=model_disagreement,
         )
 
     coarse = np.asarray(
@@ -451,6 +473,7 @@ def segment_sky(
         has_ground=True,
         used_motion=used_motion,
         edited_fraction=edited_fraction,
+        model_disagreement=model_disagreement,
     )
 
 

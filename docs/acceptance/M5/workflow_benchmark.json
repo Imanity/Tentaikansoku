@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-02",
+  "hardware": {"cpu": "AMD Ryzen 7 9800X3D", "gpu": "NVIDIA GeForce RTX 5070 Ti"},
+  "scope": "只读缓存，单个密集末帧的完整代理检测，不是整夜管线",
+  "frame_index": 1702,
+  "proxy": [2048, 1365],
+  "opencv_threads": 1,
+  "window": 3,
+  "sensitivity": 4.0,
+  "baseline_cpu": {"elapsed_s": 278.239, "merge_s": 263.403, "candidates": 249},
+  "cpu": [
+    {"elapsed_s": 3.3104, "merge_s": 0.8362, "candidates": 249},
+    {"elapsed_s": 3.3591, "merge_s": 0.8154, "candidates": 249},
+    {"elapsed_s": 3.3382, "merge_s": 0.8333, "candidates": 249}
+  ],
+  "cuda": [
+    {"elapsed_s": 2.6822, "merge_s": 0.8613, "candidates": 249},
+    {"elapsed_s": 2.5805, "merge_s": 0.8239, "candidates": 249},
+    {"elapsed_s": 2.674, "merge_s": 0.8139, "candidates": 249}
+  ],
+  "separate_signature_check": {"cpu": "27f5e856a19f9d7a", "cuda": "27f5e856a19f9d7a"},
+  "notes": "均包含完整检测与 CUDA 传输 / 同步；用当前默认参数复测。历史运行缓存有 237 个候选，不与本次独立剖析的 249 个混作精度验收。"
+}

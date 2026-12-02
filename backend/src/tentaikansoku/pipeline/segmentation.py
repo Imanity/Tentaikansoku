@@ -42,7 +42,13 @@ class SkyMask(Artifact):
     mask_width: int
     mask_height: int
     has_ground: bool
-    confidence: float = Field(description="0–1，天空与地景的可分程度；低于 0.5 建议人工检查")
+    confidence: float = Field(
+        description="0–1 分割评分：经典方法为类间可分程度，AI 为模型确定程度；不是正确概率"
+    )
+    method: str = "classic"
+    model_id: str | None = None
+    model_sha256: str | None = None
+    device: str | None = None
 
     def load(self) -> npt.NDArray[np.float32]:
         """``(mask_height, mask_width)`` float32，1 = 天空。"""

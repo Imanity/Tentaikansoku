@@ -46,6 +46,23 @@ def _export_openapi(args: argparse.Namespace) -> None:
     print(f"OpenAPI 已写入 {output}")
 
 
+def _install_model(args: argparse.Namespace) -> None:
+    from tentaikansoku.config import Settings
+    from tentaikansoku.pipeline.models import SKY_MODEL, install_model
+
+    last_percent = -10
+
+    def progress(current: int, total: int) -> None:
+        nonlocal last_percent
+        percent = current * 100 // total
+        if percent >= last_percent + 10 or current == total:
+            print(f"下载天空分割模型：{percent}%", flush=True)
+            last_percent = percent
+
+    install_model(Settings().data_dir / "models", progress=progress)
+    print(f"天空分割模型已安装并通过 SHA-256 校验：{SKY_MODEL.id}")
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     ensure_safe_stdio()
     parser = argparse.ArgumentParser(prog="tks", description="Tentaikansoku 处理引擎")
@@ -59,6 +76,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     export = sub.add_parser("export-openapi", help="导出 OpenAPI JSON（供前端生成类型）")
     export.add_argument("output", type=Path)
     export.set_defaults(func=_export_openapi)
+
+    models = sub.add_parser("models", help="管理本地模型（不上传照片）")
+    model_commands = models.add_subparsers(dest="model_command", required=True)
+    install = model_commands.add_parser("install", help="下载并校验固定版本的模型")
+    install.add_argument("model", choices=["skyseg-u2net"])
+    install.set_defaults(func=_install_model)
 
     args = parser.parse_args(argv)
     args.func(args)

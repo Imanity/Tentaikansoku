@@ -1,0 +1,66 @@
+{
+  "patches": [
+    {
+      "x": 100,
+      "y": 100,
+      "reference_stars": 124,
+      "stack_stars": 585,
+      "matched_within_6px": 101,
+      "median_centroid_distance_px": 1.1119573752817544,
+      "reference_fwhm_px": 3.121300220489502,
+      "stack_fwhm_px": 4.735255241394043,
+      "coverage_quantiles": [
+        58.0,
+        156.0,
+        212.0
+      ]
+    },
+    {
+      "x": 3100,
+      "y": 100,
+      "reference_stars": 150,
+      "stack_stars": 2616,
+      "matched_within_6px": 148,
+      "median_centroid_distance_px": 0.17296657483688432,
+      "reference_fwhm_px": 2.7952771186828613,
+      "stack_fwhm_px": 3.2595481872558594,
+      "coverage_quantiles": [
+        63.0,
+        201.0,
+        212.0
+      ]
+    },
+    {
+      "x": 6100,
+      "y": 100,
+      "reference_stars": 150,
+      "stack_stars": 1387,
+      "matched_within_6px": 148,
+      "median_centroid_distance_px": 0.24609325399516518,
+      "reference_fwhm_px": 2.731306314468384,
+      "stack_fwhm_px": 3.8727493286132812,
+      "coverage_quantiles": [
+        90.0,
+        205.0,
+        212.0
+      ]
+    },
+    {
+      "x": 3100,
+      "y": 1800,
+      "reference_stars": 150,
+      "stack_stars": 2673,
+      "matched_within_6px": 150,
+      "median_centroid_distance_px": 0.17962465276980413,
+      "reference_fwhm_px": 2.4821853637695312,
+      "stack_fwhm_px": 2.7895560264587402,
+      "coverage_quantiles": [
+        101.0,
+        203.0,
+        212.0
+      ]
+    }
+  ],
+  "reference_processing": "Same white balance, hot-pixel repair and calibration as stack inputs. Images are independently stretched for shape inspection.",
+  "note": "Descriptive SEP moments on matched stars; FWHM depends on SNR/threshold and is not a calibrated sharpness accuracy test."
+}

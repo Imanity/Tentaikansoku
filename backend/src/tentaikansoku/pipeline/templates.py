@@ -29,6 +29,7 @@ FIXED = PipelineTemplate(
                 "frames": "ingest.frames",
                 "proxies": "decode.proxies",
                 "analysis": "analyze.analysis",
+                "selection": "project.selection",
             },
         ),
         StepSpec(
@@ -38,6 +39,7 @@ FIXED = PipelineTemplate(
                 "frames": "ingest.frames",
                 "proxies": "decode.proxies",
                 "strokes": "project.mask_strokes",
+                "model": "project.sky_model",
             },
         ),
         StepSpec(

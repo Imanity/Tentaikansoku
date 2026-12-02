@@ -1,0 +1,54 @@
+{
+  "exports": [
+    {
+      "project": "baseline",
+      "file": "result_linear_16bit.tif",
+      "bytes": 131318788,
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint16",
+      "readable": true
+    },
+    {
+      "project": "baseline",
+      "file": "result.jpg",
+      "bytes": 4293856,
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint8",
+      "readable": true
+    },
+    {
+      "project": "comparison",
+      "file": "result_linear_16bit.tif",
+      "bytes": 131463224,
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint16",
+      "readable": true
+    },
+    {
+      "project": "comparison",
+      "file": "result.jpg",
+      "bytes": 4305720,
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint8",
+      "readable": true
+    }
+  ],
+  "original_files_checked": 500,
+  "source_size_and_mtime_unchanged": true
+}

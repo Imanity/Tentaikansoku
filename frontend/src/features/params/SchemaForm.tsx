@@ -92,7 +92,10 @@ function SchemaField({ name, prop, value, onChange, disabled }: SchemaFieldProps
 
   switch (fieldKind(prop)) {
     case 'enum': {
-      const options = (prop.enum ?? []).map((v) => ({ value: String(v), label: String(v) }));
+      const options = (prop.enum ?? []).map((v) => ({
+        value: String(v),
+        label: prop['x-ui']?.labels?.[String(v)] ?? String(v),
+      }));
       if (prop['x-ui']?.widget === 'segmented') {
         return (
           <Input.Wrapper label={label} description={description}>

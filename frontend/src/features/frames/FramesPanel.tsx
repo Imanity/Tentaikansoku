@@ -24,7 +24,7 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useRunJob, useSetSources, useSources } from '@/api/queries';
+import { useSetSources, useSources } from '@/api/queries';
 import { withToken } from '@/api/token';
 import type { FrameEntry, FrameList } from '@/api/types';
 import { FilePickerModal } from '@/features/fs/FilePickerModal';
@@ -60,7 +60,6 @@ export function FramesPanel({
   const { t } = useTranslation();
   const sources = useSources(projectId);
   const setSources = useSetSources(projectId);
-  const run = useRunJob(projectId);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [preferRaw, setPreferRaw] = useState(() => readLocal(PREFER_RAW_KEY) !== 'false');
 
@@ -75,8 +74,6 @@ export function FramesPanel({
             return;
           }
           notifications.show({ message: t('frames.added', { count: info.files.length }) });
-          // 最少交互：选好文件夹即开始导入与分析（运行全部步骤）
-          if (!running) run.mutate({});
         },
         onError: (error) => notifications.show({ color: 'red', message: errorMessage(t, error) }),
       },

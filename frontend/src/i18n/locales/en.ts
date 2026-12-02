@@ -44,9 +44,9 @@ const en: Messages = {
     notOpenBody: 'The service may have restarted. Reopen the project from the start page.',
     backHome: 'Back to start',
     run: 'Run',
-    oneClick: 'Process',
+    oneClick: 'Start processing',
     oneClickHint:
-      'Process everything up to export, pausing for review per the pause policy (Ctrl+Enter)',
+      'Start when ready; by default review frame selection, the sky mask, alignment and meteor candidates before continuing (Ctrl+Enter)',
     rerun: 'Force rerun',
     cancel: 'Cancel',
     template: 'Template: {{name}}',
@@ -136,7 +136,8 @@ const en: Messages = {
     policies: { smart: 'Smart', always: 'Always', never: 'Never' },
     descriptions: {
       smart: 'Pause only when a result may be unreliable (e.g. low segmentation confidence)',
-      always: 'Pause at every reviewable step (segmentation, alignment) until confirmed',
+      always:
+        'Review frames and scene, sky mask, alignment and meteor candidates before continuing (default)',
       never: 'Run everything without pausing',
     },
   },
@@ -148,8 +149,11 @@ const en: Messages = {
     low: 'low',
     notYet: 'Shown after "{{step}}" finishes',
     mask: {
+      ai: 'AI and temporal fusion · {{device}}',
+      classic: 'Classic segmentation',
+      disagreement: '{{value}}% differs from classic (check boundaries)',
       title: 'Sky mask',
-      confidence: 'Confidence {{value}}% ({{level}})',
+      confidence: 'Segmentation score {{value}}% ({{level}})',
       ground: 'Ground covers {{value}}% of the frame',
       strokes: '{{count}} brush strokes',
       edit: 'Edit mask',
@@ -214,6 +218,8 @@ const en: Messages = {
     retry: 'Retry',
     review: 'Review needed: {{step}}',
     reviewAlways: 'Pause policy is "Always": check this step, then continue.',
+    reviewPreparation:
+      'Check the scene, frame quality and recommended reference. Exclude bad frames or choose a reference before continuing to sky segmentation.',
     continue: 'Looks good, continue',
     editMask: 'Edit mask',
     showQuality: 'Quality chart',
@@ -229,14 +235,15 @@ const en: Messages = {
   frames: {
     title: 'Frames',
     empty: 'No photos yet',
-    emptyHint: 'Choose the folder with your photos; they will be imported and analysed',
+    emptyHint:
+      'Choose photos, set the preset and calibration frames, then start processing when ready',
     chooseFolder: 'Choose photo folder',
     changeFolder: 'Change folder',
     preferRaw: 'Use only RAW when RAW and JPG share a name',
     sourcesSummary: '{{count}} files · {{size}}',
-    added: 'Added {{count}} files, processing started',
+    added: 'Added {{count}} files, ready when you are',
     noneAdded: 'No supported photos in this folder',
-    notIngested: 'Click “Run” to import',
+    notIngested: 'Photos added. Click “Start processing” when ready.',
     stale: 'Sources or parameters changed; run again to update',
     skipped: '{{count}} files skipped',
     used: '{{used}} / {{total}} frames used',
@@ -378,7 +385,7 @@ const en: Messages = {
   pipeline: {
     title: 'Pipeline',
     overall: 'Overall',
-    eta: 'About {{time}} left',
+    eta: 'About {{time}} left in this phase',
     idle: 'Idle',
   },
   status: {
