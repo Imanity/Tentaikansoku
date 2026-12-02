@@ -58,9 +58,13 @@ AI-02 首个模型按 ADR-0013 提前接入：资产下载 / 校验和 ONNX 会�
 | `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 项目输入。`plan(None)` 表示运行全部步骤（「运行」按钮的默认行为；同级分支如 decode 与 analyze 都会执行） |
 | `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入引用（上游 key/输出名，或 project/名称/内容哈希）, 分辨率级别)` |
 | `Executor` | 按拓扑序执行到目标节点；命中缓存即跳过；推送状态事件 |
-| `OpContext` | 算子运行时能力：`log`、`progress()`、`metric()`、`preview()`、`check_cancelled()`、`map()`（进程池并行）、`artifacts`（读写）、`scale`（代理 / 全分辨率） |
+| `OpContext` | 算子运行时能力：`log`、`progress()`、`metric()`、`preview()`、`check_cancelled()`、`map()`（进程池并行）、`release_workers()`（请求空闲回收）、`memory_budget`（可用 RAM 软预算）、`scale`（代理 / 全分辨率） |
 
 ### 3.2 算子示意
+
+几何产物仍统一通过 `TransformSpec` 传递。局部残差网格作为可空字段随变换持久化，由 `to_core()` 提供统一的正逆映射，检测、重采样与贴回共用；旧产物无网格时保持全局变换。约束与验证见 [ADR-0015](adr/0015-validated-local-alignment.md)。
+
+共享计算池在资源边界通过 `ctx.release_workers()` 回收空闲工作进程，其他项目忙时延后；内存预算结合整机可用 RAM，CUDA 合并可有界预取一个后续块。具体约束与不改变缓存计算语义的验证见 [ADR-0016](adr/0016-worker-lifetime-and-prefetch.md)。
 
 ```python
 class AlignParams(BaseModel):

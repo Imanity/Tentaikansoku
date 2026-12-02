@@ -10,6 +10,10 @@
 | 250 帧专项流程 / 性能 / 画质 | [dark500-2026-12-02.md](dark500-2026-12-02.md) | [dark500-2026-12-02/](dark500-2026-12-02/) |
 | 250 帧 GPU 堆栈 / 后处理优化 | [dark500-optimization.md](dark500-optimization.md) | [dark500-optimization/](dark500-optimization/) |
 | 流星识别：误判 / 拆段与耗时回归 | [meteor-optimization-2026-12-02.md](meteor-optimization-2026-12-02.md) | [meteor-optimization-2026-12-02/](meteor-optimization-2026-12-02/) |
+| 最新成片 / 局部对齐 / 暖像素与边角质量 | [quality-2026-12-02.md](quality-2026-12-02.md) | [quality-2026-12-02/](quality-2026-12-02/) |
+| 空闲进程回收 / 有界预取 / 性能与资源 | [performance-2026-12-03.md](performance-2026-12-03.md) | [performance-2026-12-03/](performance-2026-12-03/) |
+| 重采样坐标插值复用 / 耗时与像素一致性 | [resampling-2026-12-03.md](resampling-2026-12-03.md) | [resampling-2026-12-03/](resampling-2026-12-03/) |
+| 贴回源片复用 / 内存控制 / 剩余优化评测 | [paste-reuse-2026-12-03.md](paste-reuse-2026-12-03.md) | [paste-reuse-2026-12-03/](paste-reuse-2026-12-03/) |
 
 ## 截图内容
 

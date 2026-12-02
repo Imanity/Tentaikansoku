@@ -1,0 +1,259 @@
+{
+  "frames": 250,
+  "versions": {
+    "decode": 5,
+    "align": 6,
+    "meteor_detect": 5,
+    "stack_sky": 8,
+    "stack_ground": 6,
+    "meteor_paste": 5
+  },
+  "baseline_recomputed_s": {
+    "stack": 548.5244412000757,
+    "compose": 3.309079800033942,
+    "gradient": 2.8223880999721587,
+    "stars": 4.823726600036025,
+    "paste": 122.71718720009085,
+    "export": 3.059219899936579
+  },
+  "updated_recomputed_s": {
+    "decode": 56.16115679999348,
+    "segment": 7.954557199962437,
+    "align": 27.167731399997137,
+    "meteors": 150.48304140008986,
+    "scenario": 0.6823645000113174,
+    "stack": 631.9468470999273,
+    "ground": 222.99038139998447,
+    "compose": 3.621986799989827,
+    "gradient": 3.155604699975811,
+    "stars": 4.867009099922143,
+    "paste": 106.26216370007023,
+    "export": 2.700583399971947
+  },
+  "local_validation": {
+    "local_validation_before_px": {
+      "frames": 224,
+      "median": 0.49391316380369443,
+      "p90": 0.7781465043147905
+    },
+    "local_validation_after_px": {
+      "frames": 224,
+      "median": 0.18694407257755974,
+      "p90": 0.21175136166494288
+    }
+  },
+  "local_refined_frames": 224,
+  "regions": [
+    {
+      "region": "upper_left",
+      "box": [
+        100,
+        100,
+        800,
+        800
+      ],
+      "matched_reference_stars": 115,
+      "reference_fwhm_px": 3.2427101135253906,
+      "baseline": {
+        "median_centroid_distance_px": 1.081070409658731,
+        "median_fwhm_px": 4.735353946685791,
+        "median_ecc": 0.8442473411560059,
+        "coverage_p10_median_p90": [
+          123.0,
+          158.0,
+          205.0
+        ]
+      },
+      "updated": {
+        "median_centroid_distance_px": 0.8607007334581501,
+        "median_fwhm_px": 4.734704971313477,
+        "median_ecc": 0.841112494468689,
+        "coverage_p10_median_p90": [
+          123.0,
+          158.0,
+          205.0
+        ]
+      }
+    },
+    {
+      "region": "upper_middle",
+      "box": [
+        3100,
+        100,
+        800,
+        800
+      ],
+      "matched_reference_stars": 150,
+      "reference_fwhm_px": 2.8637330532073975,
+      "baseline": {
+        "median_centroid_distance_px": 0.17519356570649114,
+        "median_fwhm_px": 3.2618322372436523,
+        "median_ecc": 0.7160018682479858,
+        "coverage_p10_median_p90": [
+          139.0,
+          202.0,
+          207.0
+        ]
+      },
+      "updated": {
+        "median_centroid_distance_px": 0.1450981174194253,
+        "median_fwhm_px": 3.278294086456299,
+        "median_ecc": 0.7086603045463562,
+        "coverage_p10_median_p90": [
+          139.0,
+          202.0,
+          207.0
+        ]
+      }
+    },
+    {
+      "region": "upper_right",
+      "box": [
+        6100,
+        100,
+        800,
+        800
+      ],
+      "matched_reference_stars": 149,
+      "reference_fwhm_px": 2.7419798374176025,
+      "baseline": {
+        "median_centroid_distance_px": 0.2460349179138255,
+        "median_fwhm_px": 3.8686814308166504,
+        "median_ecc": 0.5696958899497986,
+        "coverage_p10_median_p90": [
+          199.0,
+          205.0,
+          208.0
+        ]
+      },
+      "updated": {
+        "median_centroid_distance_px": 0.1975004149157958,
+        "median_fwhm_px": 3.805511474609375,
+        "median_ecc": 0.5128672122955322,
+        "coverage_p10_median_p90": [
+          199.0,
+          205.0,
+          208.0
+        ]
+      }
+    },
+    {
+      "region": "middle",
+      "box": [
+        3100,
+        1800,
+        800,
+        800
+      ],
+      "matched_reference_stars": 150,
+      "reference_fwhm_px": 2.5146665573120117,
+      "baseline": {
+        "median_centroid_distance_px": 0.18262303771301103,
+        "median_fwhm_px": 2.8161497116088867,
+        "median_ecc": 0.6703068017959595,
+        "coverage_p10_median_p90": [
+          198.0,
+          203.0,
+          207.0
+        ]
+      },
+      "updated": {
+        "median_centroid_distance_px": 0.15687152299581059,
+        "median_fwhm_px": 2.8135147094726562,
+        "median_ecc": 0.6651499271392822,
+        "coverage_p10_median_p90": [
+          199.0,
+          203.0,
+          207.0
+        ]
+      }
+    }
+  ],
+  "hot_pixel_count": {
+    "before": 191242,
+    "after": 317596
+  },
+  "candidate_counts": {
+    "meteor": 60,
+    "plane": 130,
+    "satellite": 783,
+    "other": 453
+  },
+  "default_accepted": 38,
+  "manual_meteor_decisions": 0,
+  "source_500_size_mtime_unchanged": true,
+  "exports": [
+    {
+      "format": "tiff16",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint16"
+    },
+    {
+      "format": "jpeg",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  ],
+  "hard_ground_gradient_max_change": 0.0,
+  "resource_observations": {
+    "scope": "final stack-to-export job only; sampled; RSS sum may count shared pages; GPU is whole machine",
+    "rss_sum_peak_gib": 16.018409729003906,
+    "gpu_peak_mib": 11397,
+    "min_available_ram_gib": 0.12801742553710938
+  },
+  "notes": [
+    "复用导入、校准、质量分析；基线另复用地景。两轮不是无缓存全流程计时。",
+    "局部验证是帧内留出，不是跨场景真值；SEP 矩依赖 SNR 与阈值，仅作描述。",
+    "新版解码改变代理图，五个原默认候选不再默认接受，仍保留供审核；不当作真实召回率。",
+    "本轮实拍与部分回归测试并行，主机可用内存曾低至约 0.128GiB；耗时为观察值，不是受控性能对比。"
+  ],
+  "step_metrics": {
+    "stack": {
+      "rejected_segments": 1426.0,
+      "frames_outside_window": 38.0,
+      "merge_cuda": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "progress_frames": 212.0,
+      "progress_total": 212.0,
+      "weight_min": 0.6651,
+      "weight_max": 1.071,
+      "cuda_tiles": 140.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 212.0,
+      "snr_gain": 3.590033981393794
+    },
+    "ground": {
+      "merge_cuda": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "ground_shift_px": 1.3002923112701177,
+      "ground_shift_max_px": 1.4278695041194203,
+      "ground_shifted_frames": 171.0,
+      "cuda_tiles": 56.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 217.0
+    },
+    "paste": {
+      "meteors_outside_view": 1.0,
+      "meteors_pasted": 37.0
+    }
+  },
+  "progress_monotonic": {
+    "meteors": true,
+    "stack": true,
+    "ground": true,
+    "paste": true
+  },
+  "owned_api_closed": true,
+  "temporary_artifacts_empty": true,
+  "gpu_all_machine_after_cleanup_mib": 2088
+}

@@ -17,6 +17,7 @@ dependencies = [
     "scipy>=1.18.1",
     "zarr>=3.4.2",
     "lensfunpy>=1.18.0",
+    "psutil>=7.2",
 ]
 
 [project.scripts]
@@ -71,7 +72,7 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["cv2", "cv2.*", "sep", "scipy", "scipy.*", "numcodecs", "numcodecs.*", "lensfunpy"]
+module = ["cv2", "cv2.*", "sep", "scipy", "scipy.*", "numcodecs", "numcodecs.*", "lensfunpy", "psutil"]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest

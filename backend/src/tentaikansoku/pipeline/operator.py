@@ -63,7 +63,11 @@ class OpContext(Protocol):
 
     @property
     def memory_budget(self) -> int:
-        """本步骤可使用的内存上限（字节，所有计算进程合计）。用于决定分块大小与并发数。"""
+        """结合用户预算与整机可用 RAM 的数组预算（字节）；不是总进程 RSS 上限。"""
+        ...
+
+    def release_workers(self) -> None:
+        """释放空闲工作进程及其 CUDA context；其他项目忙时延后，不打断在途任务。"""
         ...
 
     def progress(

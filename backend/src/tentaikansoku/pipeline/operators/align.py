@@ -33,9 +33,11 @@ from tentaikansoku.core.align.models import (
     residuals,
 )
 from tentaikansoku.core.align.pole import fit_pole, match_predicted
+from tentaikansoku.core.align.residual import ResidualFit, fit_residual_grid
 from tentaikansoku.core.align.transform import (
     HomographyTransform,
     RotationTransform,
+    Transform,
     transform_matrix,
 )
 from tentaikansoku.core.segment import sample_mask
@@ -44,6 +46,7 @@ from tentaikansoku.pipeline.alignment import (
     CameraSpec,
     FrameAlignment,
     FrameSelectionInput,
+    ResidualGridSpec,
     TransformSet,
     TransformSpec,
 )
@@ -82,6 +85,13 @@ _RADIUS_MAX_SCALE = 4.0  # 外推很远时找星半径最多放大到这么多�
 
 
 class AlignParams(BaseModel):
+    local_refinement: bool = Field(
+        True,
+        title="局部残差修正",
+        description="全局对齐后，用额外星点估计平滑的小幅修正。"
+        "至少 200 对星点且独立留出验证改善才应用；"
+        "最大修正 3 像素，星少或验证无改善时保留原变换。",
+    )
     model: ModelChoice = Field(
         "auto",
         title="变换模型",
@@ -105,7 +115,8 @@ class AlignParams(BaseModel):
         ge=50,
         le=5000,
         title="参与匹配的星数",
-        description="每帧取最亮的若干颗星参与匹配与拟合。",
+        description="每帧取最亮的若干颗星参与全局匹配与拟合。"
+        "启用局部残差修正时，额外检查已保存的星表以覆盖较暗边角。",
     )
     fit_distortion: bool = Field(
         True,
@@ -291,7 +302,7 @@ def _fit(
 def _residual_preview(
     width: int,
     height: int,
-    transforms: Mapping[str, FitTransform],
+    transforms: Mapping[str, Transform],
     pairs: Mapping[str, PointPairs],
 ) -> npt.NDArray[np.uint8]:
     """残差矢量图：匹配星在基准帧上的残差（放大 100 倍），用于发现系统性偏差。
@@ -324,7 +335,7 @@ def _residual_preview(
 
 class AlignOperator(Operator[AlignParams]):
     id: ClassVar[str] = "align"
-    version: ClassVar[int] = 5  # 长序列按时间预测对齐
+    version: ClassVar[int] = 6  # 留出验证的局部残差网格
     title: ClassVar[str] = "星点对齐"
     description: ClassVar[str] = (
         "把每帧的星点与基准帧匹配并估计几何变换。广角固定机位默认使用三维旋转模型，"
@@ -465,6 +476,34 @@ class AlignOperator(Operator[AlignParams]):
                 stats[fid] = (float(np.sqrt(np.mean(res**2))), float(res.max()))
 
         camera_spec = CameraSpec.from_core(fitted_camera) if fitted_camera else None
+        local: dict[str, ResidualFit] = {}
+        if params.local_refinement:
+            # 全局拟合仍使用用户的 max_stars；局部检查使用已存星表，以覆盖较暗的边角。
+            local_ref = _load_xy(star_files[ref.id], max(2000, params.max_stars), sky)
+            local_tree = cKDTree(local_ref)
+            for number, (fid, (rms, _)) in enumerate(stats.items()):
+                ctx.check_cancelled()
+                ctx.progress(number, len(stats), "验证局部残差")
+                if rms > params.max_rms_px:
+                    continue
+                src = _load_xy(star_files[fid], max(2000, params.max_stars), sky)
+                px, py = transforms[fid].to_reference(src[:, 0], src[:, 1])
+                predicted = np.column_stack([px, py])
+                finite = np.isfinite(predicted).all(axis=1)
+                predicted = predicted[finite]
+                if not len(predicted) or not len(local_ref):
+                    continue
+                distance, indices = local_tree.query(predicted)
+                back = cKDTree(predicted).query(local_ref)[1]
+                matched = (distance < 2.5) & (back[indices] == np.arange(len(predicted)))
+                fit = fit_residual_grid(
+                    predicted[matched], local_ref[indices[matched]], ref.width, ref.height
+                )
+                if fit is not None:
+                    local[fid] = fit
+                    ctx.metric("local_validation_before_px", fit.validation_before, frame_id=fid)
+                    ctx.metric("local_validation_after_px", fit.validation_after, frame_id=fid)
+        ctx.metric("local_refined_frames", len(local))
         results: list[FrameAlignment] = []
         for frame in index.frames:
             if frame.id == ref.id:
@@ -491,7 +530,19 @@ class AlignOperator(Operator[AlignParams]):
                         matched=len(refined[frame.id].frame),
                         rms_px=round(rms, 4),
                         max_px=round(mx, 4),
-                        transform=TransformSpec(model=model, matrix=np.asarray(matrix).tolist()),
+                        transform=TransformSpec(
+                            model=model,
+                            matrix=np.asarray(matrix).tolist(),
+                            residual_grid=(
+                                ResidualGridSpec(
+                                    width=ref.width,
+                                    height=ref.height,
+                                    offsets=local[frame.id].grid.offsets.tolist(),
+                                )
+                                if frame.id in local
+                                else None
+                            ),
+                        ),
                         reason=None if ok else f"RMS {rms:.2f}px 超过上限",
                     )
                 )
@@ -521,7 +572,16 @@ class AlignOperator(Operator[AlignParams]):
             )
         ctx.preview(
             "residuals",
-            _residual_preview(ref.width, ref.height, transforms, refined),
+            _residual_preview(
+                ref.width,
+                ref.height,
+                {
+                    r.id: r.transform.to_core(camera_spec)
+                    for r in results
+                    if r.transform is not None and r.id in refined
+                },
+                refined,
+            ),
         )
         ctx.log.info(
             "对齐完成",

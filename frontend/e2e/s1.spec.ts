@@ -87,7 +87,10 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
         timeout: 240_000,
       })
       .toBe('needs_review');
-    expect((await steps(request, pid)).find((s) => s.id === next)?.status).toBe('idle');
+    // 审核事件先于任务收尾发布；等到任务释放资源后再检查下游保持未运行。
+    await expect
+      .poll(async () => (await steps(request, pid)).find((s) => s.id === next)?.status)
+      .toBe('idle');
     await expect(page.getByRole('button', { name: '开始处理', exact: true })).toBeDisabled();
     if (step === 'meteors') {
       await expect(page.getByRole('listbox', { name: '流星候选' })).toBeVisible();

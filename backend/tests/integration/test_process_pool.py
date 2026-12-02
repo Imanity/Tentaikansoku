@@ -5,6 +5,7 @@ from __future__ import annotations
 import multiprocessing as mp
 import time
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from tentaikansoku.api.app import create_app
 from tentaikansoku.config import Settings
 from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.operator import Cancelled
+from tentaikansoku.pipeline.pool import RecyclingPool
 from tests.conftest import TEST_TOKEN
 
 from .api_helpers import create_project, make_fast, run_and_wait
@@ -25,6 +27,49 @@ def _cancellable_work(_item: int, *, started: Any) -> None:
     for _ in range(1000):
         workers.check_cancelled()
         time.sleep(0.01)
+
+
+def _worker_pid() -> int:
+    import os
+
+    return os.getpid()
+
+
+def _wait_then_pid(release: Any) -> int:
+    release.wait(5)
+    return _worker_pid()
+
+
+@pytest.mark.slow
+def test_busy_process_pool_releases_after_work_finishes_without_new_work() -> None:
+    import psutil
+
+    ctx = mp.get_context("spawn")
+    with ctx.Manager() as manager:
+        release = manager.Event()
+        with RecyclingPool(lambda: ProcessPoolExecutor(max_workers=1, mp_context=ctx)) as pool:
+            future = pool.submit(_wait_then_pid, release)
+            pool.request_recycle()
+            assert not pool.recycle_if_idle()
+            release.set()
+            pid = future.result(timeout=10)
+            with suppress(psutil.NoSuchProcess):
+                psutil.Process(pid).wait(timeout=10)
+
+
+@pytest.mark.slow
+def test_idle_processes_exit_and_new_work_uses_a_fresh_process() -> None:
+    import psutil
+
+    ctx = mp.get_context("spawn")
+    with RecyclingPool(lambda: ProcessPoolExecutor(max_workers=1, mp_context=ctx)) as pool:
+        first = pool.submit(_worker_pid).result(timeout=10)
+        pool.request_recycle()
+        pool.recycle_if_idle(wait_for_idle=1)
+        with suppress(psutil.NoSuchProcess):
+            psutil.Process(first).wait(timeout=10)
+        second = pool.submit(_worker_pid).result(timeout=10)
+        assert first != second
 
 
 @pytest.mark.slow

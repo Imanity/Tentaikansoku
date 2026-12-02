@@ -47,14 +47,16 @@ class InverseMap:
         i0 = np.minimum(tx.astype(np.intp), self._mx.shape[1] - 2)
         wy = (ty - j0)[:, None]
         wx = (tx - i0)[None, :]
+        # 同一粗网格行会服务多个输出行，横向插值只计算一次；不缓存全分辨率映射。
+        grid_rows, lookup = np.unique(np.concatenate((j0, j0 + 1)), return_inverse=True)
 
         def interp(m: npt.NDArray[np.float64]) -> Float32Array:
-            a = m[j0][:, i0]
-            b = m[j0][:, i0 + 1]
-            c = m[j0 + 1][:, i0]
-            d = m[j0 + 1][:, i0 + 1]
-            top = a + (b - a) * wx
-            bottom = c + (d - c) * wx
+            selected = m[grid_rows]
+            a = selected[:, i0]
+            b = selected[:, i0 + 1]
+            horizontal = a + (b - a) * wx
+            top = horizontal[lookup[: j0.size]]
+            bottom = horizontal[lookup[j0.size :]]
             return np.asarray(top + (bottom - top) * wy, dtype=np.float32)
 
         return interp(self._mx), interp(self._my)

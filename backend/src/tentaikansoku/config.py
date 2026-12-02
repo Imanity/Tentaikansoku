@@ -40,7 +40,10 @@ class Settings(BaseSettings):
     )
     log_level: str = Field("INFO", description="控制台日志级别。")
     memory_limit_gb: float = Field(
-        8.0, gt=0.5, description="处理时的内存上限（GB），决定堆栈分块大小与同时解码的帧数。"
+        8.0,
+        gt=0.5,
+        description="处理数组的预算（GiB），不是总进程 RSS 硬上限；运行时再按整机可用 RAM 收缩，"
+        "用于决定分块大小与同时解码数。",
     )
 
     def resolved_workers(self) -> int:

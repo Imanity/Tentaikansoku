@@ -15,6 +15,8 @@ import math
 import shutil
 import time
 from collections.abc import Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -311,12 +313,7 @@ def stack_tile(
     ``tile`` 是 zarr 中的坐标；写入结果时行号加 ``row_offset``（地景堆栈只存地景以下的行）。
     """
     y0, y1, x0, x1 = tile
-    raw = np.asarray(zarr.open_array(store, mode="r")[:, y0:y1, x0:x1], dtype=np.uint16)
-    data = raw.astype(np.float32) / np.float32(65535.0)
-    scale = np.asarray(scales, dtype=np.float32)[:, None, None, :]
-    offset = np.asarray(offsets, dtype=np.float32)[:, None, None, :]
-    data = data * scale + offset
-    data[raw == 0] = np.nan
+    data = read_stack_tile(tile, store=store, scales=scales, offsets=offsets).data
     used: StackDevice = "cpu"
     if device == "cuda":
         try:
@@ -337,6 +334,156 @@ def stack_tile(
     cov[y0 + row_offset : y1 + row_offset, x0:x1] = count
     # 各进程关闭映射后由主进程统一 flush，避免每一块都强制刷新整张输出。
     return used
+
+
+@dataclass(frozen=True)
+class PreparedTile:
+    data: npt.NDArray[np.float32]
+    read_s: float
+
+
+def read_stack_tile(
+    tile: tuple[int, int, int, int],
+    *,
+    store: str,
+    scales: list[list[float]],
+    offsets: list[list[float]],
+) -> PreparedTile:
+    """读取并原位归一化一个块；保持原来除法、乘法、加法的顺序与 float32 舍入。"""
+    started = time.perf_counter()
+    y0, y1, x0, x1 = tile
+    raw = np.asarray(zarr.open_array(store, mode="r")[:, y0:y1, x0:x1], dtype=np.uint16)
+    data = raw.astype(np.float32)
+    data /= np.float32(65535.0)
+    data *= np.asarray(scales, dtype=np.float32)[:, None, None, :]
+    data += np.asarray(offsets, dtype=np.float32)[:, None, None, :]
+    data[raw == 0] = np.nan
+    return PreparedTile(data, time.perf_counter() - started)
+
+
+def merge_tiles(
+    ctx: OpContext,
+    tiles: list[tuple[int, int, int, int]],
+    *,
+    merge: MergeSettings,
+    n_frames: int,
+    label: str,
+    progress_range: tuple[float, float],
+    store: str,
+    scales: list[list[float]],
+    offsets: list[list[float]],
+    method: StackMethod,
+    kappa: float,
+    result_path: str,
+    coverage_path: str,
+    row_offset: int = 0,
+    weights: list[float] | None = None,
+) -> list[StackDevice]:
+    """CPU 仍走进程池；CUDA 在任务线程计算，最多预取一个后续块。
+
+    输入大数组仅在本进程读线程与任务线程间交接，不经过进程池。取消 / 读取失败时先回收读线程，
+    然后才能删除临时 zarr。可用数组预算不足时关闭预取，保留单块执行。
+    """
+    if merge.device == "cpu":
+        return ctx.map(
+            stack_tile,
+            tiles,
+            label=label,
+            max_parallel=merge.parallelism,
+            progress_range=progress_range,
+            store=store,
+            scales=scales,
+            offsets=offsets,
+            method=method,
+            kappa=kappa,
+            result_path=result_path,
+            coverage_path=coverage_path,
+            row_offset=row_offset,
+            weights=weights,
+        )
+    if not tiles:
+        return []
+    largest = max((y1 - y0) * (x1 - x0) for y0, y1, x0, x1 in tiles)
+    prefetch = n_frames * largest * 3 * 4 * 5 <= ctx.memory_budget
+    ctx.metric("merge_prefetch", int(prefetch))
+    reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stack-prefetch")
+    future: Future[PreparedTile] | None = None
+
+    def submit(tile: tuple[int, int, int, int]) -> Future[PreparedTile]:
+        return reader.submit(read_stack_tile, tile, store=store, scales=scales, offsets=offsets)
+
+    def wait_read(task: Future[PreparedTile]) -> PreparedTile:
+        while True:
+            ctx.check_cancelled()
+            try:
+                return task.result(timeout=0.1)
+            except FutureTimeout:
+                if task.done():
+                    # 区分读取自己的超时错误，以及恰好在轮询超时后成功完成的竞态。
+                    return task.result()
+                continue
+
+    out = np.load(result_path, mmap_mode="r+")
+    coverage = np.load(coverage_path, mmap_mode="r+")
+    devices: list[StackDevice] = []
+    read_s = wait_s = compute_s = write_s = 0.0
+    warned = False
+    start, end = progress_range
+    ctx.progress(0, len(tiles), label, fraction=start)
+    try:
+        if prefetch:
+            future = submit(tiles[0])
+        for i, tile in enumerate(tiles):
+            ctx.check_cancelled()
+            now = time.perf_counter()
+            prepared = (
+                wait_read(future)
+                if future is not None
+                else read_stack_tile(
+                    tile,
+                    store=store,
+                    scales=scales,
+                    offsets=offsets,
+                )
+            )
+            wait_s += time.perf_counter() - now
+            read_s += prepared.read_s
+            future = submit(tiles[i + 1]) if prefetch and i + 1 < len(tiles) else None
+            ctx.check_cancelled()
+            now = time.perf_counter()
+            used: StackDevice = "cuda"
+            try:
+                result, count = combine_cuda(prepared.data, method, kappa=kappa, weights=weights)
+            except AccelerationUnavailableError as exc:
+                if not warned:
+                    ctx.log.warning("GPU 合并不可用，此块回退 CPU", reason=str(exc))
+                    warned = True
+                result, count = combine(prepared.data, method, kappa=kappa, weights=weights)
+                used = "cpu"
+            compute_s += time.perf_counter() - now
+            del prepared
+            ctx.check_cancelled()
+            now = time.perf_counter()
+            y0, y1, x0, x1 = tile
+            out[y0 + row_offset : y1 + row_offset, x0:x1] = result
+            coverage[y0 + row_offset : y1 + row_offset, x0:x1] = count
+            write_s += time.perf_counter() - now
+            devices.append(used)
+            ctx.progress(
+                i + 1, len(tiles), label, fraction=start + (end - start) * (i + 1) / len(tiles)
+            )
+        out.flush()
+        coverage.flush()
+    finally:
+        if future is not None:
+            future.cancel()
+        reader.shutdown(wait=True, cancel_futures=True)
+        del out, coverage
+    ctx.metric("merge_read_s", read_s)
+    ctx.metric("merge_wait_s", wait_s)
+    ctx.metric("merge_compute_s", compute_s)
+    ctx.metric("merge_write_s", write_s)
+    return devices
 
 
 @dataclass(frozen=True)
@@ -578,6 +725,8 @@ class StackSkyOperator(Operator[StackParams]):
                 hot_pixels=proxies.hot_pixel_map(),
                 calibration=proxies.calibration_frames(),
             )
+            if merge.device == "cuda":
+                ctx.release_workers()
             ids = [f.id for f in usable]
             sky_region = mask.load() >= 0.9 if mask.has_ground else None
             scales, offsets = normalization_terms(
@@ -614,15 +763,13 @@ class StackSkyOperator(Operator[StackParams]):
                 for y in range(0, height, tile)
                 for x in range(0, width, tile)
             ]
-            devices = ctx.map(
-                stack_tile,
+            devices = merge_tiles(
+                ctx,
                 tiles,
+                merge=merge,
+                n_frames=n,
                 label="合并",
-                max_parallel=merge.parallelism,
                 progress_range=(0.45, 0.96),
-                device=merge.device,
-                device_parallelism=merge.parallelism,
-                in_process=merge.device == "cuda",
                 store=str(store),
                 scales=scales,
                 offsets=offsets,

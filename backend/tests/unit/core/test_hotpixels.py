@@ -102,3 +102,26 @@ def test_threshold_and_input_checks() -> None:
         excess_score(np.zeros((10, 10), dtype=np.float32))  # type: ignore[arg-type]
     with pytest.raises(InvalidInputError):
         score_threshold(0)
+
+
+def test_64_frames_detect_subnoise_warm_pixels_without_many_false_repairs() -> None:
+    frames, truth = cfa_sequence(
+        CfaSpec(
+            width=192,
+            height=144,
+            frames=64,
+            warm=60,
+            hot=20,
+            dead=5,
+            stars=15,
+            lights=4,
+            warm_sigma_range=(0.8, 1.2),
+            seed=8,
+        )
+    )
+    warm = _as_set(truth.warm)
+    short, long = _as_set(_detect(frames[::4])), _as_set(_detect(frames))
+    recall_short, recall_long = len(short & warm) / len(warm), len(long & warm) / len(warm)
+    assert recall_long >= 0.8
+    assert recall_long - recall_short >= 0.25
+    assert len(long - _as_set(truth.hot) - _as_set(truth.dead)) <= 1e-4 * frames[0].size

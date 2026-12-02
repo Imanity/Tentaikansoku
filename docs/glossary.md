@@ -23,6 +23,9 @@
 | 变换模型 | transform model | `similarity` / `homography` / `rotation3d` 等，序列化为 `TransformSpec` |
 | 三维旋转模型 | `rotation3d` | 固定机位下天球绕极轴旋转，方向向量间为 SO(3) 旋转 |
 | 残差网格 | residual grid | 全局模型之后用于修正大气折射等局部偏差的平滑位移场 |
+| 留出验证 | held-out validation | 保留一部分匹配星点不参与网格拟合，用它们检查修正是否改善；不能替代独立场景的真值评测 |
+| 固定模式噪声 | fixed-pattern noise | 传感器位置固定的偏差或噪声分量；星空对齐后可能沿运动方向累积成纹理，孤立坏点修复只能处理其中一部分 |
+| 有界预取 | bounded prefetch | GPU 计算当前块时提前读取一个后续块，以有限额外内存重叠读取与计算；预算不足时关闭 |
 | 极轴 / 天极 | celestial pole | 天球周日旋转的轴 / 轴与天球交点 |
 | 大气折射 | atmospheric refraction | 低高度角处星光被大气弯折，使星点位置上移 |
 | 堆栈 / 叠加 | stacking / integration | 合并多帧以提高信噪比 |

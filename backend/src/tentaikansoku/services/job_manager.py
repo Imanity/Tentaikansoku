@@ -20,6 +20,7 @@ from tentaikansoku.pipeline.executor import Executor
 from tentaikansoku.pipeline.graph import Graph, GraphError
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.operator import LogLevel, Scale
+from tentaikansoku.pipeline.pool import RecyclingPool
 from tentaikansoku.pipeline.review import needs_review, read_review
 from tentaikansoku.services.errors import ConflictError, InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
@@ -175,7 +176,7 @@ class JobManager:
         self._max_workers = max_workers
         self._memory_budget = memory_budget
         self._use_processes = use_processes
-        self._pool: ProcessPoolExecutor | None = None
+        self._pool: RecyclingPool | None = None
         self._log_queue: Any = None
         self._manager: Any = None
         self._cancelled_jobs: Any = None
@@ -192,16 +193,19 @@ class JobManager:
         self._manager = ctx.Manager()
         self._cancelled_jobs = self._manager.dict()
         self._log_queue = ctx.Queue()
-        self._pool = ProcessPoolExecutor(
-            max_workers=self._max_workers,
-            mp_context=ctx,
-            initializer=workers.init_worker,
-            initargs=(self._log_queue, self._cancelled_jobs),
-        )
+        self._pool = RecyclingPool(self._create_pool)
         self._drain_thread = threading.Thread(
             target=self._drain_worker_logs, name="worker-log-drain", daemon=True
         )
         self._drain_thread.start()
+
+    def _create_pool(self) -> ProcessPoolExecutor:
+        return ProcessPoolExecutor(
+            max_workers=self._max_workers,
+            mp_context=mp.get_context("spawn"),
+            initializer=workers.init_worker,
+            initargs=(self._log_queue, self._cancelled_jobs),
+        )
 
     def shutdown(self) -> None:
         with self._lock:
@@ -334,6 +338,14 @@ class JobManager:
             outcome, error = "failed", f"{type(exc).__name__}: {exc}"
             failed_step = review_step = None
 
+        # 暂停审核 / 结束任务时释放闲置资源；不持有 JobManager 锁，以免阻塞工作日志回传。
+        if self._pool is not None:
+            try:
+                self._pool.request_recycle()
+                self._pool.recycle_if_idle(wait_for_idle=0.1)
+            except Exception:  # noqa: BLE001 -- 清理异常不能阻止已结束任务发布终态
+                # 已提交的产物仍有效；清理异常也不能让任务永远停留在 running。
+                _log.exception("任务资源回收失败", job_id=job.id)
         finished_at = _now()
         project.db.update_job(
             job.id, status=outcome, finished_at=finished_at.isoformat(), error=error

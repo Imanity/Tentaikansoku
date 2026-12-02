@@ -58,7 +58,7 @@ Tentaikansoku/
 │   │   ├── core/              # 纯算法：numpy 进 numpy 出
 │   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像 / FITS、EXIF、方向、帧指纹、JPEG 编码
 │   │   │   ├── stars/         # 星点检测（sep）
-│   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换与相对变换；天极模型与按时间预测配对（pole）；地景平移估计（translation）
+│   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换与相对变换；天极模型与按时间预测配对（pole）；地景平移估计（translation）；留出验证的局部残差网格（residual）
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── sky_model.py   # 天空 U²-Net 的纯数组前后处理（显示拉伸、RGB 归一化、概率校验）
@@ -72,7 +72,7 @@ Tentaikansoku/
 │   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
 │   │   │   ├── tiles.py       # DZI 金字塔切片
 │   │   │   └── display.py  stats.py  errors.py
-│   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers
+│   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers；pool（空闲回收）、resources（可用 RAM 软预算）
 │   │   │   ├── frames.py      # 帧相关产物：SourceList / GroundFramesInput（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis、ScenarioResult
 │   │   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
 │   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）

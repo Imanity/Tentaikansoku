@@ -17,6 +17,8 @@ import math
 import shutil
 import warnings
 from collections.abc import Mapping
+from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -53,6 +55,230 @@ _NEIGHBORS = 2  # 地景对齐：前后各取这么多帧作背景
 Placement = Literal["stars", "ground"]
 MeteorGeometry = tuple[str, float, float, float, float, float]
 """``(候选 ID, x0, y0, x1, y1, 线宽)``，全分辨率基准帧坐标。"""
+PasteItem = tuple[str, str, TransformSpec, list[tuple[str, TransformSpec]], list[MeteorGeometry]]
+Bounds = tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
+class SampleRequest:
+    bounds: Bounds
+    file: str
+    transform: TransformSpec
+    target: TransformSpec | None = None
+    direct: bool = False
+
+
+@dataclass(frozen=True)
+class SourceSamples:
+    source: str
+    requests: tuple[SampleRequest, ...]
+
+
+@dataclass(frozen=True)
+class PreparedPatch:
+    geometry: MeteorGeometry
+    bounds: Bounds
+    files: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PreparedFrame:
+    frame_id: str
+    patches: tuple[PreparedPatch, ...]
+
+
+def _sample_plan(
+    items: list[PasteItem], width: int, height: int, feather: float, placement: Placement
+) -> tuple[list[SourceSamples], list[PreparedFrame]]:
+    """按源文件分派裁切需求；输出帧与候选顺序保持不变。"""
+    sources: dict[str, list[SampleRequest]] = {}
+    frames = []
+    for i, (fid, source, spec, neighbors, meteors) in enumerate(items):
+        patches = []
+        for j, geometry in enumerate(meteors):
+            _, x0, y0, x1, y1, line_width = geometry
+            bounds = _box((x0, y0, x1, y1), max(2.0, 1.2 * line_width), feather, width, height)
+            if bounds is None:
+                continue
+            files = []
+            for slot, (path, transform) in enumerate([(source, spec), *neighbors]):
+                file = f"_samples/{i}_{j}_{slot}.npy"
+                files.append(file)
+                request = SampleRequest(
+                    bounds,
+                    file,
+                    transform,
+                    target=spec if placement == "ground" and slot else None,
+                    direct=placement == "ground" and slot == 0,
+                )
+                sources.setdefault(path, []).append(request)
+            patches.append(PreparedPatch(geometry, bounds, tuple(files)))
+        frames.append(PreparedFrame(fid, tuple(patches)))
+    return [SourceSamples(path, tuple(requests)) for path, requests in sources.items()], frames
+
+
+def sample_source(
+    item: SourceSamples,
+    *,
+    camera: CameraSpec | None,
+    white_balance: WhiteBalance,
+    hot_pixels: HotPixelMap | None,
+    calibration: CalibrationFrames | None,
+    out_dir: str,
+) -> None:
+    """工作进程只解码一张源片，逐个写出所需 float32 小区域后释放原图。"""
+    image = load_linear(
+        Path(item.source),
+        white_balance=white_balance,
+        hot_pixels=hot_pixels,
+        calibration=calibration,
+    )
+    for request in item.requests:
+        workers.check_cancelled()
+        xa, xb, ya, yb = request.bounds
+        if request.direct:
+            region = image[ya:yb, xa:xb]
+        else:
+            transform = request.transform.to_core(camera)
+            if request.target is not None:
+                transform = relative_transform(request.target.to_core(camera), transform)
+            gx, gy = np.meshgrid(
+                np.arange(xa, xb, dtype=np.float32), np.arange(ya, yb, dtype=np.float32)
+            )
+            sx, sy = transform.from_reference(gx.ravel(), gy.ravel())
+            region = np.asarray(
+                cv2.remap(
+                    image,
+                    np.asarray(sx, dtype=np.float32).reshape(gx.shape),
+                    np.asarray(sy, dtype=np.float32).reshape(gx.shape),
+                    cv2.INTER_LINEAR,
+                    borderMode=cv2.BORDER_CONSTANT,
+                    borderValue=(np.nan, np.nan, np.nan),
+                ),
+                dtype=np.float32,
+            )
+        np.save(Path(out_dir) / request.file, region)
+        del region
+    workers.log("debug", "已提取流星采样区", samples=len(item.requests))
+
+
+def _temporal_samples(files: tuple[str, ...], out_dir: str) -> npt.NDArray[np.float32]:
+    """逐条带求邻帧中值，避免把多张大区域同时载入内存；返回 (H, W, 3) float32 残差。"""
+    region: npt.NDArray[np.float32] = np.load(Path(out_dir) / files[0])
+    if len(files) == 1:
+        return region
+    residual = np.empty_like(region)
+    with ExitStack() as opened:
+        backgrounds = []
+        for file in files[1:]:
+            background = np.load(Path(out_dir) / file, mmap_mode="r")
+            opened.callback(background._mmap.close)
+            backgrounds.append(background)
+        for row in range(0, len(region), 128):
+            workers.check_cancelled()
+            end = row + 128
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                median = np.nanmedian(np.stack([b[row:end] for b in backgrounds]), axis=0)
+            residual[row:end] = region[row:end] - median.astype(np.float32)
+    return residual
+
+
+def finish_frame(
+    item: PreparedFrame,
+    *,
+    mask_path: str,
+    width: int,
+    height: int,
+    feather: float,
+    out_dir: str,
+) -> list[MeteorPatch]:
+    """按原邻帧顺序合成背景、保存贴回块；大数组只通过临时文件传递。"""
+    mask = np.load(mask_path).astype(np.float32) / 255.0
+    patches = []
+    for prepared in item.patches:
+        workers.check_cancelled()
+        cid, x0, y0, x1, y1, line_width = prepared.geometry
+        xa, xb, ya, yb = prepared.bounds
+        residual = _temporal_samples(prepared.files, out_dir)
+        gx, gy = np.meshgrid(
+            np.arange(xa, xb, dtype=np.float32), np.arange(ya, yb, dtype=np.float32)
+        )
+        patches.append(
+            _save_patch(
+                cid,
+                residual,
+                gx,
+                gy,
+                (x0, y0, x1, y1),
+                max(2.0, 1.2 * line_width),
+                feather,
+                mask,
+                width,
+                height,
+                (xa, ya),
+                out_dir,
+            )
+        )
+    workers.log("debug", "已提取流星", frame_id=item.frame_id, meteors=len(patches))
+    return patches
+
+
+def extract_patches(
+    ctx: OpContext, items: list[PasteItem], placement: Placement, **kwargs: Any
+) -> list[list[MeteorPatch]]:
+    """存在跨目标重复源时按源采样，否则保留直接提取，避免不必要的磁盘中转。"""
+    width, height, feather = kwargs["width"], kwargs["height"], kwargs["feather"]
+    sources, frames = _sample_plan(items, width, height, feather, placement)
+    requests = sum(1 + len(item[3]) for item in items)
+    shared = len(sources) < requests
+    ctx.metric("decode_requests", requests)
+    ctx.metric("unique_decode_sources", len(sources))
+    ctx.metric("decode_reuse", int(shared))
+    if not shared:
+        return ctx.map(
+            paste_frame,
+            items,
+            label="提取流星",
+            placement=placement,
+            max_parallel=max(
+                1, int(ctx.memory_budget // (2 * width * height * _DECODE_BYTES_PER_PIXEL))
+            ),
+            progress_range=(0.0, 0.9),
+            **kwargs,
+        )
+    largest = max(
+        (
+            (p.bounds[1] - p.bounds[0]) * (p.bounds[3] - p.bounds[2])
+            for f in frames
+            for p in f.patches
+        ),
+        default=1,
+    )
+    directory = ctx.workdir / "_samples"
+    directory.mkdir()
+    try:
+        ctx.map(
+            sample_source,
+            sources,
+            label="解码流星所需帧",
+            progress_range=(0.0, 0.7),
+            max_parallel=max(1, int(ctx.memory_budget // (width * height * 24 + largest * 128))),
+            **{
+                k: kwargs[k]
+                for k in ("camera", "white_balance", "hot_pixels", "calibration", "out_dir")
+            },
+        )
+        return ctx.map(
+            finish_frame,
+            frames,
+            label="提取流星",
+            progress_range=(0.7, 0.9),
+            max_parallel=max(1, int(ctx.memory_budget // (largest * 256))),
+            **{k: kwargs[k] for k in ("mask_path", "width", "height", "feather", "out_dir")},
+        )
+    finally:
+        shutil.rmtree(directory)
 
 
 class PasteParams(BaseModel):
@@ -305,7 +531,6 @@ class MeteorPasteOperator(Operator[PasteParams]):
             "feather": params.feather,
             "out_dir": str(ctx.workdir),
         }
-        frame_bytes = width * height * _DECODE_BYTES_PER_PIXEL
         items = self._paste_items(accepted, sources, specs, index, transforms, params.placement)
         outside = sum(c.reference_segment is None or not c.in_view for c in accepted)
         ctx.metric("meteors_outside_view", outside if params.placement == "stars" else 0)
@@ -318,15 +543,7 @@ class MeteorPasteOperator(Operator[PasteParams]):
             placement=params.placement,
             background="temporal",
         )
-        results = ctx.map(
-            paste_frame,
-            items,
-            label="提取流星",
-            max_parallel=max(1, int(ctx.memory_budget // (2 * frame_bytes))),
-            placement=params.placement,
-            progress_range=(0.0, 0.9),
-            **decode,
-        )
+        results = extract_patches(ctx, items, params.placement, **decode)
         patches = [p for frame_patches in results for p in frame_patches]
         ctx.metric("meteors_pasted", len(patches))
         result = np.load(result_path, mmap_mode="r+")

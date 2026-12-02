@@ -1,0 +1,283 @@
+{
+  "date": "2026-12-03",
+  "frames": 250,
+  "configuration": {
+    "workers": 15,
+    "configured_array_budget_gib": 8,
+    "device": "cuda",
+    "sky_frames": 212,
+    "window_minutes": 60,
+    "no_tests_during_measurements": true,
+    "upstream_and_ground_cached": true
+  },
+  "recomputed_s": {
+    "baseline": {
+      "stack": 430.62935990002006
+    },
+    "optimized": {
+      "stack": 358.1361178999068,
+      "compose": 3.293044099933468,
+      "gradient": 2.7793193000834435,
+      "stars": 4.352602200000547,
+      "paste": 100.09037419990636,
+      "export": 2.637696700054221
+    }
+  },
+  "sky_reduction_fraction": 0.16834254407768234,
+  "phase_s": {
+    "baseline": {
+      "decode_warp_and_cleanup": 311.396675,
+      "merge": 99.317147
+    },
+    "optimized": {
+      "decode_warp_and_cleanup": 238.95115,
+      "merge": 99.09104
+    }
+  },
+  "resources": {
+    "baseline": {
+      "sky": {
+        "rss_peak_gib": 8.042461395263672,
+        "private_peak_gib": 10.419403076171875,
+        "gpu_peak_mib": 5738,
+        "available_min_gib": 11.63565444946289
+      },
+      "overall": {
+        "rss_peak_gib": 8.042461395263672,
+        "private_peak_gib": 10.419403076171875,
+        "available_min_gib": 11.63565444946289,
+        "gpu_peak_mib": 5738
+      }
+    },
+    "optimized": {
+      "sky": {
+        "rss_peak_gib": 8.286972045898438,
+        "private_peak_gib": 11.414928436279297,
+        "gpu_peak_mib": 5748,
+        "available_min_gib": 11.909980773925781
+      },
+      "overall": {
+        "rss_peak_gib": 10.342350006103516,
+        "private_peak_gib": 12.821094512939453,
+        "available_min_gib": 10.148632049560547,
+        "gpu_peak_mib": 5748
+      }
+    }
+  },
+  "step_metrics": {
+    "baseline": {
+      "rejected_segments": 1426.0,
+      "frames_outside_window": 38.0,
+      "merge_cuda": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "progress_frames": 212.0,
+      "progress_total": 212.0,
+      "weight_min": 0.6651,
+      "weight_max": 1.071,
+      "merge_prefetch": 1.0,
+      "merge_read_s": 96.34846090024803,
+      "merge_wait_s": 13.964034000993706,
+      "merge_compute_s": 80.58194309973624,
+      "merge_write_s": 0.4434453003341332,
+      "cuda_tiles": 140.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 212.0,
+      "snr_gain": 3.590033981393794
+    },
+    "optimized": {
+      "rejected_segments": 1426.0,
+      "frames_outside_window": 38.0,
+      "merge_cuda": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "progress_frames": 212.0,
+      "progress_total": 212.0,
+      "weight_min": 0.6651,
+      "weight_max": 1.071,
+      "merge_prefetch": 1.0,
+      "merge_read_s": 95.76221250055823,
+      "merge_wait_s": 13.839579499792308,
+      "merge_compute_s": 80.57151290145703,
+      "merge_write_s": 0.40941079962067306,
+      "cuda_tiles": 140.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 212.0,
+      "snr_gain": 3.590033981393794
+    }
+  },
+  "cache_keys_identical": true,
+  "numeric": {
+    "baseline_vs_previous_stack": {
+      "changed_channels": 0,
+      "max_abs_difference": 0,
+      "rmse": 0
+    },
+    "optimized_vs_baseline_stack": {
+      "changed_channels": 0,
+      "max_abs_difference": 0,
+      "rmse": 0
+    },
+    "optimized_vs_previous_downstream": {
+      "compose": {
+        "changed_channels": 0,
+        "max_abs_difference": 0,
+        "rmse": 0
+      },
+      "gradient": {
+        "changed_channels": 0,
+        "max_abs_difference": 0,
+        "rmse": 0
+      },
+      "stars": {
+        "changed_channels": 0,
+        "max_abs_difference": 0,
+        "rmse": 0
+      },
+      "paste": {
+        "changed_channels": 0,
+        "max_abs_difference": 0,
+        "rmse": 0
+      }
+    },
+    "stack_coverage_mismatch_pixels": 0
+  },
+  "exports": [
+    {
+      "format": "tiff16",
+      "dtype": "uint16",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "pixel_hash": "0848d73a839d5799701046b49dac4fb33ab1526fd4728fce210e39042ea87be36af97a64100630310ffee46252854945714fe45e55a8df3445fc4213d4445c93"
+    },
+    {
+      "format": "jpeg",
+      "dtype": "uint8",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "pixel_hash": "82b038d24e4ffb7acbf478854822dea989313c81cae7371a3601f4c41ebdfd4cebe1c804869e305b8489405f652cf8c0ddaa6af2454946044358e2e9ff4b9542"
+    }
+  ],
+  "progress_monotonic": {
+    "baseline": {
+      "stack": true
+    },
+    "optimized": {
+      "stack": true,
+      "paste": true
+    }
+  },
+  "source_500_size_mtime_unchanged": true,
+  "owned_apis_closed": true,
+  "temp_artifacts_empty": true,
+  "microbenchmark": {
+    "config": {
+      "opencv_threads": 1,
+      "image": [
+        4672,
+        7008,
+        3
+      ],
+      "strip": 256,
+      "timing_scope": "in-memory maps / warp, excludes decode and Zarr"
+    },
+    "frames": [
+      {
+        "map_s": {
+          "baseline": [
+            0.949165300000459,
+            0.9597691999515519,
+            0.9231979000614956,
+            0.9503855999791995
+          ],
+          "optimized": [
+            0.3958338999655098,
+            0.374172699986957,
+            0.3756073999684304,
+            0.3737075999379158
+          ]
+        },
+        "warp_s": {
+          "baseline": [
+            2.865669900085777,
+            2.8963635000400245
+          ],
+          "optimized": [
+            2.2543757000239566,
+            2.11742589995265
+          ]
+        },
+        "map_peak_bytes": {
+          "baseline": 122239032,
+          "optimized": 67688051
+        },
+        "coordinates_different": 0,
+        "pixels_different": 0
+      },
+      {
+        "map_s": {
+          "baseline": [
+            0.9014725000597537,
+            0.911686500068754,
+            0.9020380999427289,
+            0.9281973000615835
+          ],
+          "optimized": [
+            0.3828247000928968,
+            0.3836945000803098,
+            0.39040879998356104,
+            0.37140940001700073
+          ]
+        },
+        "warp_s": {
+          "baseline": [
+            2.814932100009173,
+            2.827465799986385
+          ],
+          "optimized": [
+            2.172542899963446,
+            2.1494571999646723
+          ]
+        },
+        "map_peak_bytes": {
+          "baseline": 122239032,
+          "optimized": 67688051
+        },
+        "coordinates_different": 0,
+        "pixels_different": 0
+      }
+    ],
+    "medians": {
+      "map_s": {
+        "baseline": 0.9256976000615396,
+        "optimized": 0.3792160500306636
+      },
+      "warp_s": {
+        "baseline": 2.846567850036081,
+        "optimized": 2.161000049964059
+      }
+    }
+  },
+  "notes": [
+    "顺序单次 A/B，系统文件缓存及其他应用未锁定，不作统计性能保证。",
+    "天空帧重采样和合并实际重算；上游及地景使用相同缓存，优化版实际重算合成至导出。",
+    "资源每约五秒采样，RSS 加总可能重复共享页，GPU 为全机指标；数组软预算不是总内存硬限制。",
+    "微基准计时不含解码与 Zarr，条带分配峰值来自 tracemalloc，不是总 RSS。"
+  ],
+  "production_changes_since_baseline": [
+    "core/stack/warp.py"
+  ],
+  "checks": {
+    "backend_passed": 337,
+    "backend_skipped_missing_samples": 4,
+    "frontend_passed": 60,
+    "chrome_e2e_passed": 1,
+    "lint_format_types_layers_build_openapi": true
+  }
+}

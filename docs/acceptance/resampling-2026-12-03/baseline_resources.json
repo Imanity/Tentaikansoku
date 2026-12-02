@@ -1,0 +1,14 @@
+{
+  "sky": {
+    "rss_peak_gib": 8.042461395263672,
+    "private_peak_gib": 10.419403076171875,
+    "gpu_peak_mib": 5738,
+    "available_min_gib": 11.63565444946289
+  },
+  "overall": {
+    "rss_peak_gib": 8.042461395263672,
+    "private_peak_gib": 10.419403076171875,
+    "available_min_gib": 11.63565444946289,
+    "gpu_peak_mib": 5738
+  }
+}

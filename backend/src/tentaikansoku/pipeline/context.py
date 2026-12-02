@@ -17,6 +17,8 @@ import numpy.typing as npt
 from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.observer import ExecutionObserver
 from tentaikansoku.pipeline.operator import Cancelled, LogLevel, Scale
+from tentaikansoku.pipeline.pool import RecyclingPool
+from tentaikansoku.pipeline.resources import available_memory_budget
 from tentaikansoku.pipeline.review import write_review
 
 _PREVIEW_NAME = re.compile(r"^[a-z0-9_\-]+$")
@@ -121,7 +123,14 @@ class StepContext:
 
     @property
     def memory_budget(self) -> int:
-        return self._memory_budget
+        return available_memory_budget(self._memory_budget)
+
+    def release_workers(self) -> None:
+        """请求回收空闲共享工作进程；其他项目仍有在途工作时延后。"""
+        if isinstance(self._pool, RecyclingPool):
+            self._pool.request_recycle()
+            released = self._pool.recycle_if_idle(wait_for_idle=0.1)
+            self.log.info("释放计算进程资源", released=released)
 
     # ---- 上报 ----
     def progress(
@@ -268,7 +277,10 @@ class StepContext:
                 self.check_cancelled()
                 submit_more()
         except BaseException:
-            for fut in pending:
-                fut.cancel()
+            # 返回前排空已开始的工作，调用方才能安全删除工作函数仍可能写入的临时目录。
+            running = {fut for fut in pending if not fut.cancel()}
+            while running:
+                _, remaining = wait(running, timeout=_MAP_POLL_S)
+                running = {fut for fut in remaining if not fut.done()}
             raise
         return [results[i] for i in range(total)]

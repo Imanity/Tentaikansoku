@@ -47,8 +47,8 @@ from tentaikansoku.pipeline.operators.stack import (
     ground_band_rows,
     ground_shift,
     merge_settings,
+    merge_tiles,
     normalization_terms,
-    stack_tile,
 )
 from tentaikansoku.pipeline.segmentation import SkyMask
 
@@ -251,6 +251,8 @@ class StackGroundOperator(Operator[GroundParams]):
                 hot_pixels=proxies.hot_pixel_map(),
                 calibration=proxies.calibration_frames(),
             )
+            if merge.device == "cuda":
+                ctx.release_workers()
             ground_region = mask.load() <= 0.1
             scales, offsets = normalization_terms(
                 proxies,
@@ -266,15 +268,13 @@ class StackGroundOperator(Operator[GroundParams]):
                 for y in range(0, rows, tile)
                 for x in range(0, width, tile)
             ]
-            devices = ctx.map(
-                stack_tile,
+            devices = merge_tiles(
+                ctx,
                 tiles,
+                merge=merge,
+                n_frames=n,
                 label="合并地景",
-                max_parallel=merge.parallelism,
                 progress_range=(0.35, 0.96),
-                device=merge.device,
-                device_parallelism=merge.parallelism,
-                in_process=merge.device == "cuda",
                 store=str(store),
                 scales=scales,
                 offsets=offsets,

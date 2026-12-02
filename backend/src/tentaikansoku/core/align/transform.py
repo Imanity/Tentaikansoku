@@ -13,6 +13,7 @@ import numpy as np
 import numpy.typing as npt
 
 from tentaikansoku.core.align.camera import CameraModel
+from tentaikansoku.core.align.residual import ResidualGrid
 
 Float64Array = npt.NDArray[np.float64]
 
@@ -78,6 +79,72 @@ class RotationTransform:
 IDENTITY = HomographyTransform(np.eye(3))
 
 
+@dataclass(frozen=True)
+class ResidualTransform:
+    """全局变换之后，在基准坐标中施加小幅平滑修正。"""
+
+    base: Transform
+    grid: ResidualGrid
+
+    def to_reference(self, x: npt.ArrayLike, y: npt.ArrayLike) -> tuple[Float64Array, Float64Array]:
+        qx, qy = self.base.to_reference(x, y)
+        dx, dy = self.grid.evaluate(qx, qy)
+        return qx + dx, qy + dy
+
+    def from_reference(
+        self, x: npt.ArrayLike, y: npt.ArrayLike
+    ) -> tuple[Float64Array, Float64Array]:
+        tx, ty = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        qx, qy = tx, ty
+        for _ in range(6):
+            dx, dy = self.grid.evaluate(qx, qy)
+            qx, qy = tx - dx, ty - dy
+        return self.base.from_reference(qx, qy)
+
+
+@dataclass(frozen=True)
+class RelativeTransform:
+    """带局部修正的相对变换；没有共同基准视场时退回直接组合全局变换。"""
+
+    target: Transform
+    source: Transform
+    fallback: Transform
+
+    def to_reference(self, x: npt.ArrayLike, y: npt.ArrayLike) -> tuple[Float64Array, Float64Array]:
+        xs, ys = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
+        qx, qy = self.source.to_reference(xs, ys)
+        # 从基准投影往返必须一致。旋转越过投影平面时，有限像素坐标会丢失射线半球信息。
+        bx, by = self.source.from_reference(qx, qy)
+        valid = np.isfinite(qx) & np.isfinite(qy) & (np.hypot(bx - xs, by - ys) < 1e-3)
+        fx, fy = self.fallback.to_reference(xs, ys)
+        if not valid.any():
+            return fx, fy
+        rx, ry = self.target.from_reference(qx[valid], qy[valid])
+        fx, fy = fx.copy(), fy.copy()
+        fx[valid], fy[valid] = rx, ry
+        return fx, fy
+
+    def from_reference(
+        self, x: npt.ArrayLike, y: npt.ArrayLike
+    ) -> tuple[Float64Array, Float64Array]:
+        return RelativeTransform(
+            self.source, self.target, _InverseTransform(self.fallback)
+        ).to_reference(x, y)
+
+
+@dataclass(frozen=True)
+class _InverseTransform:
+    base: Transform
+
+    def to_reference(self, x: npt.ArrayLike, y: npt.ArrayLike) -> tuple[Float64Array, Float64Array]:
+        return self.base.from_reference(x, y)
+
+    def from_reference(
+        self, x: npt.ArrayLike, y: npt.ArrayLike
+    ) -> tuple[Float64Array, Float64Array]:
+        return self.base.to_reference(x, y)
+
+
 class ScaledTransform:
     """把全分辨率坐标下的变换用于缩放后的图像（如代理图）：坐标按像素中心换算。"""
 
@@ -110,12 +177,16 @@ def transform_matrix(transform: HomographyTransform | RotationTransform) -> Floa
 def relative_transform(
     target: HomographyTransform | RotationTransform | Transform,
     source: HomographyTransform | RotationTransform | Transform,
-) -> HomographyTransform | RotationTransform:
+) -> Transform:
     """把 ``source`` 帧像素映射到 ``target`` 帧像素的变换（以 ``target`` 帧为「基准」）。
 
     两帧都以同一基准帧描述：旋转直接相乘（``v_t = R_tᵀ · R_s · v_s``），单应 ``H_t⁻¹ · H_s``。
     不经过基准帧的像素坐标：整夜序列中两帧都可能指向基准帧画面以外的天区。
     """
+    if isinstance(target, ResidualTransform) or isinstance(source, ResidualTransform):
+        target_base = target.base if isinstance(target, ResidualTransform) else target
+        source_base = source.base if isinstance(source, ResidualTransform) else source
+        return RelativeTransform(target, source, relative_transform(target_base, source_base))
     if isinstance(target, RotationTransform) and isinstance(source, RotationTransform):
         return RotationTransform(target.camera, target.r.T @ source.r)
     if isinstance(target, HomographyTransform) and isinstance(source, HomographyTransform):

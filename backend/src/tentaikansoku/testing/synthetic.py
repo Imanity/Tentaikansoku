@@ -490,6 +490,8 @@ class CfaSpec:
     """强热像素个数：每帧高出 15–150 σ。"""
     warm: int = 120
     """暖像素个数：每帧高出 2–5 σ（单帧里埋在噪声中，要靠多帧平均才能检出）。"""
+    warm_sigma_range: tuple[float, float] = (2.0, 5.0)
+    """暖像素相对单帧噪声的强度范围，可用于验证弱暖像素。"""
     dead: int = 20
     """暗点个数：恒为黑电平。"""
     lights: int = 12
@@ -568,7 +570,7 @@ def cfa_sequence(spec: CfaSpec) -> tuple[list[npt.NDArray[np.uint16]], CfaTruth]
     warm = _unique_cells(rng, spec.warm, w, h, taken)
     dead = _unique_cells(rng, spec.dead, w, h, taken)
     hot_sigma = rng.uniform(15, 150, spec.hot)
-    warm_sigma = rng.uniform(2, 5, spec.warm)
+    warm_sigma = rng.uniform(*spec.warm_sigma_range, spec.warm)
     star_x = rng.uniform(0, w, spec.stars)
     star_y = rng.uniform(5, h * 0.6, spec.stars)
     star_flux = rng.uniform(1000, 20000, spec.stars)

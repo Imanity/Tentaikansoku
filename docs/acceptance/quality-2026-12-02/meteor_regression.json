@@ -1,0 +1,319 @@
+{
+  "counts": {
+    "meteor": 60,
+    "plane": 130,
+    "satellite": 783,
+    "other": 453
+  },
+  "auto_accept": 38,
+  "confirmed_negatives": [
+    {
+      "old_number": 2,
+      "new_id": "6616a2a9cc0b",
+      "kind": "satellite",
+      "accept_default": false
+    },
+    {
+      "old_number": 12,
+      "new_id": "07ccedc4dcc4",
+      "kind": "plane",
+      "accept_default": false
+    },
+    {
+      "old_number": 18,
+      "new_id": "efc6dfae6bda",
+      "kind": "plane",
+      "accept_default": false
+    },
+    {
+      "old_number": 23,
+      "new_id": "5ae4f3828bea",
+      "kind": "satellite",
+      "accept_default": false
+    },
+    {
+      "old_number": 31,
+      "new_id": "d9a2a558ec9d",
+      "kind": "satellite",
+      "accept_default": false
+    },
+    {
+      "old_number": 33,
+      "new_id": "191cf7f6f807",
+      "kind": "satellite",
+      "accept_default": false
+    },
+    {
+      "old_number": 37,
+      "new_id": "26e5ea326adf",
+      "kind": "plane",
+      "accept_default": false
+    },
+    {
+      "old_number": 39,
+      "new_id": "2749ced8d078",
+      "kind": "plane",
+      "accept_default": false
+    },
+    {
+      "old_number": 53,
+      "new_id": "953e4c1c0e9b",
+      "kind": "satellite",
+      "accept_default": false
+    }
+  ],
+  "previous_auto_accept": [
+    {
+      "old_id": "4311d6639b63",
+      "new_id": "4311d6639b63",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "c6986731bd39",
+      "new_id": "c6986731bd39",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "4d743d66174e",
+      "new_id": "4d743d66174e",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "80d39900ff4b",
+      "new_id": "80d39900ff4b",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "96fbd6ef79b8",
+      "new_id": "96fbd6ef79b8",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "0541cfa1a34f",
+      "new_id": "0541cfa1a34f",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "02fbacb52155",
+      "new_id": "02fbacb52155",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "b18d25e1eb8a",
+      "new_id": "b18d25e1eb8a",
+      "kind": "satellite",
+      "accept_default": false
+    },
+    {
+      "old_id": "293066662c25",
+      "new_id": "293066662c25",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "d1de16d2ca0b",
+      "new_id": "d1de16d2ca0b",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "28cbe01e0921",
+      "new_id": "28cbe01e0921",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "8988b96f392c",
+      "new_id": "12b901d87d73",
+      "kind": "meteor",
+      "accept_default": false
+    },
+    {
+      "old_id": "0edac7228ece",
+      "new_id": "0edac7228ece",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "41c98c584ab7",
+      "new_id": "41c98c584ab7",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "c61d908cc216",
+      "new_id": "c61d908cc216",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "d37295400efa",
+      "new_id": "d37295400efa",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "6955bbd4ad48",
+      "new_id": "a1104815114f",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "06903d6a124b",
+      "new_id": "2d2c58e89a48",
+      "kind": "meteor",
+      "accept_default": false
+    },
+    {
+      "old_id": "6f4a7e9151c4",
+      "new_id": "6f4a7e9151c4",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "cf7e71839abc",
+      "new_id": "cf7e71839abc",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "cc5b3ea04b5e",
+      "new_id": "cc5b3ea04b5e",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "ad82d8fe7a2f",
+      "new_id": "ad82d8fe7a2f",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "6265ad941a0b",
+      "new_id": "6265ad941a0b",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "85175ef979ef",
+      "new_id": "85175ef979ef",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "23307ab929b2",
+      "new_id": "23307ab929b2",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "a113d5ea3c4a",
+      "new_id": "a113d5ea3c4a",
+      "kind": "satellite",
+      "accept_default": false
+    },
+    {
+      "old_id": "c78607480f8b",
+      "new_id": "c78607480f8b",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "f0f91d355d1a",
+      "new_id": "f0f91d355d1a",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "b8a084405974",
+      "new_id": "b8a084405974",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "ccf773655285",
+      "new_id": "3df496fbd820",
+      "kind": "satellite",
+      "accept_default": false
+    },
+    {
+      "old_id": "f8bd4a22b5df",
+      "new_id": "f8bd4a22b5df",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "8e0a89d24dd4",
+      "new_id": "8e0a89d24dd4",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "77cbe3239b05",
+      "new_id": "77cbe3239b05",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "b4b90614cb42",
+      "new_id": "b4b90614cb42",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "29a7cd9be2f7",
+      "new_id": "29a7cd9be2f7",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "bb8a68e55253",
+      "new_id": "bb8a68e55253",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "533eabbaf53c",
+      "new_id": "533eabbaf53c",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "010012a46602",
+      "new_id": "9e38d4ae80d8",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "46b2594f5fe6",
+      "new_id": "46b2594f5fe6",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "7d5c39b9eb83",
+      "new_id": "7d5c39b9eb83",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "437e8d7af42d",
+      "new_id": "437e8d7af42d",
+      "kind": "meteor",
+      "accept_default": true
+    },
+    {
+      "old_id": "a0767f68628e",
+      "new_id": "a0767f68628e",
+      "kind": "meteor",
+      "accept_default": true
+    }
+  ]
+}

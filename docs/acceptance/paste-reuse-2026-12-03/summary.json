@@ -1,0 +1,234 @@
+{
+  "date": "2026-12-03",
+  "frames": 250,
+  "accepted": 38,
+  "outside_view": 1,
+  "pasted": 37,
+  "configuration": {
+    "workers": 4,
+    "array_budget_gib": 4,
+    "upstream_reused": true,
+    "only_paste_and_export_recomputed": true,
+    "no_tests_during_timed_runs": true
+  },
+  "baseline": {
+    "status": "done",
+    "jobs": [
+      "6688e28e6cff42e08c44ed82ea6a4edd"
+    ],
+    "configuration": {
+      "workers": 4,
+      "array_budget_gib": 4
+    },
+    "recomputed_s": {
+      "paste": 183.8419696999481,
+      "export": 2.720460799988359
+    },
+    "resources": {
+      "rss_peak_gib": 5.619152069091797,
+      "private_peak_gib": 6.992225646972656,
+      "available_min_gib": 6.932483673095703,
+      "gpu_peak_mib": 5369
+    }
+  },
+  "optimized": {
+    "status": "done",
+    "jobs": [
+      "246efced9b89411ca41771971895635c"
+    ],
+    "configuration": {
+      "workers": 4,
+      "array_budget_gib": 4
+    },
+    "recomputed_s": {
+      "paste": 150.69012609997299,
+      "export": 2.68271259998437
+    },
+    "resources": {
+      "rss_peak_gib": 3.0509719848632812,
+      "private_peak_gib": 4.639984130859375,
+      "available_min_gib": 8.694580078125,
+      "gpu_peak_mib": 5630
+    }
+  },
+  "paste_reduction_fraction": 0.18032793955636384,
+  "metrics": {
+    "baseline-low": {
+      "meteors_outside_view": 1.0,
+      "meteors_pasted": 37.0
+    },
+    "optimized-low": {
+      "meteors_outside_view": 1.0,
+      "decode_requests": 161.0,
+      "unique_decode_sources": 130.0,
+      "decode_reuse": 1.0,
+      "meteors_pasted": 37.0
+    }
+  },
+  "phase_s": {
+    "baseline-low": {
+      "提取流星": 183.087947,
+      "贴回流星": 0.536528
+    },
+    "optimized-low": {
+      "解码流星所需帧": 148.656997,
+      "提取流星": 1.262205,
+      "贴回流星": 0.543494
+    }
+  },
+  "progress_monotonic": {
+    "baseline-low": true,
+    "optimized-low": true
+  },
+  "numeric": {
+    "all_image_and_patch_channels_identical": true,
+    "max_abs_difference": 0,
+    "rmse": 0,
+    "layer_metadata_identical": true,
+    "cache_keys_identical": true,
+    "earlier_15_worker_outputs_identical": true,
+    "export_pixel_hashes": {
+      "tiff16": "0848d73a839d5799701046b49dac4fb33ab1526fd4728fce210e39042ea87be36af97a64100630310ffee46252854945714fe45e55a8df3445fc4213d4445c93",
+      "jpeg": "82b038d24e4ffb7acbf478854822dea989313c81cae7371a3601f4c41ebdfd4cebe1c804869e305b8489405f652cf8c0ddaa6af2454946044358e2e9ff4b9542"
+    }
+  },
+  "sample_payload": {
+    "source_count": 130,
+    "sample_files": 181,
+    "estimated_sample_payload_mib": 156.77292251586914,
+    "largest_area": 380400
+  },
+  "initial_15_worker_exploration": {
+    "baseline": {
+      "status": "done",
+      "jobs": [
+        "1af6c25e7a6a4313813f660d1c4bc434"
+      ],
+      "recomputed_s": {
+        "paste": 101.65022249997128,
+        "export": 2.6173932999372482
+      },
+      "resources": {
+        "rss_peak_gib": 8.837902069091797,
+        "private_peak_gib": 10.510498046875,
+        "available_min_gib": 11.365741729736328,
+        "gpu_peak_mib": 2552
+      }
+    },
+    "optimized": {
+      "status": "done",
+      "jobs": [
+        "4c4d0721208643489ffbbeaec81494e7"
+      ],
+      "recomputed_s": {
+        "paste": 66.02950780000538,
+        "export": 2.6258019000524655
+      },
+      "resources": {
+        "rss_peak_gib": 6.630847930908203,
+        "private_peak_gib": 8.7196044921875,
+        "available_min_gib": 13.083683013916016,
+        "gpu_peak_mib": 2566
+      }
+    }
+  },
+  "final_15_worker_under_external_memory_pressure": {
+    "status": "done",
+    "jobs": [
+      "09fdc9e1df75420cb76984232b9a598b"
+    ],
+    "recomputed_s": {
+      "paste": 96.259728099918,
+      "export": 2.7546478000003844
+    },
+    "resources": {
+      "rss_peak_gib": 4.919155120849609,
+      "private_peak_gib": 6.696929931640625,
+      "available_min_gib": 7.322628021240234,
+      "gpu_peak_mib": 4925
+    }
+  },
+  "storage_probe": [
+    {
+      "codec": "zstd",
+      "worker_cap": 0,
+      "frames": 8,
+      "write_s": 1.4725928999250755,
+      "read_s": 1.0256117990938947,
+      "compressed_bytes": 687787454,
+      "pixels_identical": true
+    },
+    {
+      "codec": "zstd",
+      "worker_cap": 2,
+      "frames": 8,
+      "write_s": 1.4514102999819443,
+      "read_s": 1.1429472005693242,
+      "compressed_bytes": 687787454,
+      "pixels_identical": true
+    },
+    {
+      "codec": "lz4",
+      "worker_cap": 0,
+      "frames": 8,
+      "write_s": 1.4788982999743894,
+      "read_s": 1.1588079007342458,
+      "compressed_bytes": 697031549,
+      "pixels_identical": true
+    },
+    {
+      "codec": "lz4",
+      "worker_cap": 2,
+      "frames": 8,
+      "write_s": 1.5117807999486104,
+      "read_s": 1.2571015995927155,
+      "compressed_bytes": 697031549,
+      "pixels_identical": true
+    }
+  ],
+  "repair_probe": {
+    "points": 317596,
+    "sensor_shape": [
+      4672,
+      7008
+    ],
+    "baseline": [
+      0.14567729993723333,
+      0.1368117000674829,
+      0.14534599997568876,
+      0.1583313998999074,
+      0.15705829998478293,
+      0.14964439999312162
+    ],
+    "optimized": [
+      0.11365389998536557,
+      0.11674900003708899,
+      0.1139997000573203,
+      0.12470040004700422,
+      0.12566749996040016,
+      0.1334800999611616
+    ],
+    "pixels_identical": true
+  },
+  "source_500_size_mtime_unchanged": true,
+  "owned_apis_closed": true,
+  "temp_samples_empty": true,
+  "notes": [
+    "所有对照均顺序执行，不运行测试。系统文件缓存和外部应用未锁定，单次对照不是统计性能保证。",
+    "最后一轮 15 工作进程复测出现可用 RAM 降低 / 全机 GPU 上升，不和原基线直接比较；主结论使用 4 进程 / 4GiB 同配置对照。",
+    "RSS 加总可能重复共享页，private 是提交量，全机 GPU 含其他应用；约五秒采样可能漏瞬时峰值。",
+    "数组软预算不是 NFR-03 总进程内存硬限制。"
+  ],
+  "production_changes_since_baseline": [
+    "core/io/__init__.py",
+    "pipeline/context.py",
+    "pipeline/operators/meteor_paste.py"
+  ],
+  "checks": {
+    "backend_passed": 347,
+    "backend_sample_skipped": 4,
+    "frontend_passed": 60,
+    "chrome_e2e_passed": 1,
+    "lint_format_types_layers_build_openapi": true
+  }
+}

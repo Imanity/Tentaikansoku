@@ -1,0 +1,45 @@
+{
+  "overall": {
+    "rss_peak_gib": 10.805671691894531,
+    "private_peak_gib": 16.446666717529297,
+    "available_min_gib": 10.87801742553711,
+    "gpu_peak_mib": 5628
+  },
+  "by_step": {
+    "null": {
+      "rss_peak_gib": 0.34297943115234375,
+      "gpu_peak_mib": 2101,
+      "samples": 1
+    },
+    "meteors": {
+      "rss_peak_gib": 10.805671691894531,
+      "gpu_peak_mib": 5313,
+      "samples": 28
+    },
+    "stack": {
+      "rss_peak_gib": 7.951580047607422,
+      "gpu_peak_mib": 5573,
+      "samples": 81
+    },
+    "ground": {
+      "rss_peak_gib": 10.364555358886719,
+      "gpu_peak_mib": 5628,
+      "samples": 29
+    },
+    "compose": {
+      "rss_peak_gib": 3.0950965881347656,
+      "gpu_peak_mib": 2171,
+      "samples": 1
+    },
+    "stars": {
+      "rss_peak_gib": 2.9178543090820312,
+      "gpu_peak_mib": 2162,
+      "samples": 1
+    },
+    "paste": {
+      "rss_peak_gib": 10.37948989868164,
+      "gpu_peak_mib": 2300,
+      "samples": 19
+    }
+  }
+}

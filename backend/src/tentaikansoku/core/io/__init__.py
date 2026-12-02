@@ -116,7 +116,9 @@ def load_linear(
             hot_pixels=hot_pixels,
             calibration=calibration,
         )
-        return rgb.astype(np.float32) / np.float32(65535.0)
+        linear = rgb.astype(np.float32)
+        linear /= np.float32(65535.0)
+        return linear
     if kind == "fits":
         return _reduce(read_fits(path), 2 if half_size else 1)
     return read_raster(path, reduce=2 if half_size else 1)

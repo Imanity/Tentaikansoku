@@ -1,0 +1,21 @@
+{
+  "weak_warm_pixels": {
+    "16": {
+      "weak_warm_found": 17,
+      "weak_warm_total": 60,
+      "false_repairs": 2,
+      "pixels": 27648
+    },
+    "64": {
+      "weak_warm_found": 59,
+      "weak_warm_total": 60,
+      "false_repairs": 0,
+      "pixels": 27648
+    }
+  },
+  "grid": {
+    "validation_before_px": 0.7431331580052495,
+    "validation_after_px": 0.08483858349511304,
+    "true_error_p90_px": 0.03468664952405873
+  }
+}

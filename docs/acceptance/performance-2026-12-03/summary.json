@@ -1,0 +1,301 @@
+{
+  "frames": 250,
+  "configuration": {
+    "workers": 15,
+    "configured_array_budget_gib": 8,
+    "device": "cuda",
+    "upstream_reused": [
+      "ingest",
+      "calibrate",
+      "decode",
+      "analyze",
+      "scenario",
+      "segment",
+      "align"
+    ],
+    "no_tests_during_measured_runs": true
+  },
+  "baseline_s": {
+    "meteors": 148.90015230001882,
+    "stack": 506.9183414999861,
+    "ground": 185.23765110003296,
+    "compose": 3.3576754999812692,
+    "gradient": 2.660827500047162,
+    "stars": 4.23669459996745,
+    "paste": 98.75002449995372,
+    "export": 2.7165563999442384
+  },
+  "optimized_s": {
+    "meteors": 147.7635076000588,
+    "stack": 421.97043990006205,
+    "ground": 148.10814869997557,
+    "compose": 3.1963484999723732,
+    "gradient": 2.7807763000018895,
+    "stars": 4.307347800000571,
+    "paste": 95.09625330008566,
+    "export": 2.6003571999026462
+  },
+  "recomputed_sum_s": {
+    "baseline": 952.7779233999318,
+    "optimized": 825.8231793000596,
+    "reduction_fraction": 0.13324694137206883
+  },
+  "resources": {
+    "baseline": {
+      "rss_peak_gib": 16.021697998046875,
+      "private_peak_gib": 21.687557220458984,
+      "available_min_gib": 6.510143280029297,
+      "gpu_peak_mib": 8581
+    },
+    "optimized": {
+      "rss_peak_gib": 10.805671691894531,
+      "private_peak_gib": 16.446666717529297,
+      "available_min_gib": 10.87801742553711,
+      "gpu_peak_mib": 5628
+    }
+  },
+  "step_metrics": {
+    "baseline": {
+      "meteors": {
+        "tracks_found": 137.0,
+        "tracked_candidates": 855.0,
+        "meteor_count": 60.0,
+        "plane_count": 130.0,
+        "satellite_count": 783.0,
+        "other_count": 453.0,
+        "candidate_count": 1426.0,
+        "meteors_outside_view": 4.0,
+        "meteor_accepted_default": 38.0
+      },
+      "stack": {
+        "rejected_segments": 1426.0,
+        "frames_outside_window": 38.0,
+        "merge_cuda": 1.0,
+        "merge_parallelism": 1.0,
+        "tile_size": 512.0,
+        "progress_frames": 212.0,
+        "progress_total": 212.0,
+        "weight_min": 0.6651,
+        "weight_max": 1.071,
+        "cuda_tiles": 140.0,
+        "cpu_tiles": 0.0,
+        "frames_stacked": 212.0,
+        "snr_gain": 3.590033981393794
+      },
+      "ground": {
+        "merge_cuda": 1.0,
+        "merge_parallelism": 1.0,
+        "tile_size": 512.0,
+        "ground_shift_max_px": 1.4278695041194203,
+        "ground_shifted_frames": 171.0,
+        "cuda_tiles": 56.0,
+        "cpu_tiles": 0.0,
+        "frames_stacked": 217.0
+      },
+      "compose": {
+        "fill_fraction": 0.0014671649719303183
+      },
+      "gradient": {
+        "samples_used": 375.0,
+        "samples_rejected": 51.0,
+        "gradient_amplitude": 2.0354273319244385
+      },
+      "stars": {
+        "star_fraction": 0.3140721272283037
+      },
+      "paste": {
+        "meteors_outside_view": 1.0,
+        "meteors_pasted": 37.0
+      }
+    },
+    "optimized": {
+      "meteors": {
+        "tracks_found": 137.0,
+        "tracked_candidates": 855.0,
+        "meteor_count": 60.0,
+        "plane_count": 130.0,
+        "satellite_count": 783.0,
+        "other_count": 453.0,
+        "candidate_count": 1426.0,
+        "meteors_outside_view": 4.0,
+        "meteor_accepted_default": 38.0
+      },
+      "stack": {
+        "rejected_segments": 1426.0,
+        "frames_outside_window": 38.0,
+        "merge_cuda": 1.0,
+        "merge_parallelism": 1.0,
+        "tile_size": 512.0,
+        "progress_frames": 212.0,
+        "progress_total": 212.0,
+        "weight_min": 0.6651,
+        "weight_max": 1.071,
+        "merge_prefetch": 1.0,
+        "merge_read_s": 96.82064780092333,
+        "merge_wait_s": 21.29359170049429,
+        "merge_compute_s": 73.46119499963243,
+        "merge_write_s": 0.35855160013306886,
+        "cuda_tiles": 140.0,
+        "cpu_tiles": 0.0,
+        "frames_stacked": 212.0,
+        "snr_gain": 3.590033981393794
+      },
+      "ground": {
+        "merge_cuda": 1.0,
+        "merge_parallelism": 1.0,
+        "tile_size": 512.0,
+        "ground_shift_max_px": 1.4278695041194203,
+        "ground_shifted_frames": 171.0,
+        "merge_prefetch": 1.0,
+        "merge_read_s": 41.457678799983114,
+        "merge_wait_s": 6.980535399983637,
+        "merge_compute_s": 34.35086299991235,
+        "merge_write_s": 0.10000380023848265,
+        "cuda_tiles": 56.0,
+        "cpu_tiles": 0.0,
+        "frames_stacked": 217.0
+      },
+      "compose": {
+        "fill_fraction": 0.0014671649719303183
+      },
+      "gradient": {
+        "samples_used": 375.0,
+        "samples_rejected": 51.0,
+        "gradient_amplitude": 2.0354273319244385
+      },
+      "stars": {
+        "star_fraction": 0.3140721272283037
+      },
+      "paste": {
+        "meteors_outside_view": 1.0,
+        "meteors_pasted": 37.0
+      }
+    }
+  },
+  "progress_monotonic": {
+    "baseline": {
+      "meteors": true,
+      "stack": true,
+      "ground": true,
+      "paste": true
+    },
+    "optimized": {
+      "meteors": true,
+      "stack": true,
+      "ground": true,
+      "paste": true
+    }
+  },
+  "identical_cache_keys": true,
+  "meteor_candidates_identical": true,
+  "numeric": {
+    "stack": {
+      "changed_channels": 0,
+      "max_abs_difference": 0.0,
+      "rmse": 0.0,
+      "coverage_mismatch_pixels": 0
+    },
+    "ground": {
+      "changed_channels": 0,
+      "max_abs_difference": 0.0,
+      "rmse": 0.0,
+      "coverage_mismatch_pixels": 0
+    },
+    "compose": {
+      "changed_channels": 0,
+      "max_abs_difference": 0.0,
+      "rmse": 0.0
+    },
+    "gradient": {
+      "changed_channels": 0,
+      "max_abs_difference": 0.0,
+      "rmse": 0.0
+    },
+    "stars": {
+      "changed_channels": 0,
+      "max_abs_difference": 0.0,
+      "rmse": 0.0
+    },
+    "paste": {
+      "changed_channels": 0,
+      "max_abs_difference": 0.0,
+      "rmse": 0.0
+    }
+  },
+  "exports": [
+    {
+      "format": "tiff16",
+      "dtype": "uint16",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "pixel_hash": "0848d73a839d5799701046b49dac4fb33ab1526fd4728fce210e39042ea87be36af97a64100630310ffee46252854945714fe45e55a8df3445fc4213d4445c93"
+    },
+    {
+      "format": "jpeg",
+      "dtype": "uint8",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "pixel_hash": "82b038d24e4ffb7acbf478854822dea989313c81cae7371a3601f4c41ebdfd4cebe1c804869e305b8489405f652cf8c0ddaa6af2454946044358e2e9ff4b9542"
+    }
+  ],
+  "source_500_size_mtime_unchanged": true,
+  "notes": [
+    "两轮按顺序执行；系统文件缓存与外部应用未锁定，是单次 A/B 观察，不是统计性能保证。",
+    "RSS 加总可能重复共享页，private 是提交内存并非物理驻留，全机 GPU 含其他应用，5 秒采样可能漏瞬时峰值。",
+    "只重算流星至导出，上游缓存；不是无缓存全流程总耗时。"
+  ],
+  "owned_api_closed": true,
+  "temporary_artifacts_empty": true,
+  "gpu_all_machine_after_cleanup_mib": 2128,
+  "post_measurement_validation": "忙后自动回收（含取消）在 A/B 后补强并以真实进程单独验证；正常计算公式与块顺序未变。",
+  "phase_s": {
+    "baseline": {
+      "stack": {
+        "解码与重采样": 299.814034,
+        "估计归一化": 15.831333,
+        "合并": 187.86885,
+        "保存堆栈与估计噪声": 0.036852,
+        "清理重采样临时文件": 2.848669,
+        "生成堆栈预览": 0.322505,
+        "保存堆栈产物": 0.045135
+      },
+      "ground": {
+        "平移微对齐": 2.895618,
+        "解码地景": 96.864313,
+        "合并地景": 83.284009,
+        "保存地景堆栈": 0.023102,
+        "清理地景临时文件": 2.018527,
+        "匹配地景亮度与生成预览": 0.086157,
+        "保存地景产物": 0.016001
+      }
+    },
+    "optimized": {
+      "stack": {
+        "解码与重采样": 302.566147,
+        "估计归一化": 16.073619,
+        "合并": 99.319746,
+        "保存堆栈与估计噪声": 0.027002,
+        "清理重采样临时文件": 3.447808,
+        "生成堆栈预览": 0.308,
+        "保存堆栈产物": 0.047
+      },
+      "ground": {
+        "平移微对齐": 4.592543,
+        "解码地景": 98.827824,
+        "合并地景": 42.807056,
+        "保存地景堆栈": 0.008999,
+        "清理地景临时文件": 1.725201,
+        "匹配地景亮度与生成预览": 0.074001,
+        "保存地景产物": 0.019
+      }
+    }
+  },
+  "measurement_date": "2026-12-02",
+  "report_date": "2026-12-03"
+}

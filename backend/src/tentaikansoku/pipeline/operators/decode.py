@@ -75,11 +75,12 @@ class DecodeParams(BaseModel):
         json_schema_extra={"x-ui": {"basic": True}},
     )
     hot_pixel_frames: int = Field(
-        16,
+        64,
         ge=3,
         le=64,
         title="热像素检测帧数",
-        description="均匀抽取多少帧用于检测。帧数越多，能发现的暖像素越弱，耗时也越长。",
+        description="均匀抽取多少帧用于检测，默认至多 64 帧以减少弱暖像素的运动条纹。"
+        "帧数越多，能发现的暖像素越弱，耗时也越长。",
         json_schema_extra={"x-ui": {"widget": "slider", "step": 1}},
     )
 
@@ -170,7 +171,7 @@ def sample_evenly[T](items: list[T], limit: int) -> list[T]:
 
 class DecodeOperator(Operator[DecodeParams]):
     id: ClassVar[str] = "decode"
-    version: ClassVar[int] = 4  # M5：主校准帧与镜头暗角校正
+    version: ClassVar[int] = 5  # 默认 64 帧提高弱暖像素检出率
     title: ClassVar[str] = "解码"
     description: ClassVar[str] = (
         "从序列中检测热像素，把每帧解码为线性数据并生成代理图（RAW 跳过去马赛克的半尺寸快速解码）"

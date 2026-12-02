@@ -306,6 +306,8 @@ class MeteorDetectOperator(Operator[MeteorParams]):
             )
         finally:
             sky_path.unlink(missing_ok=True)
+            if params.background_device == "cuda":
+                ctx.release_workers()
 
         streaks = [s for frame_streaks in per_frame for s in frame_streaks]
         # 各线段在自己帧的坐标中；相邻帧之间星空只移动 drift 像素，关联时放宽相应的容差
