@@ -42,11 +42,11 @@ from tentaikansoku.pipeline.frames import (
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
 from tentaikansoku.pipeline.operators.stack import (
     Normalization,
-    choose_tile_size,
+    StackDevice,
     downscale,
     ground_band_rows,
     ground_shift,
-    merge_parallel,
+    merge_settings,
     normalization_terms,
     stack_tile,
 )
@@ -60,6 +60,14 @@ _MAX_SHIFT_FRACTION = 0.05  # 超过画宽 5% 的平移视为相机被移动，�
 
 
 class GroundParams(BaseModel):
+    device: StackDevice = Field(
+        "cuda",
+        title="合并计算设备",
+        description="默认优先 CUDA GPU 合并，缺少运行库、设备或显存时回退 CPU；解码仍在 CPU 执行。",
+        json_schema_extra={
+            "x-ui": {"widget": "select", "labels": {"cuda": "GPU（CUDA）", "cpu": "CPU"}}
+        },
+    )
     method: StackMethod = Field(
         "auto",
         title="合并方式",
@@ -143,7 +151,7 @@ def _read_ground(
 
 class StackGroundOperator(Operator[GroundParams]):
     id: ClassVar[str] = "stack_ground"
-    version: ClassVar[int] = 5  # 时间窗口；合并并行数按内存限制
+    version: ClassVar[int] = 6  # 默认 GPU 分块合并；连续进度
     title: ClassVar[str] = "地景堆栈"
     description: ClassVar[str] = (
         "地景静止，逐像素合并以降噪，并去除车灯等瞬时光。三脚架微动时先做平移微对齐。"
@@ -207,7 +215,11 @@ class StackGroundOperator(Operator[GroundParams]):
         n = len(frames)
         rows = height - top
         method = resolve_method(params.method, n)
-        tile = choose_tile_size(params.tile_size, ctx, n)
+        merge = merge_settings(ctx, n, params.tile_size, params.device)
+        tile = merge.tile
+        ctx.metric("merge_cuda", int(merge.device == "cuda"))
+        ctx.metric("merge_parallelism", merge.parallelism)
+        ctx.metric("tile_size", tile)
         parallel = max(1, int(ctx.memory_budget // (width * height * _DECODE_BYTES_PER_PIXEL)))
         ctx.log.info("开始地景堆栈", frames=n, method=method, rows=f"{top}–{height}", tile=tile)
         reference = frames[len(frames) // 2].id
@@ -230,6 +242,7 @@ class StackGroundOperator(Operator[GroundParams]):
                 _read_ground,
                 [(i, f.source, *shifts.get(f.id, (0.0, 0.0))) for i, f in enumerate(frames)],
                 label="解码地景",
+                progress_range=(0.02, 0.32),
                 max_parallel=parallel,
                 store=str(store),
                 top=top,
@@ -240,18 +253,28 @@ class StackGroundOperator(Operator[GroundParams]):
             )
             ground_region = mask.load() <= 0.1
             scales, offsets = normalization_terms(
-                proxies, [f.id for f in frames], reference, params.normalization, ground_region
+                proxies,
+                [f.id for f in frames],
+                reference,
+                params.normalization,
+                ground_region,
+                ctx=ctx,
+                progress_range=(0.32, 0.35),
             )
             tiles = [
                 (y, min(rows, y + tile), x, min(width, x + tile))
                 for y in range(0, rows, tile)
                 for x in range(0, width, tile)
             ]
-            ctx.map(
+            devices = ctx.map(
                 stack_tile,
                 tiles,
                 label="合并地景",
-                max_parallel=merge_parallel(ctx, n, tile),
+                max_parallel=merge.parallelism,
+                progress_range=(0.35, 0.96),
+                device=merge.device,
+                device_parallelism=merge.parallelism,
+                in_process=merge.device == "cuda",
                 store=str(store),
                 scales=scales,
                 offsets=offsets,
@@ -261,9 +284,18 @@ class StackGroundOperator(Operator[GroundParams]):
                 coverage_path=str(coverage_path),
                 row_offset=top,
             )
+            ctx.metric("cuda_tiles", sum(d == "cuda" for d in devices))
+            ctx.metric("cpu_tiles", sum(d == "cpu" for d in devices))
+            ctx.progress(0, 1, "保存地景堆栈", fraction=0.965)
+            np.load(result_path, mmap_mode="r+").flush()
+            np.load(coverage_path, mmap_mode="r+").flush()
+            ctx.check_cancelled()
         finally:
+            ctx.progress(0, 1, "清理地景临时文件", fraction=0.975)
             shutil.rmtree(store, ignore_errors=True)
 
+        ctx.progress(0, 1, "匹配地景亮度与生成预览", fraction=0.985)
+        ctx.check_cancelled()
         if designated and params.match_brightness:
             self._match_brightness(ctx, proxies, mask, designated, sequence, result_path, top)
         result = np.load(result_path, mmap_mode="r")
@@ -271,6 +303,7 @@ class StackGroundOperator(Operator[GroundParams]):
         ctx.preview("ground", auto_stretch(downscale(ground_view, _PREVIEW_LONG_EDGE)))
         ctx.metric("frames_stacked", n)
         ctx.log.info("地景堆栈完成", frames=n, method=method, shifted=len(shifts))
+        ctx.progress(1, 1, "保存地景产物", fraction=0.99)
         return outputs
 
     @staticmethod
@@ -338,6 +371,7 @@ class StackGroundOperator(Operator[GroundParams]):
                 ground_shift,
                 [(f.id, str(proxies.path(by_id[f.id].file))) for f in frames if f.id in by_id],
                 label="平移微对齐",
+                progress_range=(0.0, 0.02),
                 reference=str(ref_file),
                 y0=y0,
                 y1=y1,

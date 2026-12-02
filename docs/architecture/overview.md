@@ -150,6 +150,7 @@ EventBus ─┬─▶ SQLite events 表（持久化，单调递增 seq）
 ```
 
 - **取消**：`DELETE /jobs/{id}` 设置取消标志；`ctx.check_cancelled()` 与 `ctx.map()` 响应，未开始的子任务丢弃。
+- **GPU 堆栈**：`ctx.map(in_process=True)` 在 JobManager 任务线程中逐块合并，共用一个 CUDA context，保留取消 / 进度 / 日志；CPU 解码与重采样继续使用进程池。分块预算与回退见 [ADR-0014](adr/0014-cuda-stack-execution.md)。
 - **工作进程取消**：JobManager 管理共享取消标记（标准库 Manager），`workers.check_cancelled()` 节流查询；流星合并与线特征支持中途退出。串行路径直接查询同一线程事件。进程池在途队列数量有界。
 - **阶段进度**：`step.progress.fraction` 可选表示整个步骤比例，`current / total` 保留当前阶段计数；前端优先采用 fraction。等待工作结果时定期重报，计数不变则清除过时 ETA；产物提交成功后才报告完成。CUDA 试验后端见 ADR-0012。
 - **断线重连**：客户端带上最后收到的 `seq` 重新订阅，服务端先补发再推送实时事件。

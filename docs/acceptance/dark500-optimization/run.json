@@ -1,0 +1,103 @@
+{
+  "status": "done",
+  "recomputed_s": {
+    "stack": 495.63379270001315,
+    "compose": 3.0008251999970526,
+    "gradient": 2.5584717000601813,
+    "stars": 4.0799633000278845,
+    "paste": 99.9477682999568,
+    "export": 2.534676000010222
+  },
+  "cached": [
+    "ingest",
+    "calibrate",
+    "decode",
+    "analyze",
+    "scenario",
+    "segment",
+    "align",
+    "meteors",
+    "ground"
+  ],
+  "metrics": {
+    "stack": {
+      "rejected_segments": 1430.0,
+      "frames_outside_window": 38.0,
+      "merge_cuda": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "progress_frames": 212.0,
+      "progress_total": 212.0,
+      "weight_min": 0.6651,
+      "weight_max": 1.071,
+      "cuda_tiles": 140.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 212.0,
+      "snr_gain": 3.6080198415216307
+    },
+    "compose": {
+      "fill_fraction": 0.0014670428023550385
+    },
+    "gradient": {
+      "samples_used": 375.0,
+      "samples_rejected": 51.0,
+      "gradient_amplitude": 2.034252643585205
+    },
+    "stars": {
+      "star_fraction": 0.30993260843694265
+    },
+    "paste": {
+      "meteors_outside_view": 0.0,
+      "meteors_pasted": 47.0
+    }
+  },
+  "progress": {
+    "stack": {
+      "monotonic": true,
+      "max_running_fraction": 0.99,
+      "final_fraction": 1.0,
+      "phases": [
+        "解码与重采样",
+        "估计归一化",
+        "合并",
+        "保存堆栈与估计噪声",
+        "清理重采样临时文件",
+        "生成堆栈预览",
+        "保存堆栈产物",
+        "处理完成"
+      ]
+    },
+    "ground": {
+      "monotonic": true,
+      "max_running_fraction": null,
+      "final_fraction": null,
+      "phases": []
+    },
+    "paste": {
+      "monotonic": true,
+      "max_running_fraction": 0.98,
+      "final_fraction": 1.0,
+      "phases": [
+        "提取流星",
+        "贴回流星",
+        "处理完成"
+      ]
+    }
+  },
+  "warning_count": 0,
+  "warnings": [],
+  "resource_peaks": {
+    "rss_sum_gib": 11.31826400756836,
+    "gpu_used_mib": 5066.0
+  },
+  "source_size_and_mtime_unchanged": true,
+  "notes": [
+    "250 RAW inputs, 212 sky frames and 217 ground frames selected by same 60-minute windows as baseline. Baseline review decisions retained including candidate 50. Upstream steps reused; total here is not a complete uncached pipeline timing. GPU memory is whole-machine, process RSS sum may count shared pages."
+  ],
+  "operator_versions": {
+    "stack_sky": 8,
+    "stack_ground": 6,
+    "gradient_remove": 3,
+    "meteor_paste": 5
+  }
+}

@@ -1,15 +1,14 @@
 """meteor_paste：把被接受的流星贴回合成结果（algorithms.md §10.2）。
 
-对每颗流星：全分辨率解码它所在的帧，只把流星附近的区域重采样到基准帧，减去天空堆栈（不含任何
-瞬态目标，正好是背景模型）得到残差；再减去流星外侧一圈的残差中值（抵消该帧天光与基准的差别），
-只取流星软带内的正残差，乘以天空蒙版（被地景遮挡的部分不贴），按亮度系数加到合成结果上。
+对每颗流星：逐帧解码原片及前后相邻帧，只重采样流星附近的图像块；相邻帧中值作背景，再扣除
+带外稳健空间背景。平滑信噪比决定正残差支持区，避免把噪声整带整流成亮底。
+流星软带乘以天空蒙版（被地景遮挡的部分不贴），按亮度系数加到合成结果上。
 两种贴回位置：
 
 - **星空对齐**（stars）：流星按其所在帧的天空位置贴到基准时刻的星空坐标，同一辐射点的流星汇聚。
   整夜序列中离基准帧很远的帧，星空已转出画面，那里的流星贴不上；
 - **地景对齐**（ground）：流星留在它在原片中的像素位置（固定机位下与合成结果同一坐标），整夜的
-  流星都在画面内，但辐射点不再汇聚。背景取前后相邻帧重采样到本帧后的逐像素中值（天空堆栈只覆盖
-  基准时刻的星空，对远离基准帧的帧不适用）。
+  流星都在画面内，但辐射点不再汇聚。两种位置都使用相邻帧背景，以跟随天光和薄云的变化。
 """
 
 from __future__ import annotations
@@ -31,6 +30,7 @@ from tentaikansoku.core.calibration import CalibrationFrames
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear
+from tentaikansoku.core.meteor_patch import positive_line_residual, remove_patch_background
 from tentaikansoku.core.segment import sample_mask
 from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.alignment import CameraSpec, TransformSet, TransformSpec
@@ -99,76 +99,6 @@ def _distance_to_segment(
     return np.asarray(np.hypot(xs - px, ys - py), dtype=np.float32)
 
 
-def paste_frame(
-    item: tuple[str, str, TransformSpec, list[MeteorGeometry]],
-    *,
-    camera: CameraSpec | None,
-    sky_path: str,
-    mask_path: str,
-    width: int,
-    height: int,
-    white_balance: WhiteBalance,
-    hot_pixels: HotPixelMap | None,
-    calibration: CalibrationFrames | None,
-    feather: float,
-    out_dir: str,
-) -> list[MeteorPatch]:
-    """计算进程中执行：解码一帧，提取其中各流星的残差图像块（基准帧坐标，线性 RGB）。"""
-    frame_id, source, spec, meteors = item
-    image = load_linear(
-        Path(source),
-        white_balance=white_balance,
-        hot_pixels=hot_pixels,
-        calibration=calibration,
-    )
-    transform = spec.to_core(camera)
-    sky = np.load(sky_path, mmap_mode="r")
-    mask = np.load(mask_path).astype(np.float32) / 255.0
-    patches: list[MeteorPatch] = []
-    for cid, x0, y0, x1, y1, line_width in meteors:
-        half = max(2.0, 1.2 * line_width)
-        box = _box((x0, y0, x1, y1), half, feather, width, height)
-        if box is None:
-            continue
-        xa, xb, ya, yb = box
-        gx, gy = np.meshgrid(
-            np.arange(xa, xb, dtype=np.float32), np.arange(ya, yb, dtype=np.float32)
-        )
-        sx, sy = transform.from_reference(gx.ravel(), gy.ravel())
-        map_x = np.asarray(sx, dtype=np.float32).reshape(gx.shape)
-        map_y = np.asarray(sy, dtype=np.float32).reshape(gx.shape)
-        warped = np.asarray(
-            cv2.remap(
-                image,
-                map_x,
-                map_y,
-                cv2.INTER_LINEAR,
-                borderMode=cv2.BORDER_CONSTANT,
-                borderValue=(np.nan, np.nan, np.nan),
-            ),
-            dtype=np.float32,
-        )
-        residual = warped - np.asarray(sky[ya:yb, xa:xb], dtype=np.float32)
-        patches.append(
-            _save_patch(
-                cid,
-                residual,
-                gx,
-                gy,
-                (x0, y0, x1, y1),
-                half,
-                feather,
-                mask,
-                width,
-                height,
-                (xa, ya),
-                out_dir,
-            )
-        )
-    workers.log("debug", "已提取流星", frame_id=frame_id, meteors=len(patches))
-    return patches
-
-
 def _box(
     seg: tuple[float, float, float, float], half: float, feather: float, width: int, height: int
 ) -> tuple[int, int, int, int] | None:
@@ -195,14 +125,13 @@ def _save_patch(
     origin: tuple[int, int],
     out_dir: str,
 ) -> MeteorPatch:
-    """残差减去流星外侧一圈的中值，只取软带内的正残差，乘以天空蒙版，存为图像块。"""
+    """扣除流星外侧的稳健空间背景，只取软带内的正残差，乘以天空蒙版，存为图像块。"""
     d = _distance_to_segment(gx, gy, seg)
     ring = (d > half + feather + 4) & np.isfinite(residual).all(axis=2)
-    offset = np.nanmedian(residual[ring], axis=0) if ring.sum() > 20 else np.zeros(3)
-    clean = np.nan_to_num(residual - offset.astype(np.float32), nan=0.0)
+    clean = remove_patch_background(residual, ring)
     soft = np.clip((half + feather - d) / feather, 0.0, 1.0)
     in_sky = sample_mask(mask, gx, gy, width, height)
-    patch = np.clip(clean, 0.0, None) * (soft * in_sky)[..., None]
+    patch = positive_line_residual(clean, ring) * (soft * in_sky)[..., None]
     file = f"patches/{cid}.npy"
     (Path(out_dir) / "patches").mkdir(exist_ok=True)
     np.save(Path(out_dir) / file, patch.astype(np.float32))
@@ -210,7 +139,7 @@ def _save_patch(
     return MeteorPatch(candidate=cid, x=origin[0], y=origin[1], width=w, height=h, file=file)
 
 
-def paste_frame_ground(
+def paste_frame(
     item: tuple[str, str, TransformSpec, list[tuple[str, TransformSpec]], list[MeteorGeometry]],
     *,
     camera: CameraSpec | None,
@@ -222,8 +151,9 @@ def paste_frame_ground(
     calibration: CalibrationFrames | None,
     feather: float,
     out_dir: str,
+    placement: Placement = "ground",
 ) -> list[MeteorPatch]:
-    """计算进程中执行（按地景对齐）：流星的图像块留在本帧坐标中，背景为相邻帧的逐像素中值。
+    """计算进程中执行：背景取相邻帧的逐像素中值，图像块按星空或地景坐标输出。
 
     相邻帧逐帧解码，只把各流星附近的区域重采样到本帧后保留，解码图随即释放。
     """
@@ -248,6 +178,7 @@ def paste_frame_ground(
         ]
     ] = []
     for cid, x0, y0, x1, y1, line_width in meteors:
+        workers.check_cancelled()
         half = max(2.0, 1.2 * line_width)
         box = _box((x0, y0, x1, y1), half, feather, width, height)
         if box is None:
@@ -258,8 +189,14 @@ def paste_frame_ground(
         )
         boxes.append((cid, (x0, y0, x1, y1), half, box, gx, gy, []))
     for n_source, n_spec in neighbors:
+        workers.check_cancelled()
         other = load_linear(Path(n_source), **decode)  # type: ignore[arg-type]
-        rel = relative_transform(target, n_spec.to_core(camera))
+        other_transform = n_spec.to_core(camera)
+        rel = (
+            relative_transform(target, other_transform)
+            if placement == "ground"
+            else other_transform
+        )
         for _, _, _, _, gx, gy, backgrounds in boxes:
             sx, sy = rel.from_reference(gx.ravel(), gy.ravel())
             backgrounds.append(
@@ -278,7 +215,22 @@ def paste_frame_ground(
         del other
     patches: list[MeteorPatch] = []
     for cid, seg, half, (xa, xb, ya, yb), gx, gy, backgrounds in boxes:
-        region = np.asarray(image[ya:yb, xa:xb], dtype=np.float32)
+        workers.check_cancelled()
+        if placement == "ground":
+            region = np.asarray(image[ya:yb, xa:xb], dtype=np.float32)
+        else:
+            sx, sy = target.from_reference(gx.ravel(), gy.ravel())
+            region = np.asarray(
+                cv2.remap(
+                    image,
+                    np.asarray(sx, dtype=np.float32).reshape(gx.shape),
+                    np.asarray(sy, dtype=np.float32).reshape(gx.shape),
+                    cv2.INTER_LINEAR,
+                    borderMode=cv2.BORDER_CONSTANT,
+                    borderValue=(np.nan, np.nan, np.nan),
+                ),
+                dtype=np.float32,
+            )
         if backgrounds:
             with warnings.catch_warnings():  # 全为 NaN 的像素（相邻帧在此无数据）
                 warnings.simplefilter("ignore", RuntimeWarning)
@@ -291,13 +243,13 @@ def paste_frame_ground(
                 cid, residual, gx, gy, seg, half, feather, mask, width, height, (xa, ya), out_dir
             )
         )
-    workers.log("debug", "已提取流星（按地景对齐）", frame_id=frame_id, meteors=len(patches))
+    workers.log("debug", "已提取流星", frame_id=frame_id, meteors=len(patches), placement=placement)
     return patches
 
 
 class MeteorPasteOperator(Operator[PasteParams]):
     id: ClassVar[str] = "meteor_paste"
-    version: ClassVar[int] = 2  # 按地景对齐；帧坐标的候选几何
+    version: ClassVar[int] = 5  # 相邻帧背景、空间匹配与噪声支持区
     title: ClassVar[str] = "流星贴回"
     description: ClassVar[str] = (
         "把被接受的流星从各自的帧中取出，按天空对齐贴回合成结果；被地景遮挡的部分不贴。"
@@ -320,7 +272,6 @@ class MeteorPasteOperator(Operator[PasteParams]):
         self, ctx: OpContext, inputs: Mapping[str, Artifact], params: PasteParams
     ) -> Mapping[str, Artifact]:
         composed = get_input(inputs, "image", ImageLayer)
-        sky = get_input(inputs, "sky", ImageLayer)
         mask = get_input(inputs, "mask", SkyMask)
         transforms = get_input(inputs, "transforms", TransformSet)
         index = get_input(inputs, "frames", FrameIndex)
@@ -355,54 +306,38 @@ class MeteorPasteOperator(Operator[PasteParams]):
             "out_dir": str(ctx.workdir),
         }
         frame_bytes = width * height * _DECODE_BYTES_PER_PIXEL
-        if params.placement == "ground":
-            items_g = self._ground_items(accepted, sources, specs, index, transforms)
-            ctx.log.info("开始贴回流星（按地景对齐）", meteors=len(accepted), frames=len(items_g))
-            results = ctx.map(
-                paste_frame_ground,
-                items_g,
-                label="提取流星",
-                max_parallel=max(1, int(ctx.memory_budget // (2 * frame_bytes))),
-                **decode,
-            )
-        else:
-            by_frame: dict[str, list[MeteorGeometry]] = {}
-            outside = 0
-            for c in accepted:
-                seg = c.reference_segment
-                if seg is None or not c.in_view:
-                    outside += 1
-                    continue
-                if c.frame_id in sources and specs.get(c.frame_id) is not None:
-                    by_frame.setdefault(c.frame_id, []).append((c.id, *seg, c.width))
-            ctx.metric("meteors_outside_view", outside)
-            if outside:
-                ctx.log.warning(
-                    "部分流星所在的天区已转出基准帧画面，按星空对齐贴不上；"
-                    "整夜合成可把「贴回位置」改为按地景对齐",
-                    meteors=outside,
-                )
-            items = [
-                (fid, sources[fid], spec, geoms)
-                for fid, geoms in by_frame.items()
-                if (spec := specs[fid]) is not None
-            ]
-            ctx.log.info("开始贴回流星", meteors=len(accepted) - outside, frames=len(items))
-            results = ctx.map(
-                paste_frame,
-                items,
-                label="提取流星",
-                max_parallel=max(1, int(ctx.memory_budget // frame_bytes)),
-                sky_path=str(sky.path(sky.file)),
-                **decode,
-            )
+        items = self._paste_items(accepted, sources, specs, index, transforms, params.placement)
+        outside = sum(c.reference_segment is None or not c.in_view for c in accepted)
+        ctx.metric("meteors_outside_view", outside if params.placement == "stars" else 0)
+        if outside and params.placement == "stars":
+            ctx.log.warning("部分流星已转出基准帧画面，可改为按地景对齐", meteors=outside)
+        ctx.log.info(
+            "开始贴回流星",
+            meteors=sum(len(x[-1]) for x in items),
+            frames=len(items),
+            placement=params.placement,
+            background="temporal",
+        )
+        results = ctx.map(
+            paste_frame,
+            items,
+            label="提取流星",
+            max_parallel=max(1, int(ctx.memory_budget // (2 * frame_bytes))),
+            placement=params.placement,
+            progress_range=(0.0, 0.9),
+            **decode,
+        )
         patches = [p for frame_patches in results for p in frame_patches]
         ctx.metric("meteors_pasted", len(patches))
         result = np.load(result_path, mmap_mode="r+")
-        for p in patches:
+        for i, p in enumerate(patches):
+            ctx.check_cancelled()
             data = np.load(ctx.workdir / p.file)
             region = result[p.y : p.y + p.height, p.x : p.x + p.width]
             region += np.float32(params.gain) * data
+            ctx.progress(
+                i + 1, len(patches), "贴回流星", fraction=0.9 + 0.08 * (i + 1) / len(patches)
+            )
         result.flush()
         outputs["layer"] = MeteorLayer(
             width=width, height=height, gain=params.gain, patches=patches
@@ -412,12 +347,13 @@ class MeteorPasteOperator(Operator[PasteParams]):
         return outputs
 
     @staticmethod
-    def _ground_items(
+    def _paste_items(
         accepted: list[MeteorCandidate],
         sources: Mapping[str, str],
         specs: Mapping[str, TransformSpec | None],
         index: FrameIndex,
         transforms: TransformSet,
+        placement: Placement,
     ) -> list[
         tuple[str, str, TransformSpec, list[tuple[str, TransformSpec]], list[MeteorGeometry]]
     ]:
@@ -428,7 +364,9 @@ class MeteorPasteOperator(Operator[PasteParams]):
         by_frame: dict[str, list[MeteorGeometry]] = {}
         for c in accepted:
             if c.frame_id in position:
-                by_frame.setdefault(c.frame_id, []).append((c.id, *c.frame_segment, c.width))
+                seg = c.frame_segment if placement == "ground" else c.reference_segment
+                if seg is not None and (placement == "ground" or c.in_view):
+                    by_frame.setdefault(c.frame_id, []).append((c.id, *seg, c.width))
         items = []
         for fid, geoms in by_frame.items():
             spec = specs.get(fid)

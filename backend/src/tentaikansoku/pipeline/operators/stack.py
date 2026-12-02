@@ -15,6 +15,7 @@ import math
 import shutil
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal
 
@@ -29,6 +30,8 @@ from tentaikansoku.core.align.transform import ScaledTransform
 from tentaikansoku.core.align.translation import estimate_translation, highpass
 from tentaikansoku.core.calibration import CalibrationFrames
 from tentaikansoku.core.display import auto_stretch
+from tentaikansoku.core.errors import AccelerationUnavailableError
+from tentaikansoku.core.gpu import combine_cuda, cuda_memory
 from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
 from tentaikansoku.core.segment import erode_sky
@@ -69,6 +72,7 @@ from tentaikansoku.pipeline.segmentation import SkyMask
 Normalization = Literal["none", "additive", "additive_scale"]
 GroundMotion = Literal["static", "tracked"]
 Interpolation = Literal["lanczos4", "cubic", "linear"]
+StackDevice = Literal["cuda", "cpu"]
 
 # 每个解码进程的峰值内存 / 像素数。实测 33MP RAW 解码 + 重采样的峰值工作集约 660MB（≈ 20 B/px），
 # 再留 10% 余量。
@@ -79,6 +83,14 @@ _INSPECT = 400  # 四角检查图中每格的边长（100% 裁切）
 
 
 class StackParams(BaseModel):
+    device: StackDevice = Field(
+        "cuda",
+        title="合并计算设备",
+        description="默认优先 CUDA GPU 合并，运行库、设备或显存不足时回退 CPU；重采样在 CPU 执行。",
+        json_schema_extra={
+            "x-ui": {"widget": "select", "labels": {"cuda": "GPU（CUDA）", "cpu": "CPU"}}
+        },
+    )
     method: StackMethod = Field(
         "auto",
         title="合并方式",
@@ -146,14 +158,25 @@ def reject_band(
     if not segments:
         return block
     h, w = block.shape[:2]
-    canvas = np.zeros((h, w), dtype=np.uint8)
-    shift = 4
+    canvas = np.zeros((h, w), dtype=bool)
     for x0, ya, x1, yb, half in segments:
         if max(ya, yb) + half < y0 or min(ya, yb) - half >= y0 + h:
             continue
-        p0 = (round(x0 * 16), round((ya - y0) * 16))
-        p1 = (round(x1 * 16), round((yb - y0) * 16))
-        cv2.line(canvas, p0, p1, 1, max(1, round(2 * half)), cv2.LINE_8, shift)
+        # 用全局像素中心到线段的距离定义胶囊；cv2.line 在条带边缘裁切后会改变栅格相位。
+        xa = max(0, math.floor(min(x0, x1) - half))
+        xb = min(w, math.ceil(max(x0, x1) + half) + 1)
+        top = max(y0, math.floor(min(ya, yb) - half))
+        bottom = min(y0 + h, math.ceil(max(ya, yb) + half) + 1)
+        if xa >= xb or top >= bottom:
+            continue
+        xs = np.arange(xa, xb, dtype=np.float64)[None, :]
+        dx, dy = x1 - x0, yb - ya
+        for start in range(top, bottom, 128):
+            end = min(bottom, start + 128)
+            ys = np.arange(start, end, dtype=np.float64)[:, None]
+            t = np.clip(((xs - x0) * dx + (ys - ya) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+            distance2 = (xs - (x0 + t * dx)) ** 2 + (ys - (ya + t * dy)) ** 2
+            canvas[start - y0 : end - y0, xa:xb] |= distance2 <= half * half
     if canvas.any():
         block = block.copy()
         block[canvas > 0] = 0
@@ -201,6 +224,7 @@ def _warp_frame(
         source_mask=mask,
         mask_offset=mask_offset,
     ):
+        workers.check_cancelled()
         arr[index, y0:y1] = reject_band(block, y0, rejects)
     workers.log("debug", "已重采样", frame=Path(source).name, rejected=len(rejects))
 
@@ -279,7 +303,9 @@ def stack_tile(
     coverage_path: str,
     row_offset: int = 0,
     weights: list[float] | None = None,
-) -> None:
+    device: StackDevice = "cpu",
+    device_parallelism: int = 1,
+) -> StackDevice:
     """计算进程中执行：合并一块并写入结果文件（memmap，各块互不重叠）。
 
     ``tile`` 是 zarr 中的坐标；写入结果时行号加 ``row_offset``（地景堆栈只存地景以下的行）。
@@ -291,13 +317,54 @@ def stack_tile(
     offset = np.asarray(offsets, dtype=np.float32)[:, None, None, :]
     data = data * scale + offset
     data[raw == 0] = np.nan
-    result, count = combine(data, method, kappa=kappa, weights=weights)
+    used: StackDevice = "cpu"
+    if device == "cuda":
+        try:
+            result, count = combine_cuda(
+                data, method, kappa=kappa, weights=weights, parallelism=device_parallelism
+            )
+            used = "cuda"
+        except AccelerationUnavailableError as exc:
+            workers.log_once(
+                "stack-cuda-fallback", "warning", "GPU 合并不可用，此块回退 CPU", reason=str(exc)
+            )
+            result, count = combine(data, method, kappa=kappa, weights=weights)
+    else:
+        result, count = combine(data, method, kappa=kappa, weights=weights)
     out = np.load(result_path, mmap_mode="r+")
     out[y0 + row_offset : y1 + row_offset, x0:x1] = result
-    out.flush()
     cov = np.load(coverage_path, mmap_mode="r+")
     cov[y0 + row_offset : y1 + row_offset, x0:x1] = count
-    cov.flush()
+    # 各进程关闭映射后由主进程统一 flush，避免每一块都强制刷新整张输出。
+    return used
+
+
+@dataclass(frozen=True)
+class MergeSettings:
+    tile: int
+    parallelism: int
+    device: StackDevice
+
+
+def merge_settings(
+    ctx: OpContext, n_frames: int, requested: int, device: StackDevice
+) -> MergeSettings:
+    """GPU 共用任务线程的一个 context，按主存 / 显存限制块大小；不可用沿用 CPU 分块。"""
+    if device == "cuda":
+        try:
+            free, _ = cuda_memory()
+            parallel = 1
+            host_side = math.sqrt(ctx.memory_budget / parallel / n_frames / _TILE_BYTES_PER_SAMPLE)
+            gpu_side = math.sqrt(free * 0.65 / parallel / n_frames / (3 * 4 * 8))
+            side = int(min(512, host_side, gpu_side) // 64 * 64)
+            if side < 128:
+                raise AccelerationUnavailableError("可用显存不足以合并一个块")
+            tile = min(requested, side) if requested else side
+            return MergeSettings(tile, parallel, "cuda")
+        except AccelerationUnavailableError as exc:
+            ctx.log.warning("GPU 合并不可用，改用 CPU", reason=str(exc))
+    tile = choose_tile_size(requested, ctx, n_frames)
+    return MergeSettings(tile, merge_parallel(ctx, n_frames, tile), "cpu")
 
 
 def merge_parallel(ctx: OpContext, n_frames: int, tile: int) -> int:
@@ -325,27 +392,39 @@ def normalization_terms(
     reference: str,
     mode: Normalization,
     region: npt.NDArray[np.bool_] | None = None,
+    *,
+    ctx: OpContext | None = None,
+    progress_range: tuple[float, float] = (0.0, 1.0),
 ) -> tuple[list[list[float]], list[list[float]]]:
     """由代理图估计各帧各通道的背景（中值）与离散度（MAD），对齐到基准帧。
 
     ``region`` 为代理分辨率的布尔图，只在其中统计（天空堆栈用天空、地景堆栈用地景）。
     """
+    if mode == "none":
+        return [[1.0] * 3 for _ in ids], [[0.0] * 3 for _ in ids]
     by_id = {p.id: p for p in proxies.frames}
     stats: dict[str, tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]] = {}
-    for fid in ids:
+    for i, fid in enumerate(ids):
+        if ctx is not None:
+            ctx.check_cancelled()
         pixels = np.load(proxies.path(by_id[fid].file))
         if region is not None and region.shape == pixels.shape[:2] and region.any():
             pixels = pixels[region]
         data = pixels.reshape(-1, 3).astype(np.float64) / 65535.0
         med = np.median(data, axis=0)
-        mad = np.median(np.abs(data - med), axis=0)
+        mad = np.median(np.abs(data - med), axis=0) if mode == "additive_scale" else np.ones(3)
         stats[fid] = (med, np.maximum(mad, 1e-7))
+        if ctx is not None:
+            start, end = progress_range
+            ctx.progress(
+                i + 1, len(ids), "估计归一化", fraction=start + (end - start) * (i + 1) / len(ids)
+            )
     ref_med, ref_mad = stats[reference]
     scales, offsets = [], []
     for fid in ids:
         med, mad = stats[fid]
         scale = ref_mad / mad if mode == "additive_scale" else np.ones(3)
-        offset = ref_med - med * scale if mode != "none" else np.zeros(3)
+        offset = ref_med - med * scale
         scales.append(scale.tolist())
         offsets.append(offset.tolist())
     return scales, offsets
@@ -380,7 +459,7 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 6  # 时间窗口；合并并行数按内存限制
+    version: ClassVar[int] = 8  # 默认 GPU；剔除带不受条带划分影响
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
         "把对齐成功的帧按全分辨率重采样到基准帧，只用天空样本逐像素合并，提高信噪比。"
@@ -443,7 +522,11 @@ class StackSkyOperator(Operator[StackParams]):
         n = len(usable)
         width, height = transforms.width, transforms.height
         method = resolve_method(params.method, n)
-        tile = choose_tile_size(params.tile_size, ctx, n)
+        merge = merge_settings(ctx, n, params.tile_size, params.device)
+        tile = merge.tile
+        ctx.metric("merge_cuda", int(merge.device == "cuda"))
+        ctx.metric("merge_parallelism", merge.parallelism)
+        ctx.metric("tile_size", tile)
         warp_parallel = max(1, int(ctx.memory_budget // (width * height * _WARP_BYTES_PER_PIXEL)))
         ctx.log.info(
             "开始堆栈",
@@ -481,6 +564,7 @@ class StackSkyOperator(Operator[StackParams]):
                     if f.transform
                 ],
                 label="解码与重采样",
+                progress_range=(0.02, 0.42),
                 on_result=progressive.add,
                 max_parallel=warp_parallel,
                 store=str(store),
@@ -497,7 +581,13 @@ class StackSkyOperator(Operator[StackParams]):
             ids = [f.id for f in usable]
             sky_region = mask.load() >= 0.9 if mask.has_ground else None
             scales, offsets = normalization_terms(
-                proxies, ids, transforms.reference, params.normalization, sky_region
+                proxies,
+                ids,
+                transforms.reference,
+                params.normalization,
+                sky_region,
+                ctx=ctx,
+                progress_range=(0.42, 0.45),
             )
             weights = self._weights(
                 get_input(inputs, "analysis", FrameAnalysis), ids, scales, params.weighting
@@ -524,11 +614,15 @@ class StackSkyOperator(Operator[StackParams]):
                 for y in range(0, height, tile)
                 for x in range(0, width, tile)
             ]
-            ctx.map(
+            devices = ctx.map(
                 stack_tile,
                 tiles,
                 label="合并",
-                max_parallel=merge_parallel(ctx, n, tile),
+                max_parallel=merge.parallelism,
+                progress_range=(0.45, 0.96),
+                device=merge.device,
+                device_parallelism=merge.parallelism,
+                in_process=merge.device == "cuda",
                 store=str(store),
                 scales=scales,
                 offsets=offsets,
@@ -538,11 +632,20 @@ class StackSkyOperator(Operator[StackParams]):
                 coverage_path=str(coverage_path),
                 weights=weights,
             )
+            ctx.metric("cuda_tiles", sum(d == "cuda" for d in devices))
+            ctx.metric("cpu_tiles", sum(d == "cpu" for d in devices))
+            ctx.progress(0, 1, "保存堆栈与估计噪声", fraction=0.965)
+            np.load(result_path, mmap_mode="r+").flush()
+            np.load(coverage_path, mmap_mode="r+").flush()
+            ctx.check_cancelled()
             ref_pos = ids.index(transforms.reference) if transforms.reference in ids else 0
             gain = self._noise_gain(store, ref_pos, result_path, width, height, scales, offsets)
         finally:
+            ctx.progress(0, 1, "清理重采样临时文件", fraction=0.975)
             shutil.rmtree(store, ignore_errors=True)
 
+        ctx.progress(0, 1, "生成堆栈预览", fraction=0.985)
+        ctx.check_cancelled()
         result = np.load(result_path, mmap_mode="r")
         ctx.preview("result", auto_stretch(downscale(np.asarray(result), _PREVIEW_LONG_EDGE)))
         ctx.preview("corners", corner_inspector(np.asarray(result)))
@@ -555,6 +658,7 @@ class StackSkyOperator(Operator[StackParams]):
         ctx.log.info(
             "堆栈完成", frames=n, method=method, snr_gain=None if gain is None else round(gain, 2)
         )
+        ctx.progress(1, 1, "保存堆栈产物", fraction=0.99)
         return {
             "image": ImageLayer(file="result.npy", width=width, height=height, channels=3),
             "coverage": ImageLayer(file="coverage.npy", width=width, height=height, channels=1),
@@ -662,6 +766,7 @@ def tracked_ground_offsets(
             ground_shift,
             [(fid, str(proxies.path(by_id[fid].file))) for fid in frame_ids if fid in by_id],
             label="估计地景运动",
+            progress_range=(0.0, 0.02),
             reference=str(ref_file),
             y0=y0,
             y1=y1,

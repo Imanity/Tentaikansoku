@@ -2,6 +2,8 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { renderWithProviders } from '@/test/render';
+import { useEventStore } from '@/stores/eventStore';
+import type { StepInfo } from '@/api/types';
 
 import { FramesPanel } from './FramesPanel';
 
@@ -41,4 +43,30 @@ it('registers photos without starting processing', async () => {
     expect.any(Object),
   );
   expect(run).not.toHaveBeenCalled();
+});
+
+it('shows actual stacked frames and hides obsolete counts', () => {
+  useEventStore.setState({ metrics: { stack: { frames_stacked: 212 } } });
+  const step: StepInfo = {
+    id: 'stack',
+    operator: 'stack_sky',
+    title: '天空堆栈',
+    status: 'done',
+    cache_key: 'key',
+    depends_on: [],
+    previews: [],
+  };
+  const props = {
+    projectId: 'p1',
+    frames: undefined,
+    loading: false,
+    selected: null,
+    onSelect: () => undefined,
+    running: false,
+  };
+  const { rerender } = renderWithProviders(<FramesPanel {...props} steps={[step]} />);
+  expect(screen.getByText('天空实际堆栈：212 帧')).toBeInTheDocument();
+  rerender(<FramesPanel {...props} steps={[{ ...step, status: 'stale' }]} />);
+  expect(screen.queryByText('天空实际堆栈：212 帧')).not.toBeInTheDocument();
+  useEventStore.getState().reset('p1');
 });

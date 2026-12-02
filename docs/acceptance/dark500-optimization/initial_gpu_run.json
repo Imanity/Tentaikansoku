@@ -1,0 +1,123 @@
+{
+  "status": "done",
+  "recomputed_s": {
+    "stack": 490.61679949995596,
+    "ground": 177.5724897000473,
+    "compose": 3.1430961000733078,
+    "gradient": 2.5390014000004157,
+    "stars": 4.113195999991149,
+    "paste": 99.04233189998195,
+    "export": 2.515032900031656
+  },
+  "cached": [
+    "ingest",
+    "calibrate",
+    "decode",
+    "analyze",
+    "scenario",
+    "segment",
+    "align",
+    "meteors"
+  ],
+  "metrics": {
+    "stack": {
+      "rejected_segments": 1430.0,
+      "frames_outside_window": 38.0,
+      "merge_cuda": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "progress_frames": 212.0,
+      "progress_total": 212.0,
+      "weight_min": 0.6651,
+      "weight_max": 1.071,
+      "cuda_tiles": 140.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 212.0,
+      "snr_gain": 3.6081141103928096
+    },
+    "ground": {
+      "merge_cuda": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "ground_shift_max_px": 1.4211216282863217,
+      "ground_shifted_frames": 170.0,
+      "cuda_tiles": 56.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 217.0
+    },
+    "compose": {
+      "fill_fraction": 0.0014671344295364983
+    },
+    "gradient": {
+      "samples_used": 375.0,
+      "samples_rejected": 51.0,
+      "gradient_amplitude": 2.034210205078125
+    },
+    "stars": {
+      "star_fraction": 0.3099258673346791
+    },
+    "paste": {
+      "meteors_outside_view": 0.0,
+      "meteors_pasted": 47.0
+    }
+  },
+  "progress": {
+    "stack": {
+      "monotonic": true,
+      "max_running_fraction": 0.99,
+      "final_fraction": 1.0,
+      "phases": [
+        "解码与重采样",
+        "估计归一化",
+        "合并",
+        "保存堆栈与估计噪声",
+        "清理重采样临时文件",
+        "生成堆栈预览",
+        "保存堆栈产物",
+        "处理完成"
+      ]
+    },
+    "ground": {
+      "monotonic": true,
+      "max_running_fraction": 0.99,
+      "final_fraction": 1.0,
+      "phases": [
+        "平移微对齐",
+        "解码地景",
+        "合并地景",
+        "保存地景堆栈",
+        "清理地景临时文件",
+        "匹配地景亮度与生成预览",
+        "保存地景产物",
+        "处理完成"
+      ]
+    },
+    "paste": {
+      "monotonic": true,
+      "max_running_fraction": 0.98,
+      "final_fraction": 1.0,
+      "phases": [
+        "提取流星",
+        "贴回流星",
+        "处理完成"
+      ]
+    }
+  },
+  "warning_count": 0,
+  "warnings": [],
+  "resource_peaks": {
+    "rss_sum_gib": 13.095905303955078,
+    "gpu_used_mib": 5145.0
+  },
+  "source_size_and_mtime_unchanged": true,
+  "notes": [
+    "250 RAW inputs, 212 sky frames and 217 ground frames selected by same 60-minute windows as baseline. Baseline review decisions retained including candidate 50. Upstream steps reused; total here is not a complete uncached pipeline timing. GPU memory is whole-machine, process RSS sum may count shared pages.",
+    "Diagnostic first GPU run, before the rejection raster was made independent of strip boundaries. Ground v6 is unchanged and its timing remains applicable."
+  ],
+  "operator_versions": {
+    "stack_sky": 7,
+    "stack_ground": 6,
+    "gradient_remove": 3,
+    "meteor_paste": 5
+  }
+}

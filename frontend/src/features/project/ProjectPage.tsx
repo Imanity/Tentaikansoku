@@ -222,6 +222,7 @@ export function ProjectPage() {
             selected={currentFrame?.id ?? null}
             onSelect={selectFrame}
             running={activeJob !== null}
+            steps={summary.steps}
           />
         ) : (
           <Stack align="center" gap={4} mt="xl">

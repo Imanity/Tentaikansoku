@@ -1,0 +1,57 @@
+{
+  "numeric": {
+    "stack": {
+      "rmse_valid_rgb": 9.559363769641337e-06,
+      "max_abs_error": 0.02999129146337509,
+      "valid_pixels": 24495711,
+      "coverage_mismatch_pixels": 301782,
+      "coverage_mismatch_fraction": 0.012319789370473877,
+      "max_coverage_difference": 14
+    },
+    "ground": {
+      "rmse_valid_rgb": 6.29311997377385e-08,
+      "max_abs_error": 0.00011484324932098389,
+      "valid_pixels": 13574496,
+      "coverage_mismatch_pixels": 103,
+      "coverage_mismatch_fraction": 7.5877586910040715e-06,
+      "max_coverage_difference": 12
+    }
+  },
+  "patches": {
+    "baseline": {
+      "mean_positive_increment": 0.0034653914626687765,
+      "sum_positive_increment": 305.304443359375,
+      "p95": 0.01644398830831051,
+      "max": 0.1255529224872589
+    },
+    "optimized": {
+      "mean_positive_increment": 9.781034896150231e-05,
+      "sum_positive_increment": 8.617189407348633,
+      "p95": 0.0,
+      "max": 0.10826816409826279
+    }
+  },
+  "max_change_in_hard_ground_after_gradient": 0.0,
+  "exports": [
+    {
+      "format": "tiff16",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint16",
+      "bytes": 131270738
+    },
+    {
+      "format": "jpeg",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint8",
+      "bytes": 4293169
+    }
+  ]
+}

@@ -100,6 +100,7 @@ class OpContext(Protocol):
         max_parallel: int | None = None,
         on_result: Callable[[int, R], None] | None = None,
         progress_range: tuple[float, float] | None = None,
+        in_process: bool = False,
         **kwargs: Any,
     ) -> list[R]:
         """并行执行 ``fn(item, **kwargs)``，按输入顺序返回结果，自动上报进度并响应取消。
@@ -107,6 +108,8 @@ class OpContext(Protocol):
         ``fn`` 必须是模块级函数，参数与返回值可 pickle；大数组请经文件传递。
         ``max_parallel`` 限制同时在途的任务数（单任务内存大时用它控制峰值）。
         ``on_result(序号, 结果)`` 在主进程中、每完成一项时调用（完成顺序），可用于渐进预览。
+        ``in_process`` 在 JobManager 的任务线程中逐项执行，供 GPU 共用单一 CUDA context；
+        仍按项上报进度、检查取消和传递日志，不阻塞 API 线程。
         工作函数内可用 :func:`tentaikansoku.pipeline.workers.log` 记录日志。
         """
         ...

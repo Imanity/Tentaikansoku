@@ -46,7 +46,7 @@ cd frontend; pnpm install; cd ..
 
 打开后：新建项目 → 添加照片 → 设置预设 / 校准帧 → 点击「开始处理」→ 按提示逐步审核 → 合成与导出。
 
-流星时间背景默认优先使用 GPU（`cuda`）。CUDA 依赖仍按需安装：在后端执行 `uv sync --extra cuda`，安装后无需额外切换参数；未安装、设备或显存不可用时自动回退 CPU，也可在高级参数中显式选择 `cpu`。已有缓存的指定帧可用 `python scripts/benchmark_meteors.py --project <项目目录> --cuda` 做只读对照。
+流星时间背景、天空 / 地景堆栈合并默认优先使用 GPU（`cuda`）。CUDA 依赖仍按需安装：在后端执行 `uv sync --extra cuda`，安装后无需额外切换参数；未安装、设备或显存不可用时自动回退 CPU，也可在高级参数中显式选择 `cpu`。已有缓存的指定帧可用 `python scripts/benchmark_meteors.py --project <项目目录> --cuda` 做只读对照；`python scripts/benchmark_stack.py` 对照单个合成块的合并耗时与误差。RAW 解码和星点重采样仍在 CPU 执行。
 
 天空分割默认「自动（优先 AI）」。启用本地模型时，在后端执行 `uv sync --extra cuda --extra ai`，然后 `uv run tks models install skyseg-u2net`（约 176 MB，校验后保存在用户数据目录，不上传照片）。已安装时每项目至多推理三张代理图，默认 GPU、不可用用 CPU 模型；未安装时继续经典分割，也可在参数中显式选择。安装状态与权重版本会令分割及下游缓存失效。首次实拍对照见 [S6 初步评测](docs/acceptance/S6-sky.md)，广泛夜景精度仍待验证。
 

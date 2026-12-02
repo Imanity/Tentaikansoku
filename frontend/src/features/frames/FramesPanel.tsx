@@ -26,13 +26,14 @@ import { useTranslation } from 'react-i18next';
 
 import { useSetSources, useSources } from '@/api/queries';
 import { withToken } from '@/api/token';
-import type { FrameEntry, FrameList } from '@/api/types';
+import type { FrameEntry, FrameList, StepInfo } from '@/api/types';
 import { FilePickerModal } from '@/features/fs/FilePickerModal';
 
 import { CalibrationButton } from './CalibrationButton';
 import { errorMessage } from '@/i18n';
 import { formatBytes } from '@/lib/format';
 import { readLocal, writeLocal } from '@/lib/storage';
+import { useEventStore } from '@/stores/eventStore';
 
 import classes from './FramesPanel.module.css';
 import { effectiveReference, flagLabels } from './frameModel';
@@ -46,6 +47,7 @@ interface FramesPanelProps {
   selected: string | null;
   onSelect: (frameId: string) => void;
   running: boolean;
+  steps?: StepInfo[];
 }
 
 /** 左栏：源文件夹 + 帧缩略图网格（状态角标：剔除 / 基准帧 / 可疑）。 */
@@ -56,10 +58,12 @@ export function FramesPanel({
   selected,
   onSelect,
   running,
+  steps = [],
 }: FramesPanelProps) {
   const { t } = useTranslation();
   const sources = useSources(projectId);
   const setSources = useSetSources(projectId);
+  const metrics = useEventStore((s) => s.metrics);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [preferRaw, setPreferRaw] = useState(() => readLocal(PREFER_RAW_KEY) !== 'false');
 
@@ -98,6 +102,18 @@ export function FramesPanel({
           </Text>
         )}
       </Group>
+
+      {steps.map((step) => {
+        const count = metrics[step.id]?.frames_stacked;
+        const key = step.operator === 'stack_sky' ? 'frames.stackedSky' : 'frames.stackedGround';
+        return (step.operator === 'stack_sky' || step.operator === 'stack_ground') &&
+          (step.status === 'done' || step.status === 'cached') &&
+          count !== undefined ? (
+          <Text key={step.id} size="xs" c="dimmed">
+            {t(key, { count })}
+          </Text>
+        ) : null;
+      })}
 
       {hasSources ? (
         <Group gap={6} wrap="nowrap" justify="space-between">

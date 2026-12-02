@@ -104,6 +104,9 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   }
   await waitAllDone(request, pid);
 
+  await expect(page.getByText(/^天空实际堆栈：\d+ 帧$/)).toBeVisible();
+  await expect(page.getByText(/^地景实际堆栈：\d+ 帧$/)).toBeVisible();
+
   // ② 检查：检查卡显示自动结果（可选步骤，不计入主路径点击）
   await page.getByText('检查', { exact: true }).click();
   await expect(page.getByText('天空蒙版')).toBeVisible();
@@ -180,6 +183,10 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
     'ground',
   ];
   for (const step of upstream) expect(final.get(step)).toBe('cached');
+  // 重新打开时从持久化事件恢复真实计数，而不是把已选帧数当作堆栈数。
+  await page.reload();
+  await expect(page.getByText(/^天空实际堆栈：\d+ 帧$/)).toBeVisible();
+  await expect(page.getByText(/^地景实际堆栈：\d+ 帧$/)).toBeVisible();
   expect(final.get('compose')).toBe('done');
   expect(final.get('gradient')).toBe('done');
   expect(final.get('stars')).toBe('done');

@@ -174,6 +174,7 @@ class StepContext:
         max_parallel: int | None = None,
         on_result: Callable[[int, R], None] | None = None,
         progress_range: tuple[float, float] | None = None,
+        in_process: bool = False,
         **kwargs: Any,
     ) -> list[R]:
         total = len(items)
@@ -188,7 +189,7 @@ class StepContext:
             self.progress(current, count, label, fraction=fraction)
 
         report(0, total)
-        if self._pool is None:
+        if self._pool is None or in_process:
             return self._map_serial(fn, items, kwargs, on_result, report)
         limit = min(total, self._parallelism * 2)
         if max_parallel is not None:

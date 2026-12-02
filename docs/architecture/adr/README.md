@@ -17,6 +17,7 @@
 | [0011](0011-whole-night-meteors.md) | 整夜流星合成：按时间预测对齐、堆栈与流星分开选帧、在各帧坐标中检测流星 | 已采纳 | 2026-12-01 |
 | [0012](0012-optional-cuda-meteor-background.md) | 流星时间背景的可选 CUDA 后端、显存预算与 CPU 回退 | 已采纳（试验） | 2026-12-02 |
 | [0013](0013-local-ai-sky-segmentation.md) | 本地天空模型、时序融合、默认 GPU / CPU 回退及模型缓存身份 | 已采纳（初步评测） | 2026-12-02 |
+| [0014](0014-cuda-stack-execution.md) | 分块堆栈复用单一 CUDA context、显存预算与 CPU 回退 | 已采纳 | 2026-12-02 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 

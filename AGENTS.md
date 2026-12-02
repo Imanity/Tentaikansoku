@@ -111,8 +111,8 @@ Tentaikansoku/
 ./scripts/dev.ps1
 
 # 后端（backend/ 下）
-uv sync                        # 安装依赖（可选 CUDA 时间背景：uv sync --extra cuda）
-uv sync --extra cuda --extra ai # 可选：CUDA 时间背景 + 本地天空模型运行库
+uv sync                        # 安装依赖（可选 CUDA 时间背景 / 堆栈：uv sync --extra cuda）
+uv sync --extra cuda --extra ai # 可选：CUDA 时间背景 / 堆栈 + 本地天空模型运行库
 uv run tks models install skyseg-u2net # 下载 / 校验固定版本天空模型（约 176 MB）
 uv run tks serve --reload      # API: http://127.0.0.1:8765（单独启动时需设置 TKS_TOKEN 或看日志里的令牌）
 uv run pytest                  # 测试（含真实进程池用例，约 10 秒）

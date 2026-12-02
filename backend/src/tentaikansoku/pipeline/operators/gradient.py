@@ -93,12 +93,12 @@ class GradientParams(BaseModel):
         json_schema_extra={"x-ui": {"widget": "slider", "step": 0.25}},
     )
     horizon_band: float = Field(
-        0.02,
+        0.0,
         ge=0.0,
         le=0.1,
         title="地平线以下的过渡带",
-        description="光害在大气中、位于远山之前：天空蒙版以下这段距离（占画面高度的比例）内继续减去背景，"
-        "按距离递减，避免地平线出现亮边。0 表示只校正天空。",
+        description="默认 0，只校正天空，保留山沿与地景亮度。仅确认远山被雾气或光害照亮时手动增大："
+        "在蒙版以下这段距离（占画面高度的比例）内按距离递减地减去背景；过大会压暗山沿。",
         json_schema_extra={"x-ui": {"widget": "slider", "step": 0.005}},
     )
     smoothness: float = Field(
@@ -113,7 +113,7 @@ class GradientParams(BaseModel):
 
 class GradientRemoveOperator(Operator[GradientParams]):
     id: ClassVar[str] = "gradient_remove"
-    version: ClassVar[int] = 2  # M5：排除区域笔刷
+    version: ClassVar[int] = 3  # 默认只校正天空，避免在地景上制造黑晕
     title: ClassVar[str] = "去除背景梯度"
     description: ClassVar[str] = (
         "在天空区域网格取样，剔除银河等亮结构后拟合低频背景（光污染、天光、残余暗角），"

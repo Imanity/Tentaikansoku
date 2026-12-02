@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -61,45 +61,44 @@ def quality_weights(
     return out
 
 
-def _median(data: Float32Array) -> Float32Array:
+def _median(data: Any, xp: Any) -> Any:
     """沿轴 0 的中值，忽略 NaN；全为 NaN 时结果为 NaN。"""
-    ordered = np.sort(data, axis=0)
-    n = np.sum(~np.isnan(data), axis=0)
-    lo = np.clip((n - 1) // 2, 0, None)[None]
-    hi = np.clip(n // 2, 0, None)[None]
-    med = 0.5 * (np.take_along_axis(ordered, lo, 0)[0] + np.take_along_axis(ordered, hi, 0)[0])
-    return np.where(n > 0, med, np.nan).astype(np.float32)
+    ordered = xp.sort(data, axis=0)
+    n = xp.sum(~xp.isnan(data), axis=0)
+    lo = xp.clip((n - 1) // 2, 0, None)[None]
+    hi = xp.clip(n // 2, 0, None)[None]
+    med = 0.5 * (xp.take_along_axis(ordered, lo, 0)[0] + xp.take_along_axis(ordered, hi, 0)[0])
+    return xp.where(n > 0, med, xp.nan).astype(xp.float32)
 
 
-def _sigma_clip(
-    data: Float32Array, kappa: float, iterations: int, winsorized: bool
-) -> Float32Array:
+def _sigma_clip(data: Any, kappa: float, iterations: int, winsorized: bool, xp: Any) -> Any:
     work = data.copy()
     for _ in range(iterations):
-        med = _median(work)
+        med = _median(work, xp)
         if winsorized:
-            sigma = np.nanstd(work, axis=0)
+            sigma = xp.nanstd(work, axis=0)
             for _ in range(3):  # 截尾估计 σ：极端值拉回到 med ± 1.5σ 再求标准差
                 lo, hi = med - _WINSOR_LIMIT * sigma, med + _WINSOR_LIMIT * sigma
-                sigma = _WINSOR_CORRECTION * np.nanstd(np.clip(work, lo, hi), axis=0)
+                sigma = _WINSOR_CORRECTION * xp.nanstd(xp.clip(work, lo, hi), axis=0)
         else:
-            sigma = np.nanstd(work, axis=0)
-        sigma = np.maximum(sigma, _MIN_SIGMA)
-        reject = np.abs(work - med) > kappa * sigma
+            sigma = xp.nanstd(work, axis=0)
+        sigma = xp.maximum(sigma, _MIN_SIGMA)
+        reject = xp.abs(work - med) > kappa * sigma
         if not reject.any():
             break
-        work[reject] = np.nan
+        work[reject] = xp.nan
     return work
 
 
-def combine(
-    data: Float32Array,
+def _combine_backend(
+    data: Any,
     method: StackMethod = "auto",
     *,
     kappa: float = 2.5,
     iterations: int = 3,
     weights: npt.ArrayLike | None = None,
-) -> tuple[Float32Array, npt.NDArray[np.uint16]]:
+    xp: Any,
+) -> tuple[Any, Any]:
     """合并多帧。
 
     Args:
@@ -118,22 +117,41 @@ def combine(
         warnings.simplefilter("ignore", category=RuntimeWarning)  # 全 NaN 的像素
         if resolved == "median":
             used = data
-            result = _median(data)
+            result = _median(data, xp)
         else:
             if resolved == "kappa_sigma":
-                used = _sigma_clip(data, kappa, iterations, winsorized=False)
+                used = _sigma_clip(data, kappa, iterations, winsorized=False, xp=xp)
             elif resolved == "winsorized_sigma":
-                used = _sigma_clip(data, kappa, iterations, winsorized=True)
+                used = _sigma_clip(data, kappa, iterations, winsorized=True, xp=xp)
             else:
                 used = data
             if weights is None:
-                result = np.nanmean(used, axis=0).astype(np.float32)
+                result = xp.nanmean(used, axis=0).astype(xp.float32)
             else:
-                w = np.asarray(weights, dtype=np.float32).reshape(-1, *([1] * (used.ndim - 1)))
-                valid = ~np.isnan(used)
-                total = np.sum(np.where(valid, w, 0.0), axis=0)
-                summed = np.sum(np.where(valid, used * w, 0.0), axis=0)
-                result = np.where(total > 0, summed / np.maximum(total, 1e-12), np.nan)
-                result = result.astype(np.float32)
-    count = np.sum(~np.isnan(used), axis=0).min(axis=-1).astype(np.uint16)
-    return np.nan_to_num(result, nan=0.0).astype(np.float32, copy=False), count
+                w = xp.asarray(weights, dtype=xp.float32).reshape(-1, *([1] * (used.ndim - 1)))
+                valid = ~xp.isnan(used)
+                total = xp.sum(xp.where(valid, w, 0.0), axis=0)
+                summed = xp.sum(xp.where(valid, used * w, 0.0), axis=0)
+                result = xp.where(total > 0, summed / xp.maximum(total, 1e-12), xp.nan)
+                result = result.astype(xp.float32)
+    count = xp.sum(~xp.isnan(used), axis=0).min(axis=-1).astype(xp.uint16)
+    return xp.nan_to_num(result, nan=0.0).astype(xp.float32, copy=False), count
+
+
+def combine(
+    data: Float32Array,
+    method: StackMethod = "auto",
+    *,
+    kappa: float = 2.5,
+    iterations: int = 3,
+    weights: npt.ArrayLike | None = None,
+) -> tuple[Float32Array, npt.NDArray[np.uint16]]:
+    """CPU 合并 ``(N, h, w, C) float32`` 帧；NaN 无效，返回线性 RGB 与 uint16 覆盖数。
+
+    method 按帧数自动选择；kappa 为裁剪阈值，iterations 为最多轮数。
+    weights 为可选的逐帧权重（仅用于裁剪后的平均，中值不加权）。
+    """
+    result, count = _combine_backend(
+        data, method, kappa=kappa, iterations=iterations, weights=weights, xp=np
+    )
+    return np.asarray(result, dtype=np.float32), np.asarray(count, dtype=np.uint16)
