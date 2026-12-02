@@ -157,7 +157,7 @@ def _on_segment(s: Streak, seg: tuple[float, float, float, float]) -> bool:
 
 def test_meteor_recall_and_misclassification_on_synthetic_sequences() -> None:
     meteors_found = meteors = others_as_meteor = others = 0
-    for seed in (0, 1, 3):
+    for seed in (0, 1, 2, 3, 4, 5):
         transients, streaks, kinds = _detect(seed)
         for t in transients:
             for frame, seg in zip(t.frames, t.segments, strict=True):

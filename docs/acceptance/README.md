@@ -9,6 +9,7 @@
 | M5 后处理增强 | [M5.md](M5.md) | [M5/](M5/) |
 | 250 帧专项流程 / 性能 / 画质 | [dark500-2026-12-02.md](dark500-2026-12-02.md) | [dark500-2026-12-02/](dark500-2026-12-02/) |
 | 250 帧 GPU 堆栈 / 后处理优化 | [dark500-optimization.md](dark500-optimization.md) | [dark500-optimization/](dark500-optimization/) |
+| 流星识别：误判 / 拆段与耗时回归 | [meteor-optimization-2026-12-02.md](meteor-optimization-2026-12-02.md) | [meteor-optimization-2026-12-02/](meteor-optimization-2026-12-02/) |
 
 ## 截图内容
 

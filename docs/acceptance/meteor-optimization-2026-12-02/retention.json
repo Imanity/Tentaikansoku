@@ -1,0 +1,187 @@
+{
+  "original_default_accepted": 54,
+  "confirmed_persistent_negatives": 9,
+  "weak_broad_for_review": 1,
+  "other_original_default_segments": 44,
+  "retained_segments": 44,
+  "unique_new_default_candidates": 42,
+  "unmatched_ids": [],
+  "matches": [
+    {
+      "old": "4311d6639b63",
+      "new": "4311d6639b63"
+    },
+    {
+      "old": "c6986731bd39",
+      "new": "c6986731bd39"
+    },
+    {
+      "old": "4d743d66174e",
+      "new": "4d743d66174e"
+    },
+    {
+      "old": "80d39900ff4b",
+      "new": "80d39900ff4b"
+    },
+    {
+      "old": "96fbd6ef79b8",
+      "new": "96fbd6ef79b8"
+    },
+    {
+      "old": "0541cfa1a34f",
+      "new": "0541cfa1a34f"
+    },
+    {
+      "old": "02fbacb52155",
+      "new": "02fbacb52155"
+    },
+    {
+      "old": "b18d25e1eb8a",
+      "new": "b18d25e1eb8a"
+    },
+    {
+      "old": "293066662c25",
+      "new": "293066662c25"
+    },
+    {
+      "old": "d1de16d2ca0b",
+      "new": "d1de16d2ca0b"
+    },
+    {
+      "old": "28cbe01e0921",
+      "new": "28cbe01e0921"
+    },
+    {
+      "old": "8988b96f392c",
+      "new": "8988b96f392c"
+    },
+    {
+      "old": "0edac7228ece",
+      "new": "0edac7228ece"
+    },
+    {
+      "old": "41c98c584ab7",
+      "new": "41c98c584ab7"
+    },
+    {
+      "old": "c61d908cc216",
+      "new": "c61d908cc216"
+    },
+    {
+      "old": "d37295400efa",
+      "new": "d37295400efa"
+    },
+    {
+      "old": "72c840f7765d",
+      "new": "6955bbd4ad48"
+    },
+    {
+      "old": "06903d6a124b",
+      "new": "06903d6a124b"
+    },
+    {
+      "old": "6f4a7e9151c4",
+      "new": "6f4a7e9151c4"
+    },
+    {
+      "old": "cf7e71839abc",
+      "new": "cf7e71839abc"
+    },
+    {
+      "old": "cc5b3ea04b5e",
+      "new": "cc5b3ea04b5e"
+    },
+    {
+      "old": "ad82d8fe7a2f",
+      "new": "ad82d8fe7a2f"
+    },
+    {
+      "old": "6265ad941a0b",
+      "new": "6265ad941a0b"
+    },
+    {
+      "old": "85175ef979ef",
+      "new": "85175ef979ef"
+    },
+    {
+      "old": "23307ab929b2",
+      "new": "23307ab929b2"
+    },
+    {
+      "old": "a113d5ea3c4a",
+      "new": "a113d5ea3c4a"
+    },
+    {
+      "old": "c78607480f8b",
+      "new": "c78607480f8b"
+    },
+    {
+      "old": "f0f91d355d1a",
+      "new": "f0f91d355d1a"
+    },
+    {
+      "old": "b8a084405974",
+      "new": "b8a084405974"
+    },
+    {
+      "old": "ccf773655285",
+      "new": "ccf773655285"
+    },
+    {
+      "old": "f8bd4a22b5df",
+      "new": "f8bd4a22b5df"
+    },
+    {
+      "old": "8e0a89d24dd4",
+      "new": "8e0a89d24dd4"
+    },
+    {
+      "old": "77cbe3239b05",
+      "new": "77cbe3239b05"
+    },
+    {
+      "old": "a3fe77b3fa11",
+      "new": "b4b90614cb42"
+    },
+    {
+      "old": "b7dff020da00",
+      "new": "b4b90614cb42"
+    },
+    {
+      "old": "3ff9d2eac62a",
+      "new": "29a7cd9be2f7"
+    },
+    {
+      "old": "19c4ddf0af13",
+      "new": "29a7cd9be2f7"
+    },
+    {
+      "old": "bb8a68e55253",
+      "new": "bb8a68e55253"
+    },
+    {
+      "old": "533eabbaf53c",
+      "new": "533eabbaf53c"
+    },
+    {
+      "old": "010012a46602",
+      "new": "010012a46602"
+    },
+    {
+      "old": "46b2594f5fe6",
+      "new": "46b2594f5fe6"
+    },
+    {
+      "old": "7d5c39b9eb83",
+      "new": "7d5c39b9eb83"
+    },
+    {
+      "old": "437e8d7af42d",
+      "new": "437e8d7af42d"
+    },
+    {
+      "old": "a0767f68628e",
+      "new": "a0767f68628e"
+    }
+  ]
+}

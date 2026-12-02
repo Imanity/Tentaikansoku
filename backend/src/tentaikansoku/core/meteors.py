@@ -288,6 +288,11 @@ def _pieces(
     return out
 
 
+def _angle_limit(length: float, width: float, base_degrees: float) -> float:
+    """短线的端点定位误差会放大方向误差；长线保留原阈值，最大仅放宽到 12°。"""
+    return max(math.radians(base_degrees), min(math.radians(12), math.atan2(1.5 * width, length)))
+
+
 def _mergeable(a: _Piece, b: _Piece, max_gap: float) -> bool:
     """方向一致、垂直偏移小、沿轴间隙小的两段属于同一条线（流星碎段、飞机频闪点）。"""
     cos = abs(a.ux * b.ux + a.uy * b.uy)
@@ -297,15 +302,37 @@ def _mergeable(a: _Piece, b: _Piece, max_gap: float) -> bool:
     if longer.length < _ANCHOR_MIN_LENGTH or longer.length < _ANCHOR_ELONGATION * longer.width:
         return False
     # 短碎段（如频闪点）方向不可靠，只看它是否落在长段的延长线上
-    if other.length >= 6 and cos < math.cos(math.radians(6)):
-        return False
+    uncertain = other.length >= 6 and cos < math.cos(math.radians(6))
+    if uncertain:
+        limit = _angle_limit(other.length, max(a.width, b.width), 6)
+        if cos < math.cos(limit):
+            return False
+        # 仅连接几乎首尾相接的短碎段，不能借放宽角度跨越大缺口。
+        endpoint_gap = min(
+            math.hypot(
+                a.cx + sa * a.length / 2 * a.ux - b.cx - sb * b.length / 2 * b.ux,
+                a.cy + sa * a.length / 2 * a.uy - b.cy - sb * b.length / 2 * b.uy,
+            )
+            for sa in (-1, 1)
+            for sb in (-1, 1)
+        )
+        if endpoint_gap > max(3.0, 0.5 * longer.width):
+            return False
     dx, dy = other.cx - longer.cx, other.cy - longer.cy
     perp = abs(-dx * longer.uy + dy * longer.ux)
     if perp > max(3.0, 0.75 * longer.width):
         return False
     along = abs(dx * longer.ux + dy * longer.uy)
     gap = along - (longer.length + other.length) / 2
-    return gap <= max_gap
+    if gap > max_gap:
+        return False
+    if uncertain:
+        merged = _piece(
+            np.concatenate([a.xs, b.xs]), np.concatenate([a.ys, b.ys]), np.concatenate([a.w, b.w])
+        )
+        if merged.width > max(1.25 * longer.width, longer.width + 1):
+            return False
+    return True
 
 
 def _possible_pairs(
@@ -320,15 +347,19 @@ def _possible_pairs(
     dx, dy = b[..., 0] - a[..., 0], b[..., 1] - a[..., 1]
     # 粗筛略放宽边界，最终仍用原标量判据，避免浮点舍入改变临界配对。
     eps = 1e-10
+    angle = np.maximum(
+        math.radians(6),
+        np.minimum(
+            math.radians(12),
+            np.arctan2(1.5 * np.maximum(a[..., 5], b[..., 5]), np.minimum(a[..., 4], b[..., 4])),
+        ),
+    )
     return np.asarray(
         (length >= _ANCHOR_MIN_LENGTH - eps)
         & (length >= _ANCHOR_ELONGATION * width - eps)
         & (
             (np.minimum(a[..., 4], b[..., 4]) < 6 + eps)
-            | (
-                np.abs(a[..., 2] * b[..., 2] + a[..., 3] * b[..., 3])
-                >= math.cos(math.radians(6)) - eps
-            )
+            | (np.abs(a[..., 2] * b[..., 2] + a[..., 3] * b[..., 3]) >= np.cos(angle) - eps)
         )
         & (np.abs(-dx * uy + dy * ux) <= np.maximum(3.0, 0.75 * width) + eps)
         & (np.abs(dx * ux + dy * uy) <= (a[..., 4] + b[..., 4]) / 2 + max_gap + eps),
@@ -670,10 +701,15 @@ def associate(
     return out
 
 
-def _collinear(a: Streak, b: Streak, tolerance: float) -> bool:
+def _collinear(a: Streak, b: Streak, tolerance: float, *, uncertain: bool = False) -> bool:
     """``b`` 的两个端点都在 ``a`` 所在直线附近，且方向一致。"""
     da = abs(a.angle - b.angle)
-    if min(da, math.pi - da) > math.radians(4):
+    limit = (
+        _angle_limit(min(a.length, b.length), max(a.width, b.width), 4)
+        if uncertain
+        else math.radians(4)
+    )
+    if min(da, math.pi - da) > limit:
         return False
     ux, uy = (a.x1 - a.x0) / max(a.length, 1e-9), (a.y1 - a.y0) / max(a.length, 1e-9)
     return all(
@@ -709,9 +745,10 @@ def _attach_to_tracks(
             if not min(frames) - max_frame_gap <= s.frame <= max(frames) + max_frame_gap:
                 continue
             nearest = min(track, key=lambda m: abs(streaks[m].frame - s.frame))
-            if _collinear(streaks[nearest], s, 2 * tolerance) and _on_schedule(
-                [streaks[m] for m in track], streaks[nearest], s
-            ):
+            # 至少三帧的既有轨迹才允许短线方向不确定；不从一对模糊候选扩张轨迹。
+            if _collinear(
+                streaks[nearest], s, 2 * tolerance, uncertain=len(set(frames)) >= 3
+            ) and _on_schedule([streaks[m] for m in track], streaks[nearest], s):
                 parent[i] = find(track[0])
                 break
 
@@ -787,10 +824,16 @@ def classify(
 ) -> list[Classification]:
     """规则分类（v1）。
 
-    - 跨帧轨迹：频闪 → 飞机，否则卫星；
+    - 跨帧轨迹：轨迹中任一段频闪 → 飞机，否则卫星；
     - 单帧：频闪 → 飞机；两侧也是成片亮残差 → 其他（云边、光晕）；两端不渐暗、亮度均匀且较长
       → 卫星（可能只拍到一帧）；其余细长线 → 流星。
     """
+    blinking_tracks: set[int] = set()
+    for s, track in zip(streaks, tracks, strict=True):
+        if check_cancelled is not None:
+            check_cancelled()
+        if track is not None and _blinking(s.profile):
+            blinking_tracks.add(track)
     out: list[Classification] = []
     for s, track in zip(streaks, tracks, strict=True):
         if check_cancelled is not None:
@@ -799,9 +842,19 @@ def classify(
         taper = _taper(s.profile)
         flat = _flatness(s.profile)
         if track is not None:
-            kind: MeteorClass = "plane" if blink else "satellite"
+            kind: MeteorClass = "plane" if track in blinking_tracks else "satellite"
             out.append(
-                Classification(kind, 0.9, track, ("跨帧轨迹", "频闪" if blink else "亮度均匀"))
+                Classification(
+                    kind,
+                    0.9,
+                    track,
+                    (
+                        "跨帧轨迹",
+                        "meteors.reasons.trackBlink"
+                        if kind == "plane"
+                        else "meteors.reasons.persistentMotion",
+                    ),
+                )
             )
             continue
         if blink:
@@ -826,12 +879,21 @@ def classify(
             + 0.15 * min(s.peak_snr / 20.0, 1.0)
             + 0.2 * long_enough
         )
+        uncertain = (
+            s.snr < 5 and s.width > 0.75 * max(6, 0.004 * image_width) and s.length < 12 * s.width
+        )
+        if uncertain:
+            confidence = min(confidence, 0.65)
         out.append(
             Classification(
                 "meteor",
                 round(min(confidence, 0.99), 3),
                 None,
-                ("单帧", "两端渐暗" if taper >= 0.3 else ""),
+                (
+                    "单帧",
+                    "两端渐暗" if taper >= 0.3 else "",
+                    "meteors.reasons.weakBroad" if uncertain else "",
+                ),
             )
         )
     return out

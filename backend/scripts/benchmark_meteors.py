@@ -13,6 +13,7 @@ import json
 import sqlite3
 import tempfile
 import time
+from collections import Counter
 from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
@@ -22,10 +23,11 @@ import numpy as np
 
 from tentaikansoku.core.errors import AccelerationUnavailableError
 from tentaikansoku.core.gpu import temporal_background_cuda
-from tentaikansoku.core.meteors import DetectParams
+from tentaikansoku.core.meteors import DetectParams, associate, classify
 from tentaikansoku.pipeline.alignment import TransformSet
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames
+from tentaikansoku.pipeline.meteors import MeteorCandidates, MeteorFeatures
 from tentaikansoku.pipeline.operators.meteor_detect import detect_frame
 from tentaikansoku.pipeline.segmentation import SkyMask
 
@@ -47,10 +49,16 @@ def main() -> None:
     parser.add_argument("--frame", type=int, default=-1, help="可用帧中的序号，默认末帧")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--cuda", action="store_true")
+    parser.add_argument(
+        "--replay", action="store_true", help="仅复测已缓存数值特征的关联 / 分类，不重新检测图像"
+    )
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be positive")
     root = args.project.resolve()
+    if args.replay:
+        replay(root, args.repeat)
+        return
     with closing(sqlite3.connect((root / "project.db").as_uri() + "?mode=ro", uri=True)) as conn:
         index = _artifact(root, conn, "ingest", FrameIndex)
         proxies = _artifact(root, conn, "decode", ProxyFrames)
@@ -133,6 +141,33 @@ def main() -> None:
                     ),
                     flush=True,
                 )
+
+
+def replay(root: Path, repeats: int) -> None:
+    """只读新版本中间特征，单独计时关联 / 分类；不把它当作完整识别耗时。"""
+    with closing(sqlite3.connect((root / "project.db").as_uri() + "?mode=ro", uri=True)) as conn:
+        candidates = _artifact(root, conn, "meteors", MeteorCandidates)
+    if candidates.features_file is None:
+        raise ValueError("旧缓存没有中间特征，请先使用新版流星识别计算一次")
+    features = MeteorFeatures.model_validate_json(
+        candidates.path(candidates.features_file).read_text(encoding="utf-8")
+    )
+    for repeat in range(repeats):
+        start = time.perf_counter()
+        tracks = associate(features.streaks, tolerance=features.association_tolerance)
+        classes = classify(features.streaks, tracks, image_width=features.proxy_width)
+        print(
+            json.dumps(
+                {
+                    "mode": "association_classification_replay",
+                    "repeat": repeat,
+                    "elapsed_s": time.perf_counter() - start,
+                    "candidates": len(classes),
+                    "classes": dict(Counter(c.kind for c in classes)),
+                }
+            ),
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

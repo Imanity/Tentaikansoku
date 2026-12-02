@@ -50,4 +50,6 @@ cd frontend; pnpm install; cd ..
 
 天空分割默认「自动（优先 AI）」。启用本地模型时，在后端执行 `uv sync --extra cuda --extra ai`，然后 `uv run tks models install skyseg-u2net`（约 176 MB，校验后保存在用户数据目录，不上传照片）。已安装时每项目至多推理三张代理图，默认 GPU、不可用用 CPU 模型；未安装时继续经典分割，也可在参数中显式选择。安装状态与权重版本会令分割及下游缓存失效。首次实拍对照见 [S6 初步评测](docs/acceptance/S6-sky.md)，广泛夜景精度仍待验证。
 
+新版流星识别保存数值特征后，可用 `python scripts/benchmark_meteors.py --project <项目目录> --replay` 只读复测跨帧关联与分类，不重新读图；这不替代完整图像检测计时。实拍误判 / 拆段改进与限制见 [流星优化回归](docs/acceptance/meteor-optimization-2026-12-02.md)。
+
 开发命令、目录结构与约定见 [AGENTS.md](AGENTS.md)。

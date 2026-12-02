@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tentaikansoku.core.align.transform import RotationTransform
+from tentaikansoku.pipeline.meteors import MeteorCandidates, MeteorFeatures
 from tentaikansoku.testing.files import SyntheticExif, write_synthetic_jpeg
 from tentaikansoku.testing.synthetic import (
     RenderOptions,
@@ -111,6 +113,18 @@ def test_meteors_are_rejected_from_stack_and_pasted(
     assert listing["fresh"]
     assert listing["frames_checked"] == N
     candidates = listing["candidates"]
+    steps = client.get(f"/api/projects/{pid}").json()["steps"]
+    meteor_step = next(step for step in steps if step["id"] == "meteors")
+    folder = root / "cache" / "artifacts" / meteor_step["cache_key"]
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    artifact = MeteorCandidates.model_validate(manifest["outputs"]["candidates"]["data"])
+    assert artifact.features_file is not None
+    features = MeteorFeatures.model_validate_json(
+        (folder / artifact.features_file).read_text(encoding="utf-8")
+    )
+    assert len(features.streaks) == len(candidates)
+    assert features.proxy_width == 640
+    assert features.association_tolerance > 0
     progress = [
         e["payload"]
         for e in client.get(f"/api/projects/{pid}/events").json()

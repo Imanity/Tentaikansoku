@@ -223,7 +223,10 @@ interface MeteorTileProps {
 function MeteorTile({ candidate: c, active, ready, onSelect, onOpen, onDecide }: MeteorTileProps) {
   const { t } = useTranslation();
   const state = stateOf(c);
-  const reasons = (c.reasons ?? []).join(' · ');
+  // 新理由使用 i18n key；旧产物的中文理由继续原样显示。
+  const reasons = (c.reasons ?? [])
+    .map((reason) => t(reason, { defaultValue: reason }))
+    .join(' · ');
   return (
     <div
       data-id={c.id}

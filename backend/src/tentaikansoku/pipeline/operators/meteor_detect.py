@@ -38,7 +38,12 @@ from tentaikansoku.pipeline.alignment import (
 )
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import FrameIndex, ProxyFrames
-from tentaikansoku.pipeline.meteors import MeteorCandidate, MeteorCandidates, candidate_id
+from tentaikansoku.pipeline.meteors import (
+    MeteorCandidate,
+    MeteorCandidates,
+    MeteorFeatures,
+    candidate_id,
+)
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
 from tentaikansoku.pipeline.segmentation import SkyMask
 
@@ -220,7 +225,7 @@ def frame_drift(
 
 class MeteorDetectOperator(Operator[MeteorParams]):
     id: ClassVar[str] = "meteor_detect"
-    version: ClassVar[int] = 4  # 默认 CUDA 背景计算，不可用时回退 CPU
+    version: ClassVar[int] = 5  # 短线方向不确定度、同轨迹频闪、弱宽线审核与特征复测
     title: ClassVar[str] = "流星识别"
     description: ClassVar[str] = (
         "在对齐后的帧上找出流星、飞机、卫星等线状瞬态目标并分类。全部候选都不进入天空堆栈；"
@@ -305,8 +310,17 @@ class MeteorDetectOperator(Operator[MeteorParams]):
         streaks = [s for frame_streaks in per_frame for s in frame_streaks]
         # 各线段在自己帧的坐标中；相邻帧之间星空只移动 drift 像素，关联时放宽相应的容差
         tolerance = max(4.0, 0.002 * pw) + 2.0 * drift
+        # 只保存数值特征，不保存原图、本机路径或审核标签，后续可单独复测关联与分类。
+        (ctx.workdir / "streaks.json").write_text(
+            MeteorFeatures(
+                proxy_width=pw, proxy_height=ph, association_tolerance=tolerance, streaks=streaks
+            ).model_dump_json(),
+            encoding="utf-8",
+        )
         ctx.progress(0, 1, "关联跨帧轨迹", fraction=0.85)
         tracks = associate(streaks, tolerance=tolerance, check_cancelled=ctx.check_cancelled)
+        ctx.metric("tracks_found", len({track for track in tracks if track is not None}))
+        ctx.metric("tracked_candidates", sum(track is not None for track in tracks))
         ctx.progress(0, 1, "分类流星候选", fraction=0.88)
         classes = classify(streaks, tracks, image_width=pw, check_cancelled=ctx.check_cancelled)
         candidates: list[MeteorCandidate] = []
@@ -341,6 +355,7 @@ class MeteorDetectOperator(Operator[MeteorParams]):
                 height=transforms.height,
                 frames_checked=len(usable),
                 candidates=candidates,
+                features_file="streaks.json",
             )
         }
 

@@ -173,6 +173,11 @@ const zhCN = {
   },
   meteors: {
     title: '流星候选',
+    reasons: {
+      trackBlink: '同轨迹有频闪',
+      persistentMotion: '持续移动',
+      weakBroad: '信号较弱且线宽较大，需审核',
+    },
     empty: '流星识别完成后在此显示候选',
     none: '没有此类候选',
     stale: '参数或帧已变化，重新运行后更新',

@@ -178,6 +178,11 @@ const en: Messages = {
   },
   meteors: {
     title: 'Meteor candidates',
+    reasons: {
+      trackBlink: 'Blinking detected on this track',
+      persistentMotion: 'Persistent motion',
+      weakBroad: 'Weak signal and broad line; review required',
+    },
     empty: 'Candidates appear here after meteor detection',
     none: 'No candidates of this kind',
     stale: 'Parameters or frames changed; run again to update',

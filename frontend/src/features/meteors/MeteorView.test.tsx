@@ -66,4 +66,16 @@ describe('MeteorView', () => {
     renderWithProviders(<MeteorView projectId="p" onSelectFrame={vi.fn()} />);
     expect(screen.getByText('画面外')).toBeInTheDocument();
   });
+
+  it('translates reason keys while retaining legacy reason text', async () => {
+    meteors = {
+      ...meteors,
+      candidates: [candidate('a', { reasons: ['单帧', 'meteors.reasons.weakBroad'] })],
+    };
+    renderWithProviders(<MeteorView projectId="p" onSelectFrame={vi.fn()} />);
+    await userEvent.hover(screen.getByText('流星', { exact: true }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      '单帧 · 信号较弱且线宽较大，需审核',
+    );
+  });
 });

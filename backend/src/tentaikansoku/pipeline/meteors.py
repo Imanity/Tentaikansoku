@@ -8,12 +8,23 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from tentaikansoku.core.meteors import Streak
 from tentaikansoku.pipeline.artifacts import Artifact, register_artifact
 from tentaikansoku.storage.project_file import MeteorDecision
 
 MeteorKind = Literal["meteor", "plane", "satellite", "other"]
 RejectSegment = tuple[float, float, float, float, float]
 """``(x0, y0, x1, y1, 半宽)``，全分辨率基准帧坐标。"""
+
+
+class MeteorFeatures(BaseModel):
+    """可复测的中间数值特征；帧号是可用帧顺序，坐标为代理像素，不含源文件路径。"""
+
+    schema_version: Literal[1] = 1
+    proxy_width: int
+    proxy_height: int
+    association_tolerance: float
+    streaks: list[Streak]
 
 
 class MeteorCandidate(BaseModel):
@@ -94,6 +105,9 @@ class MeteorCandidates(Artifact):
     height: int
     frames_checked: int = Field(0, description="参与检测的帧数")
     candidates: list[MeteorCandidate] = Field(default_factory=list)
+    features_file: str | None = Field(
+        None, description="中间线特征 JSON（可用帧序号、代理坐标与剖面），供只读复测；旧缓存可为空"
+    )
 
     def rejections(self) -> dict[str, list[RejectSegment]]:
         """各帧要从天空堆栈中剔除的区域：全部候选（任何类别），与审核结果无关。"""

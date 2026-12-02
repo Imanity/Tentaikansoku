@@ -1,0 +1,16 @@
+{
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "meteor_truth": 60,
+  "meteors_detected": 60,
+  "non_meteor_frame_instances": 66,
+  "non_meteors_as_meteor": 0,
+  "unmatched_meteor_candidates": 0,
+  "duplicate_meteor_segments": 0
+}

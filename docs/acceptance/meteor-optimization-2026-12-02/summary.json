@@ -1,0 +1,169 @@
+{
+  "operator_version": 5,
+  "frames": 250,
+  "proxy": [
+    2048,
+    1365
+  ],
+  "manual_decisions": 0,
+  "baseline_counts": {
+    "meteor": 73,
+    "other": 470,
+    "satellite": 860,
+    "plane": 27
+  },
+  "updated_counts": {
+    "meteor": 63,
+    "other": 443,
+    "plane": 129,
+    "satellite": 777
+  },
+  "baseline_auto_accept": 54,
+  "updated_auto_accept": 42,
+  "confirmed_persistent_cases": [
+    {
+      "old_number": 2,
+      "old_id": "13150c4ddf7a",
+      "frame_index": 7,
+      "new_id": "13150c4ddf7a",
+      "new_kind": "satellite",
+      "auto_accept": false
+    },
+    {
+      "old_number": 12,
+      "old_id": "07ccedc4dcc4",
+      "frame_index": 93,
+      "new_id": "c7c0a5db48be",
+      "new_kind": "plane",
+      "auto_accept": false
+    },
+    {
+      "old_number": 18,
+      "old_id": "735d5a576f1b",
+      "frame_index": 119,
+      "new_id": "efc6dfae6bda",
+      "new_kind": "plane",
+      "auto_accept": false
+    },
+    {
+      "old_number": 23,
+      "old_id": "5ae4f3828bea",
+      "frame_index": 135,
+      "new_id": "5ae4f3828bea",
+      "new_kind": "satellite",
+      "auto_accept": false
+    },
+    {
+      "old_number": 31,
+      "old_id": "d9a2a558ec9d",
+      "frame_index": 164,
+      "new_id": "d9a2a558ec9d",
+      "new_kind": "satellite",
+      "auto_accept": false
+    },
+    {
+      "old_number": 33,
+      "old_id": "191cf7f6f807",
+      "frame_index": 169,
+      "new_id": "191cf7f6f807",
+      "new_kind": "satellite",
+      "auto_accept": false
+    },
+    {
+      "old_number": 37,
+      "old_id": "37ee46ee17e3",
+      "frame_index": 186,
+      "new_id": "37ee46ee17e3",
+      "new_kind": "plane",
+      "auto_accept": false
+    },
+    {
+      "old_number": 39,
+      "old_id": "0320bbfa0465",
+      "frame_index": 187,
+      "new_id": "2749ced8d078",
+      "new_kind": "plane",
+      "auto_accept": false
+    },
+    {
+      "old_number": 53,
+      "old_id": "6802075cbcaf",
+      "frame_index": 214,
+      "new_id": "953e4c1c0e9b",
+      "new_kind": "satellite",
+      "auto_accept": false
+    }
+  ],
+  "merged_cases": [
+    {
+      "old_numbers": [
+        57,
+        58
+      ],
+      "new_id": "b4b90614cb42",
+      "new_length_full_px": 646.1303705135673
+    },
+    {
+      "old_numbers": [
+        61,
+        62
+      ],
+      "new_id": "29a7cd9be2f7",
+      "new_length_full_px": 725.463046750143
+    }
+  ],
+  "weak_candidate_50": {
+    "kind": "meteor",
+    "confidence": 0.65,
+    "auto_accept": false
+  },
+  "runtime_s": 150.09273669996765,
+  "baseline_runtime_s": 148.6763534,
+  "post_detection_s": 4.245547,
+  "save_99_to_done_s": 0.010003,
+  "cached_steps": [
+    "ingest",
+    "calibrate",
+    "decode",
+    "analyze",
+    "segment",
+    "align"
+  ],
+  "progress_monotonic": true,
+  "source_500_size_mtime_unchanged": true,
+  "numeric_replay_matches_artifact": true,
+  "features_bytes": 606979,
+  "same_features_replay": {
+    "baseline": {
+      "elapsed_s": [
+        0.12278660002630204,
+        0.11712070007342845,
+        0.11565079994034022
+      ],
+      "kinds": {
+        "meteor": 68,
+        "other": 464,
+        "satellite": 854,
+        "plane": 26
+      }
+    },
+    "updated": {
+      "elapsed_s": [
+        0.12975409999489784,
+        0.1302129999967292,
+        0.16350770008284599
+      ],
+      "kinds": {
+        "meteor": 63,
+        "other": 443,
+        "plane": 129,
+        "satellite": 777
+      }
+    }
+  },
+  "notes": [
+    "真实序列没有完整真值，只统计已确认持续目标与原默认接受轨迹的保留性，不代表全场 precision / recall。",
+    "两组拆段合并会改变候选 ID；旧审核决定保留，但新几何需按默认检查点重新审核。",
+    "保存特征后仅将新增理由文本改为 i18n key；回放验证 kind / confidence / track 与实测产物完全一致。"
+  ]
+}
