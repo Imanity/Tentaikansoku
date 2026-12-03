@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tentaikansoku.core.background import BackgroundModel, BackgroundSamples
 from tentaikansoku.pipeline.alignment import TransformSpec
 from tentaikansoku.pipeline.artifacts import ImageLayer
 from tentaikansoku.pipeline.context import StepContext
@@ -59,6 +60,76 @@ def test_gradient_preserves_dark_mountain_to_the_boundary(tmp_path: Path, mode: 
     result = np.load(work / "result.npy")
     assert np.max(np.abs(result[~sky] - image[~sky])) < 1e-7
     assert np.std(result[sky]) < 0.15 * np.std(image[sky])
+
+
+@pytest.mark.parametrize("mode", ["subtract", "divide"])
+def test_gradient_soft_boundary_has_no_cap_discontinuity(
+    tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h, w = 240, 360
+    y, x = np.mgrid[:h, :w].astype(np.float32)
+    # 四阶背景在右侧很亮；目标背景远低于原背景，触发旧的 80% 地景保护上限。
+    bg = 0.005 + 0.8 * (x / w) ** 4
+    alpha = np.clip((160 - y) / 20, 0, 1)
+    alpha = (np.round(alpha * 255) / 255).astype(np.float32)
+    ground = 0.012
+    image = np.repeat((alpha * bg + (1 - alpha) * ground)[..., None], 3, axis=2)
+
+    # 使用真值背景模型，单独验证校正 / 限幅；拟合准确性由 core 的背景模型测试覆盖。
+    def exact_model(samples: BackgroundSamples, **_kwargs: object) -> BackgroundModel:
+        from math import comb
+
+        coefficients = np.zeros((3, 15), np.float64)
+        # x/w = (归一化 x + 1 - 1/w)/2，展开四次多项式。
+        for degree in range(5):
+            index = (degree + 1) * (degree + 2) // 2 - 1
+            coefficients[:, index] = 0.8 / 16 * comb(4, degree) * (1 - 1 / w) ** (4 - degree)
+        coefficients[:, 0] += 0.005
+        return BackgroundModel("polynomial", np.ones(len(samples.x), bool), 4, coefficients, None)
+
+    monkeypatch.setattr("tentaikansoku.pipeline.operators.gradient.fit_background", exact_model)
+    np.save(tmp_path / "image.npy", image)
+    np.save(tmp_path / "mask.npy", (alpha * 255).astype(np.uint8))
+    work = tmp_path / "work"
+    work.mkdir()
+    ctx = StepContext(
+        job_id="test",
+        step_id="gradient",
+        cache_key="test",
+        scale="full",
+        workdir=work,
+        previews_dir=tmp_path / "previews",
+        observer=RecordingObserver(),
+        cancel_event=threading.Event(),
+        pool=None,
+    )
+    GradientRemoveOperator().run(
+        ctx,
+        {
+            "image": ImageLayer(file="image.npy", width=w, height=h, channels=3).bind(tmp_path),
+            "mask": SkyMask(
+                file="mask.npy",
+                width=w,
+                height=h,
+                mask_width=w,
+                mask_height=h,
+                has_ground=True,
+                confidence=1.0,
+            ).bind(tmp_path),
+        },
+        GradientParams(mode=mode, order=4, neutralize=False, edge_protection=False),
+    )
+    result = np.load(work / "result.npy")
+    # 同一列的纯天空提供实际拟合模型的校正量，排除背景拟合误差的影响。
+    if mode == "subtract":
+        change = result[100] - image[100]
+        expected = image + alpha[..., None] * change[None, ...]
+    else:
+        gain = result[100] / image[100]
+        expected = image * (1 + alpha[..., None] * (gain[None, ...] - 1))
+    boundary = (alpha > 0) & (alpha < 1) & (x > w * 0.85)
+    assert np.max(np.abs(result[boundary] - expected[boundary])) < 2e-5
+    assert np.max(np.abs(result[alpha == 0] - ground)) < 1e-7
 
 
 def test_meteor_patch_removes_spatial_background_without_erasing_line(tmp_path: Path) -> None:

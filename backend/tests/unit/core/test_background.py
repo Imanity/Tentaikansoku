@@ -6,7 +6,10 @@ import numpy as np
 import pytest
 
 from tentaikansoku.core.background import (
+    apply_background_correction,
     block_mean,
+    boundary_colors,
+    boundary_sky_weight,
     exclusion_mask,
     fit_background,
     grid_samples,
@@ -16,6 +19,99 @@ from tentaikansoku.core.errors import InvalidInputError
 from tentaikansoku.core.segment import Stroke
 
 H, W = 420, 640
+
+
+def test_sky_correction_is_continuous_across_soft_alpha_and_preserves_foreground() -> None:
+    alpha = np.linspace(0, 1, 257, dtype=np.float32)[None, :]
+    background = np.array([0.4, 0.3, 0.2], np.float32)
+    target = np.array([0.01, 0.01, 0.01], np.float32)
+    foreground = np.array([0.012, 0.015, 0.008], np.float32)
+    image = alpha[..., None] * background + (1 - alpha[..., None]) * foreground
+    change = np.broadcast_to(target - background, image.shape).copy()
+    corrected = apply_background_correction(image, change, alpha)
+    expected = alpha[..., None] * target + (1 - alpha[..., None]) * foreground
+    assert np.max(np.abs(corrected - expected)) < 1e-7
+    assert np.max(np.abs(corrected[0, 0] - foreground)) < 1e-7
+
+
+def test_explicit_ground_extension_limits_extra_darkening_and_never_brightens_ground() -> None:
+    image = np.full((4, 6, 3), 0.01, np.float32)
+    mask = np.zeros((4, 6), np.float32)
+    extended = np.ones_like(mask)
+    change = np.full_like(image, -0.2)
+    darker = apply_background_correction(image, change, mask, extended)
+    assert float(darker.min()) >= 0.002 - 1e-8
+    assert float(darker.max()) <= 0.002 + 1e-8
+    brighter = apply_background_correction(image, -change, mask, extended)
+    assert np.max(np.abs(brighter - image)) == 0
+    # 很弱的延伸必须按权重淡出，不能因背景很亮仍扣掉地景的 80%。
+    weak = apply_background_correction(image, change, mask, extended * 0.01)
+    assert np.max(np.abs(weak - image * 0.992)) < 1e-8
+    # 边界精修增加天空占比后，地景延伸也不能让两种校正权重相加超过 1。
+    sky = np.full_like(mask, 0.75)
+    bounded = apply_background_correction(image * 10, change * 0.25, sky, extended * 1.25)
+    assert np.max(np.abs(bounded - 0.05)) < 1e-7
+
+
+def test_background_correction_rejects_mismatched_shapes() -> None:
+    image = np.zeros((4, 6, 3), np.float32)
+    with pytest.raises(InvalidInputError):
+        apply_background_correction(image, image, np.ones((3, 6), np.float32))
+    with pytest.raises(InvalidInputError):
+        apply_background_correction(
+            image, image, np.ones((4, 6), np.float32), np.ones((2, 3), np.float32)
+        )
+
+
+def test_boundary_projection_preserves_alpha_and_protects_dark_ground() -> None:
+    alpha = np.linspace(0, 1, 257, dtype=np.float32)[None, :]
+    sky = np.broadcast_to(np.array([0.4, 0.3, 0.2], np.float32), (*alpha.shape, 3)).copy()
+    ground = np.full_like(sky, 0.012)
+    image = alpha[..., None] * sky + (1 - alpha[..., None]) * ground
+    change = 0.01 - sky
+    weight = boundary_sky_weight(image, alpha, sky, ground, np.ones_like(alpha), change)
+    assert np.max(np.abs(weight - alpha)) < 1e-6
+    # 代理软蒙版误把暗地景当作 90% 天空，颜色约束应保留原地景。
+    wrong = np.full_like(alpha, 0.9)
+    protected = boundary_sky_weight(ground, wrong, sky, ground, np.ones_like(alpha), change)
+    assert float(protected.max()) == 0
+    corrected = apply_background_correction(ground, change, protected)
+    assert np.max(np.abs(corrected - ground)) == 0
+    # 合成图可能已包含地景原图中的天空，真实天空分量比几何蒙版更高，需允许双向精修。
+    mixed = 0.5 * sky + 0.5 * (0.5 * sky + 0.5 * ground)
+    half = np.full_like(alpha, 0.5)
+    refined = boundary_sky_weight(mixed, half, sky, ground, np.ones_like(alpha), change)
+    assert np.max(np.abs(refined - 0.75)) < 1e-6
+    result = apply_background_correction(mixed, change, refined)
+    assert np.max(np.abs(result - (0.75 * 0.01 + 0.25 * ground))) < 1e-7
+
+
+def test_boundary_protection_has_bounded_fallback_and_shared_rgb_nonnegative_correction() -> None:
+    image = np.broadcast_to(np.array([0.005, 0.1, 0.15], np.float32), (2, 4, 3)).copy()
+    mask = np.full((2, 4), 0.8, np.float32)
+    sky = np.full_like(image, 0.4)
+    ground = np.full_like(image, 0.003)
+    change = np.full_like(image, -0.35)
+    for support in (np.zeros_like(mask), np.ones_like(mask)):
+        weight = boundary_sky_weight(image, mask, sky, ground, support, change)
+        corrected = apply_background_correction(image, change, weight)
+        assert float(corrected.min()) >= -1e-8
+        assert np.all((weight >= 0) & (weight <= 1))
+        assert np.all(weight <= mask * (2 - mask) + 1e-7)
+    hard = np.zeros_like(mask)
+    hard[0] = 1
+    assert np.array_equal(boundary_sky_weight(image, hard, sky, ground, hard, change), hard)
+
+
+def test_boundary_colors_only_sample_the_respective_regions() -> None:
+    image = np.full((80, 120, 3), 0.01, np.float32)
+    mask = np.zeros((80, 120), np.float32)
+    mask[:40] = 1
+    image[:40] = 0.2
+    references = boundary_colors(image, mask)
+    supported = references.support > 0.01
+    assert np.max(np.abs(references.sky[supported] - 0.2)) < 1e-6
+    assert np.max(np.abs(references.ground[supported] - 0.01)) < 1e-6
 
 
 def _sky(seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

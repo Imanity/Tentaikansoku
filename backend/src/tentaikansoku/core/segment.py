@@ -530,3 +530,21 @@ def erode_sky(mask: Float32Array, pixels: float) -> Float32Array:
         return mask
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
     return np.asarray(cv2.erode(mask, kernel), dtype=np.float32)
+
+
+def erode_sky_fractional(mask: Float32Array, pixels: float) -> Float32Array:
+    """按相邻整数腐蚀结果插值，避免全分辨率内缩量被向上取整为整颗代理像素。
+
+    Args:
+        mask: (H, W) float32，1 为天空，0 为地景。
+        pixels: 非负有限数，蒙版分辨率的像素数。
+    """
+    if not math.isfinite(pixels) or pixels < 0:
+        raise InvalidInputError("内缩距离必须是非负有限数")
+    lower = math.floor(pixels)
+    fraction = pixels - lower
+    lo = erode_sky(mask, lower)
+    if fraction == 0:
+        return lo
+    hi = erode_sky(mask, lower + 1)
+    return np.asarray(lo + np.float32(fraction) * (hi - lo), dtype=np.float32)

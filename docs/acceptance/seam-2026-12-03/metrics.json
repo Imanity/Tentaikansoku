@@ -1,0 +1,75 @@
+{
+  "baseline_commit": "866377d",
+  "operator_versions": {
+    "compose": 4,
+    "gradient_remove": 4
+  },
+  "configuration": {
+    "workers": 4,
+    "array_budget_gib": 4,
+    "sky_frames": 64,
+    "ground_frames": 16
+  },
+  "upstream_cache_keys_unchanged": true,
+  "all_steps_done": true,
+  "frames_checked": 250,
+  "meteors_pasted": 37,
+  "timings_s": {
+    "compose": 3.0086139999330044,
+    "gradient": 2.1068748000543565,
+    "stars": 4.116493700072169,
+    "paste": 116.35602309997194,
+    "export": 2.477140999981202
+  },
+  "metrics": {
+    "compose": {
+      "sky_frames_stacked": 64.0,
+      "fill_fraction": 0.006618719995152312
+    },
+    "gradient": {
+      "samples_used": 385.0,
+      "samples_rejected": 41.0,
+      "gradient_amplitude": 2.0253193378448486,
+      "boundary_pixels": 551434.0,
+      "boundary_refined_pixels": 504750.0
+    },
+    "stars": {
+      "star_fraction": 0.27475261176992044
+    },
+    "paste": {
+      "meteors_outside_view": 1.0,
+      "decode_requests": 161.0,
+      "unique_decode_sources": 130.0,
+      "decode_reuse": 1.0,
+      "meteors_pasted": 37.0
+    }
+  },
+  "gradient_comparison": {
+    "pure_sky_max_delta": 0.007800113409757614,
+    "pure_ground_max_delta": 0.0,
+    "soft_pixels": 551434,
+    "soft_negative_before": 0,
+    "soft_negative_after": 0,
+    "soft_min_before": 1.1825159162981436e-05,
+    "soft_min_after": 0.0,
+    "soft_max_reduction": 0.027575388550758362
+  },
+  "exports": [
+    {
+      "name": "result_linear_16bit.tif",
+      "format": "tiff16",
+      "bytes": 145165134,
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint16"
+    },
+    {
+      "name": "result.jpg",
+      "format": "jpeg",
+      "bytes": 5033995
+    }
+  ]
+}

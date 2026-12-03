@@ -17,6 +17,7 @@ from tentaikansoku.core.segment import (
     Stroke,
     activity,
     erode_sky,
+    erode_sky_fractional,
     guided_filter,
     mask_rows,
     rasterize_strokes,
@@ -128,6 +129,21 @@ def test_mask_resampling_helpers() -> None:
     eroded = erode_sky(mask, 2)
     assert eroded[2, 10] == 1.0
     assert eroded[4, 10] == 0.0
+
+
+@pytest.mark.parametrize("pixels", [0.25, 1.024, 2.75])
+def test_fractional_erosion_preserves_requested_distance(pixels: float) -> None:
+    y = np.arange(80, dtype=np.float32)[:, None]
+    mask = np.broadcast_to(np.clip((50 - y) / 10, 0, 1), (80, 120)).copy()
+    expected = np.broadcast_to(np.clip((50 - y - pixels) / 10, 0, 1), mask.shape)
+    result = erode_sky_fractional(mask, pixels)
+    # 线性软边上的位移应精确；饱和拐角只要求有界 / 单调，不把插值当作真实距离场。
+    assert np.max(np.abs(result[42:46] - expected[42:46])) < 1e-6
+    assert np.all(result <= mask + 1e-7)
+    assert np.array_equal(erode_sky_fractional(mask, 2), erode_sky(mask, 2))
+    assert np.array_equal(erode_sky_fractional(mask, 0), mask)
+    with pytest.raises(InvalidInputError):
+        erode_sky_fractional(mask, float("nan"))
 
 
 def test_rasterize_strokes_in_order_with_eraser() -> None:

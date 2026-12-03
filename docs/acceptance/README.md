@@ -16,6 +16,7 @@
 | 贴回源片复用 / 内存控制 / 剩余优化评测 | [paste-reuse-2026-12-03.md](paste-reuse-2026-12-03.md) | [paste-reuse-2026-12-03/](paste-reuse-2026-12-03/) |
 | 流星审核状态 / 最终结果自动导航 | [workflow-2026-12-03.md](workflow-2026-12-03.md) | [workflow-2026-12-03/](workflow-2026-12-03/) |
 | 可配置局部择优堆栈 / 实际覆盖计数 | [stack-selection-2026-12-03.md](stack-selection-2026-12-03.md) | [stack-selection-2026-12-03/](stack-selection-2026-12-03/) |
+| 接缝软边界色彩保护 / 亚像素内缩 | [seam-2026-12-03.md](seam-2026-12-03.md) | [seam-2026-12-03/](seam-2026-12-03/) |
 
 ## 截图内容
 

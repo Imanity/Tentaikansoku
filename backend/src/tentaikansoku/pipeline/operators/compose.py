@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.io import load_linear_u16
-from tentaikansoku.core.segment import erode_sky, mask_rows
+from tentaikansoku.core.segment import erode_sky_fractional, mask_rows
 from tentaikansoku.pipeline.alignment import TransformSet
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
 from tentaikansoku.pipeline.frames import FrameIndex, GroundFramesInput, ProxyFrames
@@ -51,8 +51,8 @@ class ComposeParams(BaseModel):
         le=64.0,
         title="边缘内缩（像素）",
         description="合成前把天空蒙版向天空一侧内缩的距离（全分辨率像素），防止地平线出现亮边；"
-        "0 表示自动（约为画面宽度的 1/2000）。",
-        json_schema_extra={"x-ui": {"basic": True, "widget": "slider", "step": 1}},
+        "支持小数像素；0 表示自动（约为画面宽度的 1/2000）。",
+        json_schema_extra={"x-ui": {"basic": True, "widget": "slider", "step": 0.5}},
     )
     fill_source: FillSource = Field(
         "reference",
@@ -98,7 +98,7 @@ def _horizon_inspector(
 
 class ComposeOperator(Operator[ComposeParams]):
     id: ClassVar[str] = "compose"
-    version: ClassVar[int] = 3  # 覆盖门槛使用实际入栈帧数
+    version: ClassVar[int] = 4  # 亚像素内缩不再被代理分辨率向上取整
     title: ClassVar[str] = "天地合成"
     description: ClassVar[str] = (
         "按天空蒙版把天空堆栈与地景堆栈合成为一张图；地平线处内缩防亮边，"
@@ -147,7 +147,7 @@ class ComposeOperator(Operator[ComposeParams]):
         mask = mask_art.load()
         shift_full = params.edge_shift_px or max(1.0, width / 2000)
         shift_mask_px = shift_full * mask_art.mask_width / width
-        mask_eff = erode_sky(mask, shift_mask_px) if shift_mask_px >= 0.5 else mask
+        mask_eff = erode_sky_fractional(mask, shift_mask_px)
         if isinstance(coverage_layer, StackCoverage):
             n_sky = len(coverage_layer.frames)
         else:  # 兼容直接调用 / 旧格式；新管线由 stack_sky v9 保证写入真实帧集合。

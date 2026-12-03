@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+import cv2
 import numpy as np
 import numpy.typing as npt
 from scipy.interpolate import RBFInterpolator
@@ -273,3 +274,120 @@ def exclusion_mask(strokes: Sequence[Stroke], width: int, height: int) -> npt.ND
     labels = rasterize_strokes(strokes, width, height, values={"exclude": 1, "erase": 0})
     out: npt.NDArray[np.bool_] = labels > 0
     return out
+
+
+def apply_background_correction(
+    image: npt.NDArray[np.float32],
+    change: npt.NDArray[np.float32],
+    sky_mask: npt.NDArray[np.float32],
+    ground_weight: npt.NDArray[np.float32] | None = None,
+) -> npt.NDArray[np.float32]:
+    """按天空占比连续校正背景，只对额外的地景延伸施加保护上限。
+
+    Args:
+        image: (H, W, 3) float32 linear，合成后的条带。
+        change: 同尺寸 float32，完整天空所需的加性变化（可由除法校正换算）。
+        sky_mask: (H, W) float32，天空权重 0–1。
+        ground_weight: 可选 (H, W) float32，向地景延伸的变暗权重，不小于天空蒙版。
+
+    Returns:
+        (H, W, 3) float32。纯地景默认保持原值；显式延伸到地景时，额外变暗最多为
+        天空校正后像素值的 80%。输入数组不修改。
+    """
+    if image.ndim != 3 or change.shape != image.shape or sky_mask.shape != image.shape[:2]:
+        raise InvalidInputError("背景校正需要同尺寸 RGB 图像、变化量与二维天空蒙版")
+    result = image + sky_mask[..., None] * change
+    if ground_weight is not None:
+        if ground_weight.shape != sky_mask.shape:
+            raise InvalidInputError("地景延伸权重必须与天空蒙版同尺寸")
+        extra_weight = np.clip(ground_weight - sky_mask, 0.0, 1.0 - sky_mask)[..., None]
+        extra_dark = np.maximum(np.minimum(change, 0.0), -0.8 * np.maximum(result, 0.0))
+        result += extra_weight * extra_dark
+    return np.asarray(result, dtype=np.float32)
+
+
+@dataclass(frozen=True)
+class BoundaryColors:
+    """由邻近纯天空 / 纯地景估计的颜色与共同取样支持度（代理分辨率）。"""
+
+    sky: Float32Array
+    ground: Float32Array
+    support: Float32Array
+
+
+def boundary_colors(image: Float32Array, sky_mask: Float32Array) -> BoundaryColors:
+    """分别从邻近天空 / 地景作归一化高斯取样，避免依赖大尺度背景模型的边缘外推。
+
+    Args:
+        image: (H, W, 3) float32 linear，工作图长边建议 ≤1024。
+        sky_mask: (H, W) float32，1 为天空。
+    """
+    if image.ndim != 3 or image.shape[:2] != sky_mask.shape:
+        raise InvalidInputError("边界颜色取样需要同尺寸 RGB 图像与天空蒙版")
+
+    def sample(region: npt.NDArray[np.bool_]) -> tuple[Float32Array, Float32Array]:
+        weight = region.astype(np.float32)
+        support = np.asarray(cv2.GaussianBlur(weight, (0, 0), 3.0), dtype=np.float32)
+        values = cv2.GaussianBlur(image * weight[..., None], (0, 0), 3.0)
+        colors = np.asarray(values / np.maximum(support[..., None], 1e-6), dtype=np.float32)
+        return colors, support
+
+    sky, sky_support = sample(sky_mask >= 0.99)
+    ground, ground_support = sample(sky_mask <= 0.01)
+    return BoundaryColors(sky, ground, np.minimum(sky_support, ground_support))
+
+
+def boundary_sky_weight(
+    image: Float32Array,
+    sky_mask: Float32Array,
+    background: Float32Array,
+    foreground: Float32Array,
+    support: Float32Array,
+    change: Float32Array,
+) -> Float32Array:
+    """在软边界内以颜色混合模型约束天空校正量，避免把暗地景当作天空扣除。
+
+    Args:
+        image: (H, W, 3) float32 linear，合成条带。
+        sky_mask: (H, W) float32，原天空权重；0 / 1 的硬约束不改变。
+        background: 同 image 尺寸，邻近纯天空的颜色估计，不能用大尺度去梯度模型代替。
+        foreground: 同 image 尺寸，邻近纯地景的颜色估计。
+        support: (H, W) float32，天空与地景颜色估计的共同支持度。
+        change: 同 image 尺寸，完整天空校正量。
+
+    Returns:
+        (H, W) float32。只在软边界中估计天空权重；低支持 / 低对比时保守限幅，
+        不在整张图重新分割。颜色投影是局部近似，不是真实 alpha 的完整求解。
+    """
+    if (
+        image.ndim != 3
+        or any(a.shape != image.shape for a in (background, foreground, change))
+        or sky_mask.shape != image.shape[:2]
+        or support.shape != sky_mask.shape
+    ):
+        raise InvalidInputError("边界保护需要同尺寸颜色条带与二维权重")
+    active = (sky_mask > 0) & (sky_mask < 1)
+    if not active.any():
+        return sky_mask
+    c, b, f, delta = image[active], background[active], foreground[active], change[active]
+    prior = sky_mask[active]
+    contrast = b - f
+    energy = np.sum(contrast**2, axis=1)
+    scale = np.maximum(np.sum(b**2 + f**2, axis=1), 1e-12)
+    confidence = np.clip((support[active] - 0.001) / 0.019, 0, 1)
+    confidence *= np.clip((energy / scale - 0.0025) / 0.0075, 0, 1)
+    confidence = confidence * confidence * (3 - 2 * confidence)
+    photo = np.clip(np.sum((c - f) * contrast, axis=1) / np.maximum(energy, 1e-12), 0, 1)
+    dark = np.maximum(-delta, 1e-12)
+    # 共享 RGB 权重，避免逐通道限幅造成边缘偏色；有效模型也不能把软像素扣成负值。
+    safe = np.min(np.where(delta < 0, np.maximum(c, 0) / dark, 1.0), axis=1)
+    safe = np.nextafter(np.minimum(safe, 1.0), np.float32(0.0))
+    # 地景原图和合成最多各混合一次天空，限制上界为 a + (1-a)a，避免仅凭颜色吞掉地景。
+    union_limit = prior * (2 - prior)
+    bounded = np.minimum(np.minimum(photo, safe), union_limit)
+    fallback = prior * np.min(
+        np.where(delta < 0, np.minimum(0.8 * np.maximum(c, 0) / dark, 1.0), 1.0), axis=1
+    )
+    result = sky_mask.copy()
+    result[active] = bounded * confidence + fallback * (1 - confidence)
+    return result

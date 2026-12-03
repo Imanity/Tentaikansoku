@@ -21,7 +21,10 @@ from pydantic import BaseModel, Field
 from tentaikansoku.core.background import (
     BackgroundModel,
     BackgroundSamples,
+    apply_background_correction,
     block_mean,
+    boundary_colors,
+    boundary_sky_weight,
     exclusion_mask,
     fit_background,
     grid_samples,
@@ -40,7 +43,6 @@ _STRIP_ROWS = 256
 _WORK_LONG_EDGE = 1024  # 取样与拟合用的低分辨率长边
 _PREVIEW_LONG_EDGE = 2048
 _SKY_SAMPLE = 0.9  # 蒙版不低于此值的像素才取样
-_GROUND_CAP = 0.8  # 地平线以下的像素最多被减去自身亮度的这个比例
 _EXCLUDE_TINT = (255, 170, 0)  # 与前端排除笔刷同色
 _EPS = 1e-6
 
@@ -76,6 +78,12 @@ class GradientParams(BaseModel):
         title="校正方式",
         description="subtract：减去背景（光污染、天光是叠加上去的）；"
         "divide：除以背景（残余暗角是乘性的）。",
+    )
+    edge_protection: bool = Field(
+        True,
+        title="边界色彩保护",
+        description="参考邻近天空和地景的颜色，估计软边界的天空成分，减少亮边并保护暗山沿。"
+        "纯天空和纯地景不受影响；关闭后直接按蒙版校正，适合精确的透明度蒙版。",
     )
     grid: int = Field(
         32,
@@ -113,7 +121,7 @@ class GradientParams(BaseModel):
 
 class GradientRemoveOperator(Operator[GradientParams]):
     id: ClassVar[str] = "gradient_remove"
-    version: ClassVar[int] = 3  # 默认只校正天空，避免在地景上制造黑晕
+    version: ClassVar[int] = 4  # 软天空权重连续校正；保护上限只作用于额外地景延伸
     title: ClassVar[str] = "去除背景梯度"
     description: ClassVar[str] = (
         "在天空区域网格取样，剔除银河等亮结构后拟合低频背景（光污染、天光、残余暗角），"
@@ -185,7 +193,28 @@ class GradientRemoveOperator(Operator[GradientParams]):
 
         out = np.lib.format.open_memmap(out_path, mode="w+", dtype=np.float32, shape=image.shape)
         channels = [np.ascontiguousarray(background[..., c]) for c in range(3)]
-        darken = horizon_band(mask, params.horizon_band) if mask_art.has_ground else None
+        references = (
+            boundary_colors(small, small_mask)
+            if mask_art.has_ground and params.edge_protection
+            else None
+        )
+        ground_channels = (
+            [np.ascontiguousarray(references.ground[..., c]) for c in range(3)]
+            if references is not None
+            else []
+        )
+        sky_channels = (
+            [np.ascontiguousarray(references.sky[..., c]) for c in range(3)]
+            if references is not None
+            else []
+        )
+        darken = (
+            horizon_band(mask, params.horizon_band)
+            if mask_art.has_ground and params.horizon_band > 0
+            else None
+        )
+        boundary_pixels = 0
+        refined_pixels = 0
         for y0 in range(0, height, _STRIP_ROWS):
             ctx.check_cancelled()
             y1 = min(height, y0 + _STRIP_ROWS)
@@ -195,22 +224,37 @@ class GradientRemoveOperator(Operator[GradientParams]):
                 change = target - bg  # 负值：减去光污染；正值：提亮比目标暗的天空
             else:
                 change = strip * (target / np.maximum(bg, _EPS) - 1.0)
-            if darken is None:
+            if not mask_art.has_ground:
                 out[y0:y1] = strip + change
             else:
-                m = mask_rows(mask, width, height, y0, y1)[..., None]
-                w = mask_rows(darken, width, height, y0, y1)[..., None]
-                # 变暗：天空完整校正；地平线以下按距离递减，且最多减去像素值的 80%（远山不变黑）
-                darker = np.maximum(np.minimum(change, 0.0), -_GROUND_CAP * np.maximum(strip, 0.0))
-                darker = np.where(m >= 1.0, np.minimum(change, 0.0), darker)
-                # 提亮只作用于天空：不能把地景也抬亮
-                out[y0:y1] = strip + w * darker + m * np.maximum(change, 0.0)
+                m = mask_rows(mask, width, height, y0, y1)
+                effective = m
+                boundary_pixels += int(((m > 0) & (m < 1)).sum())
+                if references is not None and ((m > 0) & (m < 1)).any():
+                    fg = np.stack(
+                        [mask_rows(ch, width, height, y0, y1) for ch in ground_channels], axis=2
+                    )
+                    local_sky = np.stack(
+                        [mask_rows(ch, width, height, y0, y1) for ch in sky_channels], axis=2
+                    )
+                    support = mask_rows(references.support, width, height, y0, y1)
+                    effective = boundary_sky_weight(strip, m, local_sky, fg, support, change)
+                    refined_pixels += int((np.abs(effective - m) > 1e-6).sum())
+                # 延伸只来自用户设置的额外地景带，不能把减少的天空权重又当作地景扣掉。
+                w = (
+                    effective + np.maximum(mask_rows(darken, width, height, y0, y1) - m, 0.0)
+                    if darken is not None
+                    else None
+                )
+                out[y0:y1] = apply_background_correction(strip, change, effective, w)
             ctx.progress(y1, height, "校正背景")
         out.flush()
 
         ctx.metric("samples_used", int(model.used.sum()))
         ctx.metric("samples_rejected", int((~model.used).sum()))
         ctx.metric("gradient_amplitude", amplitude)
+        ctx.metric("boundary_pixels", boundary_pixels)
+        ctx.metric("boundary_refined_pixels", refined_pixels)
         ctx.preview("result", auto_stretch(downscale(np.asarray(out), _PREVIEW_LONG_EDGE)))
         ctx.preview("background", _background_view(background, sky))
         ctx.preview("samples", _samples_view(small, samples, model, excluded))

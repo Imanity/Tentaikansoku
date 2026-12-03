@@ -273,4 +273,18 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   await expect(page.getByRole('radio', { name: '合成', exact: true })).toBeChecked();
   const candidates = await request.get(`/api/projects/${pid}/meteors`, { headers: HEADERS });
   expect(((await candidates.json()) as { frames_checked: number }).frames_checked).toBe(E2E.frames);
+  await page.getByRole('button', { name: /^去除背景梯度/ }).click();
+  await page.getByText(/^高级 \(/).click();
+  const edgeProtection = page.getByRole('switch', { name: /^边界色彩保护/ });
+  await expect(edgeProtection).toBeChecked();
+  const seamCapture = process.env.TKS_CAPTURE_SEAM;
+  if (seamCapture) {
+    await mkdir(seamCapture, { recursive: true });
+    await edgeProtection.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: resolve(seamCapture, 'ui_boundary_protection.jpg'),
+      type: 'jpeg',
+      quality: 85,
+    });
+  }
 });
