@@ -53,7 +53,7 @@ AI-02 首个模型按 ADR-0013 提前接入：资产下载 / 校验和 ONNX 会�
 |---|---|
 | `Operator[P]` | 处理单元。类属性：`id`、`version`、`Params`（Pydantic 模型）、`inputs` / `outputs`（产物类型声明）、`optional_inputs`（M5：模板可以不接的输入，算子用 `get_optional_input()` 读取；建图时要求「必需 ⊆ 给出 ⊆ 声明」）。方法：`run(ctx, inputs, params) -> outputs` |
 | `Artifact` | 有类型的产物：`FrameIndex`、`ProxyFrames`、`FrameAnalysis`（M1）、`SkyMask`、`TransformSet`、`MeteorCandidates` 与 `MeteorLayer`（M4）、`MasterFrames`（主校准帧与镜头校正）与 `ScenarioResult`（M5）、`ImageLayer`、`Panorama`… 元数据写入缓存目录的 `manifest.json`，数据文件放在同一产物目录 |
-| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、（M5）校准帧、地景帧、梯度排除区域、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.calibration`、`project.ground_frames`、`project.selection`、`project.mask_strokes`、`project.gradient_exclusions`、`project.meteor_review`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
+| 项目输入 | 用户提供的结构化输入：源文件列表、剔除列表与基准帧、（M3 起）蒙版笔刷、流星审核、（M5）校准帧、地景帧、梯度排除区域、面板分组。持久化在 project.json / `inputs/`。模板中以 `project.<名称>` 引用（已有 `project.sources`、`project.calibration`、`project.ground_frames`、`project.selection`、`project.mask_strokes`、`project.gradient_exclusions`、`project.meteor_review`、`project.meteor_refinement`），以内存产物对象传给算子，**内容哈希参与缓存键**：内容一变，下游即失效 |
 | `PipelineTemplate` | 场景模板（fixed / tracking 已实现；panorama / startrail 规划中）：定义步骤节点与连线 |
 | `Graph` | 项目实例化后的 DAG：模板 + 每步参数覆盖 + 项目输入。`plan(None)` 表示运行全部步骤（「运行」按钮的默认行为；同级分支如 decode 与 analyze 都会执行） |
 | `ArtifactCache` | 内容寻址缓存：`key = sha256(op.id, op.version, canonical_json(params), 输入引用（上游 key/输出名，或 project/名称/内容哈希）, 分辨率级别)` |
@@ -99,6 +99,8 @@ class AlignOperator(Operator[AlignParams]):
 - 改参数 / 改用户输入 → 该节点缓存键变化 → 它及所有下游节点状态置为 `stale`。
 - 执行到目标节点时只重算 `stale` 的部分；未变的上游直接命中缓存（`cached`）。
 - 算子 `version` 变化 → 全部相关缓存自然失效。
+
+流星贴回自 POST-10 起拆成 `meteor_extract` 与 `meteor_paste` 两个 Operator：前者缓存与底图无关的正残差图像块，后者读取结构化逐颗精修输入作加性合成，输出保持自包含。识别审核改变提取集合，结果页显隐 / 亮度只影响最终合成与导出；缩星、梯度等底图改变也不再重新解码流星原片。旧项目与预设的提取参数自动迁移，理由见 [ADR-0017](adr/0017-meteor-extraction-and-refinement.md)。
 
 ### 3.4 代理与全分辨率
 

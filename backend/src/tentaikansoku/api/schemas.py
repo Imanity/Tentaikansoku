@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from tentaikansoku.pipeline.operator import Scale
 from tentaikansoku.pipeline.templates import DEFAULT_TEMPLATE
-from tentaikansoku.storage.project_file import MAX_STROKES, ExclusionStroke, MaskStroke
+from tentaikansoku.storage.project_file import MAX_STROKES, ExclusionStroke, MaskStroke, MeteorEdit
 
 
 class CreateProjectRequest(BaseModel):
@@ -61,6 +61,14 @@ class SetMeteorReviewRequest(BaseModel):
     decisions: dict[str, Literal["accept", "reject"]] = Field(
         default_factory=dict,
         description="候选 ID → accept / reject；整体替换，没有记录的候选按自动规则处理",
+    )
+
+
+class SetMeteorRefinementRequest(BaseModel):
+    edits: dict[str, MeteorEdit] = Field(
+        default_factory=dict,
+        max_length=20_000,
+        description="候选 ID → 显隐与亮度，整体替换；不改变流星审核。空记录表示使用原始亮度。",
     )
 
 

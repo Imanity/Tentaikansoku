@@ -1,0 +1,100 @@
+{
+  "baseline_commit": "b07530e",
+  "workers": 4,
+  "array_budget_gib": 4,
+  "upstream_keys_unchanged": true,
+  "initial": {
+    "timings_s": {
+      "extract": 116.85484750010073,
+      "paste": 0.6941606999607757,
+      "export": 4.554421499953605
+    },
+    "cached_steps": [
+      "ingest",
+      "calibrate",
+      "decode",
+      "analyze",
+      "segment",
+      "align",
+      "meteors",
+      "stack",
+      "ground",
+      "compose",
+      "gradient",
+      "stars"
+    ]
+  },
+  "initial_matches_baseline_exactly": true,
+  "edited": {
+    "timings_s": {
+      "paste": 0.48868900001980364,
+      "export": 4.463164400076494
+    },
+    "cached_steps": [
+      "ingest",
+      "calibrate",
+      "decode",
+      "analyze",
+      "segment",
+      "align",
+      "meteors",
+      "stack",
+      "ground",
+      "compose",
+      "gradient",
+      "stars",
+      "extract"
+    ]
+  },
+  "edited_max_error": 0.0,
+  "tuned": {
+    "timings_s": {
+      "stars": 4.123261700035073,
+      "paste": 0.46136409998871386,
+      "export": 4.512262400006875
+    },
+    "cached_steps": [
+      "ingest",
+      "calibrate",
+      "decode",
+      "analyze",
+      "segment",
+      "align",
+      "meteors",
+      "stack",
+      "ground",
+      "compose",
+      "gradient",
+      "extract"
+    ]
+  },
+  "available_meteors": 37,
+  "edited_meteors": 2,
+  "edits_and_tuning_decode_requests": 0,
+  "exports": [
+    {
+      "name": "result_linear_16bit.tif",
+      "format": "tiff16",
+      "size": 144364780
+    },
+    {
+      "name": "meteors_linear_16bit.tif",
+      "format": "layer_tiff16",
+      "size": 2753070
+    },
+    {
+      "name": "result.jpg",
+      "format": "jpeg",
+      "size": 4862040
+    }
+  ],
+  "export_readback": {
+    "width": 7008,
+    "height": 4672,
+    "dtype": "uint16",
+    "main_max_error_lsb": 0,
+    "meteor_max_error_lsb": 0,
+    "alpha_mismatches": 0,
+    "meteors_pasted": 36
+  }
+}

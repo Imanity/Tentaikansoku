@@ -14,7 +14,7 @@ from tentaikansoku.pipeline.frames import FrameMetadata, SkippedSource
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.operator import Scale
 from tentaikansoku.services.events import JobStatus
-from tentaikansoku.storage.project_file import ExclusionStroke, MaskStroke
+from tentaikansoku.storage.project_file import ExclusionStroke, MaskStroke, MeteorEdit
 
 
 def preview_url(project_id: str, cache_key: str, name: str) -> str:
@@ -223,6 +223,10 @@ class MeteorReviewInfo(BaseModel):
     decisions: dict[str, Literal["accept", "reject"]]
 
 
+class MeteorRefinementInfo(BaseModel):
+    edits: dict[str, MeteorEdit] = Field(default_factory=dict)
+
+
 class MaskStrokesInfo(BaseModel):
     strokes: list[MaskStroke] = Field(description="蒙版笔刷（按绘制顺序），归一化坐标")
 
@@ -296,6 +300,16 @@ class ExportFileInfo(BaseModel):
     url: str
 
 
+class ResultMeteor(BaseModel):
+    """可在结果页精修的已提取流星；坐标与最终结果一致。"""
+
+    candidate: str
+    x: int
+    y: int
+    width: int
+    height: int
+
+
 class ResultsInfo(BaseModel):
     image: ResultImage | None = Field(
         None, description="最终结果：有合成结果时为合成，否则为天空堆栈"
@@ -303,3 +317,5 @@ class ResultsInfo(BaseModel):
     layers: list[ResultImage] = Field(default_factory=list, description="可单独查看的各层")
     exports: list[ExportFileInfo] = Field(default_factory=list)
     exports_fresh: bool = False
+    meteors: list[ResultMeteor] = Field(default_factory=list)
+    meteors_fresh: bool = Field(False, description="流星提取是否新鲜；过期时须先重新处理再精修")

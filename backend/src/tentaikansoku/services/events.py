@@ -79,6 +79,7 @@ UserInputKind = Literal[
     "preset",
     "review",
     "meteor_review",
+    "meteor_refinement",
     "calibration",
     "ground_frames",
     "template",

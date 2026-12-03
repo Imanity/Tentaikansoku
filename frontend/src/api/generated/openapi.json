@@ -3067,7 +3067,7 @@
           "meteors"
         ],
         "summary": "Set Meteor Review",
-        "description": "整体替换流星审核结果：只让流星贴回与导出过期（堆栈不受影响）。",
+        "description": "整体替换识别审核：只让流星提取、最终贴回与导出过期（堆栈不受影响）。",
         "operationId": "setMeteorReview",
         "parameters": [
           {
@@ -3097,6 +3097,160 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MeteorReviewInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/inputs/meteor-refinement": {
+      "get": {
+        "tags": [
+          "meteors"
+        ],
+        "summary": "Get Refinement",
+        "description": "读取结果页流星精修，包含当前提取图层中已不存在的记录。",
+        "operationId": "getMeteorRefinement",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeteorRefinementInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "meteors"
+        ],
+        "summary": "Set Refinement",
+        "description": "保存逐颗显隐与亮度；只令流星贴回与导出过期，不启动任务。",
+        "operationId": "setMeteorRefinement",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMeteorRefinementRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeteorRefinementInfo"
                 }
               }
             }
@@ -5524,6 +5678,27 @@
         ],
         "title": "MaskStrokesInfo"
       },
+      "MeteorEdit": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "保留流星",
+            "description": "关闭后不合成此流星，仍可恢复。",
+            "default": true
+          },
+          "gain": {
+            "type": "number",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "单颗亮度",
+            "description": "与整体流星亮度相乘，1 为原始亮度。",
+            "default": 1.0
+          }
+        },
+        "type": "object",
+        "title": "MeteorEdit",
+        "description": "结果页逐颗精修；独立于识别审核，不改变提取图层和天空堆栈。"
+      },
       "MeteorEntry": {
         "properties": {
           "id": {
@@ -5745,6 +5920,19 @@
         },
         "type": "object",
         "title": "MeteorList"
+      },
+      "MeteorRefinementInfo": {
+        "properties": {
+          "edits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MeteorEdit"
+            },
+            "type": "object",
+            "title": "Edits"
+          }
+        },
+        "type": "object",
+        "title": "MeteorRefinementInfo"
       },
       "MeteorReviewInfo": {
         "properties": {
@@ -6307,6 +6495,40 @@
         ],
         "title": "ResultImage"
       },
+      "ResultMeteor": {
+        "properties": {
+          "candidate": {
+            "type": "string",
+            "title": "Candidate"
+          },
+          "x": {
+            "type": "integer",
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "title": "Y"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "candidate",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "ResultMeteor",
+        "description": "可在结果页精修的已提取流星；坐标与最终结果一致。"
+      },
       "ResultsInfo": {
         "properties": {
           "image": {
@@ -6338,6 +6560,19 @@
           "exports_fresh": {
             "type": "boolean",
             "title": "Exports Fresh",
+            "default": false
+          },
+          "meteors": {
+            "items": {
+              "$ref": "#/components/schemas/ResultMeteor"
+            },
+            "type": "array",
+            "title": "Meteors"
+          },
+          "meteors_fresh": {
+            "type": "boolean",
+            "title": "Meteors Fresh",
+            "description": "流星提取是否新鲜；过期时须先重新处理再精修",
             "default": false
           }
         },
@@ -6547,6 +6782,21 @@
         },
         "type": "object",
         "title": "SetMaskStrokesRequest"
+      },
+      "SetMeteorRefinementRequest": {
+        "properties": {
+          "edits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MeteorEdit"
+            },
+            "type": "object",
+            "maxProperties": 20000,
+            "title": "Edits",
+            "description": "候选 ID → 显隐与亮度，整体替换；不改变流星审核。空记录表示使用原始亮度。"
+          }
+        },
+        "type": "object",
+        "title": "SetMeteorRefinementRequest"
       },
       "SetMeteorReviewRequest": {
         "properties": {
@@ -7272,6 +7522,7 @@
               "preset",
               "review",
               "meteor_review",
+              "meteor_refinement",
               "calibration",
               "ground_frames",
               "template"

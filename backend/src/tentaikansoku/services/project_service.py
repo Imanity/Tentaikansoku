@@ -22,7 +22,7 @@ from tentaikansoku.pipeline.cache import ArtifactCache
 from tentaikansoku.pipeline.calibration import CalibrationInput
 from tentaikansoku.pipeline.frames import GroundFramesInput, SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError
-from tentaikansoku.pipeline.meteors import MeteorReviewInput
+from tentaikansoku.pipeline.meteors import MeteorRefinementInput, MeteorReviewInput
 from tentaikansoku.pipeline.models import sky_model_input
 from tentaikansoku.pipeline.observer import StepStatus
 from tentaikansoku.pipeline.presets import (
@@ -56,7 +56,12 @@ from tentaikansoku.services.models import (
 )
 from tentaikansoku.storage.db import ProjectDB, StepStateRow
 from tentaikansoku.storage.layout import PROJECT_FILE, PROJECT_SUFFIX, ProjectLayout
-from tentaikansoku.storage.project_file import ProjectFile, ProjectFileError, SourceEntry
+from tentaikansoku.storage.project_file import (
+    ProjectFile,
+    ProjectFileError,
+    SourceEntry,
+    migrate_meteor_params,
+)
 from tentaikansoku.storage.recent import RecentProjects
 from tentaikansoku.storage.user_presets import UserPresetEntry, UserPresets, is_user_preset
 
@@ -420,7 +425,7 @@ class ProjectService:
             entry = self.user_presets.get(preset_id)
             if entry is None or entry.template != project.file.template:
                 raise unknown
-            return entry.id, {step: dict(v) for step, v in entry.params.items()}
+            return entry.id, migrate_meteor_params(entry.params)
         try:
             preset = get_preset(preset_id)
         except KeyError as exc:
@@ -530,7 +535,7 @@ def _first_focal_35mm(sources: list[SourceEntry]) -> float | None:
 def preset_params(project_file: ProjectFile) -> dict[str, dict[str, Any]]:
     """项目所选预设的参数：用户预设用项目里的快照，内置预设查表。"""
     if project_file.preset_params is not None:
-        return {step: dict(v) for step, v in project_file.preset_params.items()}
+        return migrate_meteor_params(project_file.preset_params)
     if project_file.preset is None or project_file.preset not in PRESETS:
         return {}
     return {step: dict(v) for step, v in PRESETS[project_file.preset].params.items()}
@@ -585,6 +590,7 @@ def project_inputs(
             strokes=list(project_file.gradient_exclusions)
         ),
         "meteor_review": review,
+        "meteor_refinement": MeteorRefinementInput(edits=dict(project_file.meteor_refinement)),
     }
 
 

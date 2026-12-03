@@ -29,14 +29,14 @@ ingest ──▶ calibrate（主校准帧、镜头暗角与畸变，M5）
                                             │
                                        star_reduce（只改天空，M5）
                                             │
-                                       meteor_paste ◀── meteor_detect（已审核候选）
+                                       meteor_paste ◀── meteor_extract ◀── meteor_detect（已审核候选）
                                             │
                                           tone ──▶ export
 ```
 
 > M5：
-> - 天空增强从「天空堆栈之后」移到「合成之后」，理由见 §9。固定机位模板共 15 步：
->   ingest → calibrate → decode → analyze → scenario → segment → align → meteors → stack → ground → compose → gradient → stars → paste → export；
+> - 天空增强从「天空堆栈之后」移到「合成之后」，理由见 §9。含 POST-10 更新的固定机位模板现共 16 步：
+>   ingest → calibrate → decode → analyze → scenario → segment → align → meteors → stack → ground → compose → gradient → stars → extract → paste → export；extract 不依赖 stars 的底图；
 > - `calibrate` 的输出同时交给 `align`（lensfun 畸变初值，§2.3）；
 > - **跟踪模板**（`tracking`）步骤相同，另把项目输入 `project.ground_frames`（未跟踪拍摄的地景帧）接到 `segment`、`stack_sky`、`compose`（§8）。
 >   这三个算子把它声明为**可选输入**（`Operator.optional_inputs`），固定机位模板不接。
@@ -68,7 +68,8 @@ ingest → decode → analyze → scenario → group_panels
 | `gradient_remove` | 天空背景梯度去除（含排除区域笔刷） | 单图 | POST-06 |
 | `star_reduce` | 缩星（仅天空层） | 单图 | POST-05 |
 | `compose` | 天空 + 地景合成 | 单图 | POST-01 |
-| `meteor_paste` | 流星贴回 | 逐流星 | POST-04 |
+| `meteor_extract` | 原片 / 邻帧正残差流星块，独立缓存 | 逐流星 | POST-04/10 |
+| `meteor_paste` | 缓存流星块按显隐与亮度贴回 | 逐流星 / 条带 | POST-04/10 |
 | `tone` | 色调调整（显示拉伸 / 基础调整） | 单图 | POST-02, 09 |
 | `export` | 写出文件 | 单图 | POST-03, 07 |
 | `group_panels` | 全景面板分组（含用户调整） | 序列 | PANO-01 |
@@ -453,7 +454,7 @@ v_ref ↔ v_i 匹配对 ──Kabsch/SVD + RANSAC──▶ R_i（3 自由度）
 
 **v5 数值复测**：产物保存 `MeteorFeatures` JSON（代理尺寸、关联容差、`Streak` 数值特征；帧号为可用帧顺序，不含原片路径或审核标签），`MeteorCandidates.features_file` 引用，旧缓存可为空。`benchmark_meteors.py --project <项目目录> --replay` 只读复测关联 / 分类，不是完整识别计时。新增指标 `tracks_found`、`tracked_candidates`。新增理由使用 i18n key，前端仍兼容旧中文理由。
 
-**审核**：分类为 `meteor` 且置信度 ≥ `accept_confidence`（默认 0.7）的候选默认接受（`accept_default`）；有低于此值的流星候选时，步骤请求审核（ADR-0008 的审核检查点）。审核结果是**项目输入** `project.meteor_review`（候选 ID → `accept` / `reject`），只让 `meteor_paste` 与 `export` 过期。生效规则：人工审核优先；没有人工审核时，`meteor_paste.auto_accept` 开启则按 `accept_default`。
+**审核**：分类为 `meteor` 且置信度 ≥ `accept_confidence`（默认 0.7）的候选默认接受（`accept_default`）；有低于此值的流星候选时，步骤请求审核（ADR-0008 的审核检查点）。审核结果是**项目输入** `project.meteor_review`（候选 ID → `accept` / `reject`），只让 `meteor_extract`、`meteor_paste` 与 `export` 过期。生效规则：人工审核优先；没有人工审核时，`meteor_extract.auto_accept` 开启则按 `accept_default`；结果页精修另用 `project.meteor_refinement`，只影响最终合成和导出。
 
 **拒绝掩膜**：全部候选（不论类别、不论审核结果）都提供给 `stack_sky`（§8.1）。天空堆栈因此与审核无关，改审核只重算贴回。
 
@@ -644,16 +645,16 @@ M2 实现为两个阶段（ADR-0006）：
 
 ### 10.2 meteor_paste：流星贴回（P1）
 
-> M4 实现：`pipeline/operators/meteor_paste.py`。输入合成结果、天空堆栈、`MeteorCandidates`、审核结果（项目输入）、天空蒙版。
+> 提取与最终合成现已拆分：`meteor_extract` v1 输入原帧索引、解码设置、变换、候选、识别审核与天空蒙版，输出独立 `MeteorLayer`；`meteor_paste` v6 输入缩星后的底图、提取图层与 `project.meteor_refinement`，输出最终图像和已应用精修的流星图层。
 
 对每个生效接受的流星候选（§7「审核」）：
 
 1. **背景模型（v5）**：时间上最近的已对齐前后各 2 帧。逐帧解码，只保留线段附近重采样图像块，取逐像素中值。远时刻天空堆栈无法跟随天光 / 薄云变化，旧版常量扣除会留下底色块。
 2. 全分辨率解码该帧（与 `stack_sky` 相同的解码设置与热像素修复），**只把线段外接框**（含边距）重采样到贴回坐标；残差 = 帧 − 相邻背景。在线段软带外稳健拟合各通道二阶空间背景（至多 4096 个样本，4σ 剔除亮星残留），再扣除。样本不足 20 不贴未知底色，退化拟合用常量。
 3. **噪声支持区**：残差亮度 σ=1 px 高斯平滑后，以带外 MAD 估计该平滑域噪声；1.5–3.5σ smoothstep 决定共享 RGB 支持权重，只在支持区内取原始正 RGB 残差，避免把零均值噪声整流成亮胶囊。乘以线段软带（宽为线宽 + `feather`）及天空蒙版（被地景遮挡的部分不贴）。极弱尾部可能衰减，不以此替代流星真值审核。
-4. 线性域**加性**叠加：`out = compose + gain · Σ patch`。输出 `image`（预览 `result`，指标 `meteors_pasted`）与 `layer`（各流星补丁与 `gain`，供分层导出）。
+4. 提取的原始正残差块及外接框独立缓存；结果页不重新提取。线性域**加性**叠加：`out = base + global_gain · Σ(enabled_i · gain_i · patch_i)`。最终贴回按至多 128 行读取单颗块，检查取消、上报进度；输出 `image`（预览 `result`，指标 `meteors_pasted`）与 `layer`（仅保留生效补丁，记录单颗和整体增益，供分层导出）。输出补丁复制到自己的产物目录，保持自包含，不依赖跨目录相对路径或已清理的旧缓存。
 
-说明：流星按其所在帧的天空位置贴回到基准时刻的星空坐标，这是摄影上的通行做法。改审核或 `gain` 只重算本步骤与导出。尚未实现 `lighten` 模式。
+结果精修以候选 ID → `{enabled, gain}` 持久化，默认保留 / 1 倍，不改变识别审核与堆栈剔除。改显隐或单颗 / 整体增益只使 `paste`、`export` 过期；缩星、梯度与底图变化也复用提取图层。改识别审核则重新提取，并重算最终合成 / 导出。位置、柔化仍属于提取参数；旧 `paste` 中的 `auto_accept`、`feather`、`placement` 迁至 `extract`，同时存在显式新字段时优先新字段。尚未实现 `lighten` 模式。
 
 **贴回位置**（`placement`，v2）：
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -45,6 +46,29 @@ _COORD_MARGIN = 0.25  # 允许笔刷略超出画面，便于涂到边缘
 
 
 MeteorDecision = Literal["accept", "reject"]
+
+
+class MeteorEdit(BaseModel):
+    """结果页逐颗精修；独立于识别审核，不改变提取图层和天空堆栈。"""
+
+    enabled: bool = Field(True, title="保留流星", description="关闭后不合成此流星，仍可恢复。")
+    gain: float = Field(
+        1.0, ge=0, le=3, title="单颗亮度", description="与整体流星亮度相乘，1 为原始亮度。"
+    )
+
+
+def migrate_meteor_params(
+    params: Mapping[str, Mapping[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """旧项目 / 自定义预设的提取参数移至 extract，保留 paste 的亮度及显式新参数。"""
+    result = {step: dict(values) for step, values in params.items()}
+    paste = result.get("paste", {})
+    moved: dict[str, Any] = {
+        key: paste.pop(key) for key in ("auto_accept", "feather", "placement") if key in paste
+    }
+    if moved:
+        result["extract"] = {**moved, **result.get("extract", {})}
+    return result
 
 
 class _BrushStroke(BaseModel):
@@ -122,6 +146,9 @@ class ProjectFile(BaseModel):
     meteor_review: dict[str, MeteorDecision] = Field(
         default_factory=dict, description="流星候选的人工审核：候选 ID → accept / reject"
     )
+    meteor_refinement: dict[str, MeteorEdit] = Field(
+        default_factory=dict, description="结果页逐颗流星显隐与亮度；候选 ID → 精修设置"
+    )
     mask_strokes: list[MaskStroke] = Field(
         default_factory=list,
         max_length=MAX_STROKES,
@@ -147,6 +174,9 @@ class ProjectFile(BaseModel):
             raise ProjectFileError(f"无法读取项目文件：{path}") from exc
         data = json.loads(raw)
         project = cls.model_validate(data)
+        project.params = migrate_meteor_params(project.params)
+        if project.preset_params is not None:
+            project.preset_params = migrate_meteor_params(project.preset_params)
         if "workflow_version" not in data or project.workflow_version < 2:
             if project.review_policy == "smart":
                 project.review_policy = "always"

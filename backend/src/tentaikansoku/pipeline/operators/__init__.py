@@ -16,6 +16,7 @@ from tentaikansoku.pipeline.operators.gradient import GradientRemoveOperator
 from tentaikansoku.pipeline.operators.ground import StackGroundOperator
 from tentaikansoku.pipeline.operators.ingest import IngestOperator
 from tentaikansoku.pipeline.operators.meteor_detect import MeteorDetectOperator
+from tentaikansoku.pipeline.operators.meteor_extract import MeteorExtractOperator
 from tentaikansoku.pipeline.operators.meteor_paste import MeteorPasteOperator
 from tentaikansoku.pipeline.operators.scenario import ScenarioOperator
 from tentaikansoku.pipeline.operators.segment import SegmentOperator
@@ -36,6 +37,7 @@ BUILTIN_OPERATORS: list[type[Operator[Any]]] = [
     ComposeOperator,
     GradientRemoveOperator,
     StarReduceOperator,
+    MeteorExtractOperator,
     MeteorPasteOperator,
     ExportOperator,
     DemoGenerateOperator,

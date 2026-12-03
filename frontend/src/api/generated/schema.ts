@@ -681,9 +681,33 @@ export interface paths {
         get: operations["getMeteorReview"];
         /**
          * Set Meteor Review
-         * @description 整体替换流星审核结果：只让流星贴回与导出过期（堆栈不受影响）。
+         * @description 整体替换识别审核：只让流星提取、最终贴回与导出过期（堆栈不受影响）。
          */
         put: operations["setMeteorReview"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/inputs/meteor-refinement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Refinement
+         * @description 读取结果页流星精修，包含当前提取图层中已不存在的记录。
+         */
+        get: operations["getMeteorRefinement"];
+        /**
+         * Set Refinement
+         * @description 保存逐颗显隐与亮度；只令流星贴回与导出过期，不启动任务。
+         */
+        put: operations["setMeteorRefinement"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1438,6 +1462,24 @@ export interface components {
              */
             strokes: components["schemas"]["MaskStroke"][];
         };
+        /**
+         * MeteorEdit
+         * @description 结果页逐颗精修；独立于识别审核，不改变提取图层和天空堆栈。
+         */
+        MeteorEdit: {
+            /**
+             * 保留流星
+             * @description 关闭后不合成此流星，仍可恢复。
+             * @default true
+             */
+            enabled?: boolean;
+            /**
+             * 单颗亮度
+             * @description 与整体流星亮度相乘，1 为原始亮度。
+             * @default 1
+             */
+            gain?: number;
+        };
         /** MeteorEntry */
         MeteorEntry: {
             /** Id */
@@ -1534,6 +1576,13 @@ export interface components {
              * @default 0
              */
             decisions_count?: number;
+        };
+        /** MeteorRefinementInfo */
+        MeteorRefinementInfo: {
+            /** Edits */
+            edits?: {
+                [key: string]: components["schemas"]["MeteorEdit"];
+            };
         };
         /** MeteorReviewInfo */
         MeteorReviewInfo: {
@@ -1810,6 +1859,22 @@ export interface components {
             /** Fresh */
             fresh: boolean;
         };
+        /**
+         * ResultMeteor
+         * @description 可在结果页精修的已提取流星；坐标与最终结果一致。
+         */
+        ResultMeteor: {
+            /** Candidate */
+            candidate: string;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+        };
         /** ResultsInfo */
         ResultsInfo: {
             /** @description 最终结果：有合成结果时为合成，否则为天空堆栈 */
@@ -1826,6 +1891,14 @@ export interface components {
              * @default false
              */
             exports_fresh?: boolean;
+            /** Meteors */
+            meteors?: components["schemas"]["ResultMeteor"][];
+            /**
+             * Meteors Fresh
+             * @description 流星提取是否新鲜；过期时须先重新处理再精修
+             * @default false
+             */
+            meteors_fresh?: boolean;
         };
         /** RunRequest */
         RunRequest: {
@@ -1933,6 +2006,16 @@ export interface components {
              * @description 全部蒙版笔刷（按绘制顺序），整体替换；空列表表示清除
              */
             strokes?: components["schemas"]["MaskStroke"][];
+        };
+        /** SetMeteorRefinementRequest */
+        SetMeteorRefinementRequest: {
+            /**
+             * Edits
+             * @description 候选 ID → 显隐与亮度，整体替换；不改变流星审核。空记录表示使用原始亮度。
+             */
+            edits?: {
+                [key: string]: components["schemas"]["MeteorEdit"];
+            };
         };
         /** SetMeteorReviewRequest */
         SetMeteorReviewRequest: {
@@ -2249,7 +2332,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "calibration" | "ground_frames" | "template";
+            kind: "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "meteor_refinement" | "calibration" | "ground_frames" | "template";
             /** Summary */
             summary?: {
                 [key: string]: unknown;
@@ -4623,6 +4706,126 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeteorReviewInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMeteorRefinement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeteorRefinementInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setMeteorRefinement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMeteorRefinementRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeteorRefinementInfo"];
                 };
             };
             /** @description 请求不合法 */

@@ -74,7 +74,7 @@ class ExportParams(BaseModel):
 
 class ExportOperator(Operator[ExportParams]):
     id: ClassVar[str] = "export"
-    version: ClassVar[int] = 2  # M4：16-bit PNG、流星图层
+    version: ClassVar[int] = 3  # 流星独立图层使用逐颗亮度，与最终结果一致
     title: ClassVar[str] = "导出"
     description: ClassVar[str] = (
         "把结果写成 16-bit TIFF（线性或拉伸）、JPEG、16-bit PNG；可另存单独的流星图层。"
@@ -144,7 +144,9 @@ def _meteor_rgba(meteors: MeteorLayer, shape: tuple[int, ...]) -> npt.NDArray[np
     h, w = shape[:2]
     rgb = np.zeros((h, w, 3), dtype=np.float32)
     for p in meteors.patches:
-        rgb[p.y : p.y + p.height, p.x : p.x + p.width] += np.load(meteors.path(p.file))
+        rgb[p.y : p.y + p.height, p.x : p.x + p.width] += np.float32(p.gain) * np.load(
+            meteors.path(p.file)
+        )
     rgb *= np.float32(meteors.gain)
     alpha = (rgb.max(axis=2) > 0).astype(np.float32)
     rgba = np.concatenate([rgb[..., ::-1], alpha[..., None]], axis=2)

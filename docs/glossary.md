@@ -65,6 +65,7 @@
 | 九宫格检查图 | corner inspector | 四角、四边中点与中心的 100% 裁切拼图，用来检查全画面星点形状 |
 | 梯度 / 光污染去除 | gradient removal | 去除天空背景的低频亮度变化 |
 | 缩星 | star reduction | 减小星点尺寸与亮度，突出银河结构 |
+| 流星精修 | meteor refinement | 在已提取的流星图层上逐颗调整显隐和亮度，独立于识别审核；隐藏后可恢复，应用时复用原片提取缓存 |
 | 背景模型 | background model | 天空中低频的背景（光污染、天光、残余暗角），由网格样本拟合的低阶多项式或 RBF；去除背景梯度时从天空中减去 |
 | 取样格 | background sample | 背景模型的网格样本；高于模型的格（银河、星团）被剔除，紧挨地平线的格保留 |
 | 排除区域 | gradient exclusion | 用户在取样格预览上涂抹、不参与背景取样的区域（星云、银河核心；项目输入 `project.gradient_exclusions`） |

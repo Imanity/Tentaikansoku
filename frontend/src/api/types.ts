@@ -45,6 +45,9 @@ export type MeteorEntry = Schemas['MeteorEntry'];
 export type MeteorKind = MeteorEntry['kind'];
 export type MeteorDecision = NonNullable<MeteorEntry['decision']>;
 export type MeteorReviewInfo = Schemas['MeteorReviewInfo'];
+export type MeteorEdit = Schemas['MeteorEdit'];
+export type MeteorRefinementInfo = Schemas['MeteorRefinementInfo'];
+export type ResultMeteor = Schemas['ResultMeteor'];
 
 export type ProjectEvent =
   | Schemas['JobStartedEvent']

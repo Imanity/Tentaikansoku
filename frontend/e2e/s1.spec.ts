@@ -174,7 +174,7 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
     .poll(async () =>
       (await steps(request, pid)).filter((s) => s.status !== 'done').map((s) => s.id),
     )
-    .toEqual(['paste', 'export']);
+    .toEqual(['extract', 'paste', 'export']);
   const review = await request.get(`/api/projects/${pid}/inputs/meteor-review`, {
     headers: HEADERS,
   });
@@ -287,4 +287,81 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
       quality: 85,
     });
   }
+  // 结果精修独立于识别审核：先恢复候选，再从成片中隐藏 / 恢复，不重跑流星提取。
+  await request.put(`/api/projects/${pid}/inputs/meteor-review`, {
+    headers: HEADERS,
+    data: { decisions: {} },
+  });
+  await page.getByRole('button', { name: '开始处理', exact: true }).click();
+  await waitAllDone(request, pid);
+  await page.getByRole('button', { name: '流星与精修', exact: true }).click();
+  const keep = page.getByRole('switch', { name: '保留当前流星' });
+  await expect(keep).toBeChecked();
+  const beforeRefine = await request.get(`/api/projects/${pid}/results`, { headers: HEADERS });
+  const extracted = (await beforeRefine.json()) as { meteors: { candidate: string }[] };
+  expect(extracted.meteors.length).toBeGreaterThan(0);
+  await page.getByRole('listbox', { name: '已提取流星' }).getByRole('option').first().click();
+  const refineCapture = process.env.TKS_CAPTURE_REFINEMENT;
+  if (refineCapture) {
+    await mkdir(refineCapture, { recursive: true });
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({
+      path: resolve(refineCapture, 'ui_refinement.jpg'),
+      type: 'jpeg',
+      quality: 85,
+    });
+  }
+  await keep.click();
+  await expect(keep).not.toBeChecked();
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(keep).toBeChecked();
+  await keep.click();
+  await page.getByRole('button', { name: '应用并更新结果与导出' }).click();
+  await waitAllDone(request, pid);
+  await expect(page.getByRole('button', { name: '应用并更新结果与导出' })).toBeDisabled();
+  const allEvents = (await (
+    await request.get(`/api/projects/${pid}/events`, { headers: HEADERS })
+  ).json()) as { type: string; job_id?: string; step?: string; payload: { status?: string } }[];
+  const refineJob = allEvents.filter((e) => e.type === 'job.started').at(-1)?.job_id;
+  const recomputed = allEvents
+    .filter(
+      (e) => e.job_id === refineJob && e.type === 'step.status' && e.payload.status === 'done',
+    )
+    .map((e) => e.step);
+  expect(recomputed).toEqual(['paste', 'export']);
+  const stored = (await (
+    await request.get(`/api/projects/${pid}/inputs/meteor-refinement`, { headers: HEADERS })
+  ).json()) as { edits: Record<string, { enabled: boolean }> };
+  expect(stored.edits[extracted.meteors[0]?.candidate ?? '']?.enabled).toBe(false);
+  if (refineCapture) {
+    await page.screenshot({
+      path: resolve(refineCapture, 'ui_hidden.jpg'),
+      type: 'jpeg',
+      quality: 85,
+    });
+  }
+  await page.reload();
+  await page.getByText('堆栈结果', { exact: true }).click();
+  await page.getByRole('button', { name: '流星与精修', exact: true }).click();
+  await expect(page.getByRole('switch', { name: '保留当前流星' })).not.toBeChecked();
+  await page.getByRole('button', { name: '恢复当前流星' }).click();
+  await page.getByRole('button', { name: '应用并更新结果与导出' }).click();
+  await waitAllDone(request, pid);
+  await expect(page.getByRole('switch', { name: '保留当前流星' })).toBeChecked();
+  await page.getByLabel('全部流星亮度', { exact: true }).fill('0.8');
+  await page.getByLabel('缩星强度', { exact: true }).fill('0.6');
+  await page.getByRole('button', { name: '应用并更新结果与导出' }).click();
+  await waitAllDone(request, pid);
+  await expect(page.getByRole('button', { name: '应用并更新结果与导出' })).toBeDisabled();
+  const tuningEvents = (await (
+    await request.get(`/api/projects/${pid}/events`, { headers: HEADERS })
+  ).json()) as typeof allEvents;
+  const tuningJob = tuningEvents.filter((e) => e.type === 'job.started').at(-1)?.job_id;
+  expect(
+    tuningEvents
+      .filter(
+        (e) => e.job_id === tuningJob && e.type === 'step.status' && e.payload.status === 'done',
+      )
+      .map((e) => e.step),
+  ).toEqual(['stars', 'paste', 'export']);
 });

@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from tentaikansoku.storage.project_file import migrate_meteor_params
+
 StepOverrides = Mapping[str, Mapping[str, Any]]
 """步骤 ID → 参数名 → 值。"""
 
@@ -56,7 +58,7 @@ METEOR_SHOWER = Preset(
     params={
         "align": {"model": "auto", "fit_distortion": True},
         "meteors": {"sensitivity": 3.5, "accept_confidence": 0.6},
-        "paste": {"auto_accept": True},
+        "extract": {"auto_accept": True},
         "export": {"meteor_layer": True},
     },
     auto=False,
@@ -74,7 +76,7 @@ METEOR_NIGHT = Preset(
         "meteors": {"sensitivity": 3.5, "accept_confidence": 0.6},
         "stack": {"window_minutes": 60},
         "ground": {"window_minutes": 60},
-        "paste": {"auto_accept": True, "placement": "ground"},
+        "extract": {"auto_accept": True, "placement": "ground"},
         "export": {"meteor_layer": True},
     },
     auto=False,
@@ -131,7 +133,7 @@ def recommend_preset(template: str, focal_35mm: float | None) -> Preset | None:
 
 def merge_params(base: StepOverrides, overrides: StepOverrides) -> dict[str, dict[str, Any]]:
     """逐步骤合并参数覆盖：``overrides`` 中的值优先。"""
-    merged: dict[str, dict[str, Any]] = {step: dict(values) for step, values in base.items()}
-    for step, values in overrides.items():
+    merged = migrate_meteor_params(base)
+    for step, values in migrate_meteor_params(overrides).items():
         merged.setdefault(step, {}).update(values)
     return merged

@@ -52,6 +52,9 @@ export function useProjectEvents(projectId: string | undefined): void {
         void queryClient.invalidateQueries({ queryKey: queryKeys.meteors(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.meteorReview(projectId) });
       }
+      if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'meteor_refinement')) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.meteorRefinement(projectId) });
+      }
       if (batch.some((ev) => ev.type === 'user.input' && ev.payload.kind === 'calibration')) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.calibration(projectId) });
       }

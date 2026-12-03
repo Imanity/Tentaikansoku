@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from tentaikansoku.core.meteors import Streak
 from tentaikansoku.pipeline.artifacts import Artifact, register_artifact
-from tentaikansoku.storage.project_file import MeteorDecision
+from tentaikansoku.storage.project_file import MeteorDecision, MeteorEdit
 
 MeteorKind = Literal["meteor", "plane", "satellite", "other"]
 RejectSegment = tuple[float, float, float, float, float]
@@ -147,6 +147,16 @@ class MeteorPatch(BaseModel):
     width: int
     height: int
     file: str
+    gain: float = 1.0
+    segment: tuple[float, float, float, float] | None = None
+
+
+@register_artifact
+class MeteorRefinementInput(Artifact):
+    """项目输入 project.meteor_refinement：逐颗显隐和亮度，不影响源片提取。"""
+
+    kind: ClassVar[str] = "meteor_refinement"
+    edits: dict[str, MeteorEdit] = Field(default_factory=dict)
 
 
 @register_artifact

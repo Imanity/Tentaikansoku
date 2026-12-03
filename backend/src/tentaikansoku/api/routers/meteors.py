@@ -8,9 +8,9 @@ from fastapi import APIRouter, Path
 from fastapi.responses import FileResponse
 
 from tentaikansoku.api.errors import ERROR_RESPONSES
-from tentaikansoku.api.schemas import SetMeteorReviewRequest
+from tentaikansoku.api.schemas import SetMeteorRefinementRequest, SetMeteorReviewRequest
 from tentaikansoku.api.state import State
-from tentaikansoku.services.models import MeteorList, MeteorReviewInfo
+from tentaikansoku.services.models import MeteorList, MeteorRefinementInfo, MeteorReviewInfo
 
 router = APIRouter(prefix="/projects", tags=["meteors"], responses=ERROR_RESPONSES)
 
@@ -44,10 +44,24 @@ def get_meteor_review(project_id: str, state: State) -> MeteorReviewInfo:
     return state.meteors.review(state.projects.get(project_id))
 
 
+@router.get("/{project_id}/inputs/meteor-refinement", operation_id="getMeteorRefinement")
+def get_refinement(project_id: str, state: State) -> MeteorRefinementInfo:
+    """读取结果页流星精修，包含当前提取图层中已不存在的记录。"""
+    return state.meteors.refinement(state.projects.get(project_id))
+
+
+@router.put("/{project_id}/inputs/meteor-refinement", operation_id="setMeteorRefinement")
+def set_refinement(
+    project_id: str, body: SetMeteorRefinementRequest, state: State
+) -> MeteorRefinementInfo:
+    """保存逐颗显隐与亮度；只令流星贴回与导出过期，不启动任务。"""
+    return state.meteors.set_refinement(state.projects.get(project_id), body.edits)
+
+
 @router.put("/{project_id}/inputs/meteor-review", operation_id="setMeteorReview")
 def set_meteor_review(
     project_id: str, body: SetMeteorReviewRequest, state: State
 ) -> MeteorReviewInfo:
-    """整体替换流星审核结果：只让流星贴回与导出过期（堆栈不受影响）。"""
+    """整体替换识别审核：只让流星提取、最终贴回与导出过期（堆栈不受影响）。"""
     project = state.projects.get(project_id)
     return state.meteors.set_review(project, body.decisions)

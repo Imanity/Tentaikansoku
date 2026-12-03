@@ -16,6 +16,7 @@ import type {
   MaskStrokesInfo,
   MeteorDecision,
   MeteorList,
+  MeteorRefinementInfo,
   MeteorReviewInfo,
   PresetExport,
   ProjectSummary,
@@ -42,6 +43,7 @@ export const queryKeys = {
   scenario: (projectId: string) => ['scenario', projectId] as const,
   meteors: (projectId: string) => ['meteors', projectId] as const,
   meteorReview: (projectId: string) => ['meteorReview', projectId] as const,
+  meteorRefinement: (projectId: string) => ['meteorRefinement', projectId] as const,
   presets: ['presets'] as const,
   allStepParams: (projectId: string) => ['stepParams', projectId] as const,
 };
@@ -270,6 +272,36 @@ export function useOpenProject() {
   });
 }
 
+export function useMeteorRefinement(projectId: string) {
+  return useQuery({
+    queryKey: queryKeys.meteorRefinement(projectId),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/inputs/meteor-refinement', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+  });
+}
+
+export function useSetMeteorRefinement(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MeteorRefinementInfo) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/inputs/meteor-refinement', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: (value) => {
+      qc.setQueryData(queryKeys.meteorRefinement(projectId), value);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.results(projectId) });
+    },
+  });
+}
+
 export function useSetStepParams(projectId: string, step: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -283,6 +315,7 @@ export function useSetStepParams(projectId: string, step: string) {
     onSuccess: (params) => {
       qc.setQueryData(queryKeys.stepParams(projectId, step), params);
       void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.results(projectId) });
     },
   });
 }

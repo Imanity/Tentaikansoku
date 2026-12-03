@@ -79,8 +79,8 @@ Tentaikansoku/
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
 │   │   │   ├── stacking.py     # 局部择优堆栈、实际入栈帧集合与覆盖元数据
-│   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput（项目输入）、MeteorLayer
-│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_paste / export；demo
+│   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput / MeteorRefinementInput（项目输入）、MeteorLayer
+│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_extract / meteor_paste / export；demo
 │   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
 │   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
 │   │   │   ├── models.py      # 本地模型资产：固定权重下载 / 校验、安装状态输入、有界 ONNX 会话（ADR-0013）

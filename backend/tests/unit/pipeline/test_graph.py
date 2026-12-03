@@ -8,7 +8,7 @@ from tentaikansoku.pipeline.background import GradientExclusionsInput
 from tentaikansoku.pipeline.calibration import CalibrationInput
 from tentaikansoku.pipeline.frames import GroundFramesInput, SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError, PipelineTemplate, StepSpec
-from tentaikansoku.pipeline.meteors import MeteorReviewInput
+from tentaikansoku.pipeline.meteors import MeteorRefinementInput, MeteorReviewInput
 from tentaikansoku.pipeline.models import SkyModelInput
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput
@@ -26,6 +26,7 @@ def _sources(*names: str, size: int = 100) -> dict[str, Artifact]:
         "mask_strokes": MaskStrokesInput(),
         "gradient_exclusions": GradientExclusionsInput(),
         "meteor_review": MeteorReviewInput(),
+        "meteor_refinement": MeteorRefinementInput(),
         "sky_model": SkyModelInput(),
     }
 
@@ -117,6 +118,7 @@ def test_fixed_template_plans(registry: OperatorRegistry) -> None:
         "compose",
         "gradient",
         "stars",
+        "extract",
         "paste",
         "export",
     ]
@@ -150,6 +152,7 @@ def test_selection_invalidates_preparation_review_and_alignment(registry: Operat
         "compose",
         "gradient",
         "stars",
+        "extract",
         "paste",
         "export",
     ]
@@ -171,6 +174,7 @@ def test_mask_strokes_invalidate_segment_and_later(registry: OperatorRegistry) -
         "compose",
         "gradient",
         "stars",
+        "extract",
         "paste",
         "export",
     ]
@@ -229,4 +233,4 @@ def test_meteor_review_only_invalidates_paste_and_export(registry: OperatorRegis
     inputs["meteor_review"] = MeteorReviewInput(decisions={"0123456789ab": "reject"})
     changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
     # 审核结果不影响堆栈（全部候选都已从天空堆栈中剔除），只重算贴回与导出
-    assert [s for s in base if base[s] != changed[s]] == ["paste", "export"]
+    assert [s for s in base if base[s] != changed[s]] == ["extract", "paste", "export"]

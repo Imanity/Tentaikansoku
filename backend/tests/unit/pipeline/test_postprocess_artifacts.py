@@ -13,7 +13,7 @@ from tentaikansoku.pipeline.alignment import TransformSpec
 from tentaikansoku.pipeline.artifacts import ImageLayer
 from tentaikansoku.pipeline.context import StepContext
 from tentaikansoku.pipeline.operators.gradient import GradientParams, GradientRemoveOperator
-from tentaikansoku.pipeline.operators.meteor_paste import _save_patch, paste_frame
+from tentaikansoku.pipeline.operators.meteor_extract import _save_patch, paste_frame
 from tentaikansoku.pipeline.segmentation import SkyMask
 
 from .helpers import RecordingObserver
@@ -173,7 +173,7 @@ def test_paste_uses_adjacent_sky_for_a_diffuse_glow(
     line = np.exp(-(((y - 52) / 1.7) ** 2)) * ((x > 50) & (x < 190)) * 0.012
     images["current"] += line[..., None]
     monkeypatch.setattr(
-        "tentaikansoku.pipeline.operators.meteor_paste.load_linear",
+        "tentaikansoku.pipeline.operators.meteor_extract.load_linear",
         lambda path, **kw: images[path.name],
     )
     np.save(tmp_path / "mask.npy", np.full((h, w), 255, np.uint8))

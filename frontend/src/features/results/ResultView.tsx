@@ -17,7 +17,7 @@ import {
   IconZoomIn,
   IconZoomOut,
 } from '@tabler/icons-react';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useFrames, useResults } from '@/api/queries';
@@ -27,6 +27,7 @@ import { formatBytes } from '@/lib/format';
 import { useEventStore } from '@/stores/eventStore';
 
 import { CompareLayer } from './CompareLayer';
+import { MeteorRefinementEditor } from './MeteorRefinementEditor';
 
 interface ResultViewProps {
   projectId: string;
@@ -42,7 +43,9 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
   const apiRef = useRef<ViewerApi | null>(null);
   const [layerName, setLayerName] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
+  const [editing, setEditing] = useState(false);
   const layers = results.data?.layers ?? [];
+  const exportsFresh = results.data?.exports_fresh ?? false;
   const image = layers.find((l) => l.layer === layerName) ?? results.data?.image;
   const exports = results.data?.exports ?? [];
   const reference = frames.data?.frames.find((f) => f.id === frames.data?.aligned_reference);
@@ -100,6 +103,18 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
     );
   }
 
+  const viewer = (overlay?: ReactNode) => (
+    <DeepZoomImage
+      url={withToken(image.dzi_url)}
+      source="dzi"
+      fullWidth={image.width}
+      apiRef={apiRef}
+      label={t('result.title')}
+    >
+      {compare && beforeUrl && !editing && <CompareLayer beforeUrl={beforeUrl} />}
+      {overlay}
+    </DeepZoomImage>
+  );
   return (
     <Stack h="100%" gap={0}>
       <Group justify="space-between" wrap="nowrap" px="sm" py={6} gap="xs">
@@ -108,6 +123,7 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
             <SegmentedControl
               size="xs"
               value={image.layer}
+              disabled={editing}
               onChange={(v) => {
                 setLayerName(v);
                 (document.activeElement as HTMLElement | null)?.blur();
@@ -129,6 +145,11 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
           )}
         </Group>
         <Group gap={4} wrap="nowrap">
+          {image.layer === 'compose' && !editing && results.data?.meteors_fresh && (
+            <Button size="compact-xs" variant="light" onClick={() => setEditing(true)}>
+              {t('refine.title')}
+            </Button>
+          )}
           <Tooltip label={t('frame.zoomOut')}>
             <ActionIcon
               variant="subtle"
@@ -162,7 +183,7 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
               onClick={() => setCompare(!compare)}
               aria-label={t('result.compare')}
               aria-pressed={compare}
-              disabled={!beforeUrl}
+              disabled={!beforeUrl || editing}
             >
               <IconArrowsLeftRight size={18} />
             </ActionIcon>
@@ -177,6 +198,7 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
               variant="default"
               leftSection={<IconDownload size={14} />}
               title={`${file.name} · ${formatBytes(file.size)}`}
+              disabled={!exportsFresh || activeJob !== null}
             >
               {t(`result.formats.${file.format}`, { defaultValue: file.name })}
             </Button>
@@ -184,15 +206,18 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
         </Group>
       </Group>
       <div style={{ flex: 1, minHeight: 0 }}>
-        <DeepZoomImage
-          url={withToken(image.dzi_url)}
-          source="dzi"
-          fullWidth={image.width}
-          apiRef={apiRef}
-          label={t('result.title')}
-        >
-          {compare && beforeUrl && <CompareLayer beforeUrl={beforeUrl} />}
-        </DeepZoomImage>
+        {editing && image.layer === 'compose' && results.data ? (
+          <MeteorRefinementEditor
+            projectId={projectId}
+            results={results.data}
+            onClose={() => setEditing(false)}
+            onLocate={(m) => apiRef.current?.focusRegion(m)}
+          >
+            {viewer}
+          </MeteorRefinementEditor>
+        ) : (
+          viewer()
+        )}
       </div>
       <Text size="xs" c="dimmed" px="sm" py={4}>
         {t('result.hint')}

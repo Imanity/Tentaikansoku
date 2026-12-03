@@ -12,6 +12,7 @@ import numpy as np
 from tentaikansoku.core.display import stretch_params
 from tentaikansoku.core.tiles import dzi_xml, pyramid_tiles
 from tentaikansoku.pipeline.artifacts import ImageLayer
+from tentaikansoku.pipeline.meteors import MeteorLayer
 from tentaikansoku.pipeline.operators.export import ExportFiles
 from tentaikansoku.services.artifact_reader import ArtifactReader
 from tentaikansoku.services.errors import NotFoundError
@@ -19,6 +20,7 @@ from tentaikansoku.services.models import (
     ExportFileInfo,
     ResultImage,
     ResultLayerName,
+    ResultMeteor,
     ResultsInfo,
 )
 from tentaikansoku.services.project_service import OpenProject
@@ -63,6 +65,13 @@ class ResultService:
                     )
                 )
         info.image = info.layers[0] if info.layers else None
+        extracted = snap.resolve("meteor_extract", "layer")
+        if isinstance(extracted.artifact, MeteorLayer):
+            info.meteors_fresh = extracted.fresh
+            info.meteors = [
+                ResultMeteor(**p.model_dump(include={"candidate", "x", "y", "width", "height"}))
+                for p in extracted.artifact.patches
+            ]
         exports = snap.resolve("export", "files")
         if isinstance(exports.artifact, ExportFiles) and exports.key is not None:
             info.exports = [

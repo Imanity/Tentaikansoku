@@ -9,6 +9,7 @@ import { type OverlayContext, type OverlayTransform, ViewerOverlay } from './vie
 export interface ViewerApi {
   zoomBy: (factor: number) => void;
   home: () => void;
+  focusRegion: (region: { x: number; y: number; width: number; height: number }) => void;
 }
 
 interface DeepZoomImageProps {
@@ -74,6 +75,19 @@ export function DeepZoomImage({
       apiRef.current = {
         zoomBy: (factor) => viewer.viewport.zoomBy(factor),
         home: () => viewer.viewport.goHome(),
+        focusRegion: (region) => {
+          const item = viewer.world.getItemAt(0);
+          if (!item) return;
+          const pad = Math.max(50, region.width * 0.4, region.height * 0.4);
+          viewer.viewport.fitBounds(
+            item.imageToViewportRectangle(
+              region.x - pad,
+              region.y - pad,
+              region.width + 2 * pad,
+              region.height + 2 * pad,
+            ),
+          );
+        },
       };
     }
     return () => {

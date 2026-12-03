@@ -190,14 +190,47 @@ def test_meteors_are_rejected_from_stack_and_pasted(
         assert lifted > 0.05
         assert abs(_line_mean(sky, seg) - _line_mean(composed, seg)) < 0.02
 
-    # 否决第一颗流星：只重算贴回与导出，结果中不再有它
+    # 结果页精修只重算最终合成；若错误地重新提取，禁止解码的桩会立即使任务失败。
+    original_final = final.copy()
+    rejected_seg, rejected = meteor_segments[0]
+    refinement_url = f"/api/projects/{pid}/inputs/meteor-refinement"
+    results_info = client.get(f"/api/projects/{pid}/results").json()
+    assert results_info["meteors_fresh"]
+    assert rejected["id"] in {m["candidate"] for m in results_info["meteors"]}
+    extract_key = steps["extract"]["cache_key"]
+    with monkeypatch.context() as patch:
+
+        def no_decode(*args: Any, **kwargs: Any) -> None:
+            raise AssertionError("结果精修不得解码源片")
+
+        patch.setattr("tentaikansoku.pipeline.operators.meteor_extract.load_linear", no_decode)
+        assert (
+            client.put(
+                refinement_url, json={"edits": {rejected["id"]: {"enabled": False}}}
+            ).status_code
+            == 200
+        )
+        stale = {s["id"]: s["status"] for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+        assert [s for s, status in stale.items() if status != "done"] == ["paste", "export"]
+        assert not client.get(f"/api/projects/{pid}/results").json()["exports_fresh"]
+        assert run_and_wait(client, pid, timeout=240)["status"] == "done"
+        refined_steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+        assert refined_steps["extract"]["cache_key"] == extract_key
+        hidden = _image(root, refined_steps["paste"]["cache_key"])
+        assert abs(_line_mean(hidden, rejected_seg) - _line_mean(before_paste, rejected_seg)) < 0.01
+        assert client.put(refinement_url, json={"edits": {}}).status_code == 200
+        assert run_and_wait(client, pid, timeout=240)["status"] == "done"
+        restored = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+        assert np.array_equal(_image(root, restored["paste"]["cache_key"]), original_final)
+
+    # 识别审核另行改变提取集合，不影响天空堆栈。
     rejected_seg, rejected = meteor_segments[0]
     client.put(
         f"/api/projects/{pid}/inputs/meteor-review",
         json={"decisions": {rejected["id"]: "reject"}},
     )
     stale = {s["id"]: s["status"] for s in client.get(f"/api/projects/{pid}").json()["steps"]}
-    assert [s for s, status in stale.items() if status != "done"] == ["paste", "export"]
+    assert [s for s, status in stale.items() if status != "done"] == ["extract", "paste", "export"]
     export = client.get(f"/api/projects/{pid}/steps/export/params").json()["values"]
     client.put(f"/api/projects/{pid}/steps/export/params", json={**export, "meteor_layer": True})
     assert run_and_wait(client, pid, timeout=240)["status"] == "done"
@@ -223,4 +256,21 @@ def test_meteor_review_validation(client: TestClient, workspace: Path) -> None:
     events = client.get(f"/api/projects/{pid}/events").json()
     assert any(
         e["type"] == "user.input" and e["payload"]["kind"] == "meteor_review" for e in events
+    )
+
+
+def test_meteor_refinement_validation_and_persistence(client: TestClient, workspace: Path) -> None:
+    pid = create_project(client, workspace, template=None)["id"]
+    url = f"/api/projects/{pid}/inputs/meteor-refinement"
+    assert client.get(url).json() == {"edits": {}}
+    edit = {"0123456789ab": {"enabled": False, "gain": 0.5}}
+    assert client.put(url, json={"edits": edit}).json() == {"edits": edit}
+    assert client.get(url).json() == {"edits": edit}
+    assert client.put(url, json={"edits": {"../x": {}}}).status_code == 400
+    for gain in (-1, 3.1, "NaN"):
+        assert client.put(url, json={"edits": {"0123456789ab": {"gain": gain}}}).status_code == 422
+    assert client.get(url).json() == {"edits": edit}
+    events = client.get(f"/api/projects/{pid}/events").json()
+    assert any(
+        e["actor"] == "user" and e["payload"].get("kind") == "meteor_refinement" for e in events
     )

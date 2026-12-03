@@ -19,6 +19,7 @@ from tentaikansoku.services.project_service import (
     ProjectService,
     preset_params,
 )
+from tentaikansoku.storage.project_file import migrate_meteor_params
 from tentaikansoku.storage.user_presets import is_user_preset
 
 PRESET_FORMAT: Literal["tentaikansoku.preset"] = "tentaikansoku.preset"
@@ -114,6 +115,7 @@ class PresetService:
             )
         if len(params) > _MAX_STEPS:
             raise InvalidRequestError("预设的步骤太多", message_key="errors.invalid_preset_file")
+        params = migrate_meteor_params(params)
         operators = {s.id: s.operator for s in template.steps}
         clean: dict[str, dict[str, Any]] = {}
         for step, values in params.items():

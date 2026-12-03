@@ -18,6 +18,9 @@
 | [0012](0012-optional-cuda-meteor-background.md) | 流星时间背景的可选 CUDA 后端、显存预算与 CPU 回退 | 已采纳（试验） | 2026-12-02 |
 | [0013](0013-local-ai-sky-segmentation.md) | 本地天空模型、时序融合、默认 GPU / CPU 回退及模型缓存身份 | 已采纳（初步评测） | 2026-12-02 |
 | [0014](0014-cuda-stack-execution.md) | 分块堆栈复用单一 CUDA context、显存预算与 CPU 回退 | 已采纳 | 2026-12-02 |
+| [0015](0015-validated-local-alignment.md) | 带留出验证与约束的局部残差网格对齐 | 已采纳 | 2026-12-02 |
+| [0016](0016-worker-lifetime-and-prefetch.md) | 空闲工作进程回收与有界堆栈预取 | 已采纳 | 2026-12-02 |
+| [0017](0017-meteor-extraction-and-refinement.md) | 流星提取缓存与最终精修合成分离 | 已采纳 | 2026-12-03 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 

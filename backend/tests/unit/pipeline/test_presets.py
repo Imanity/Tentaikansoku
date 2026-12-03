@@ -82,6 +82,7 @@ def test_presets_change_cache_keys_only_where_they_differ() -> None:
         "compose",
         "gradient",
         "stars",
+        "extract",
         "paste",
         "export",
     ]

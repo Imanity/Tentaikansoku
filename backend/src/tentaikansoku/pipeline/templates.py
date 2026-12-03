@@ -115,17 +115,24 @@ FIXED = PipelineTemplate(
             inputs={"image": "gradient.image", "mask": "segment.mask"},
         ),
         StepSpec(
-            id="paste",
-            operator="meteor_paste",
+            id="extract",
+            operator="meteor_extract",
             inputs={
-                "image": "stars.image",
-                "sky": "stack.image",
                 "mask": "segment.mask",
                 "transforms": "align.transforms",
                 "frames": "ingest.frames",
                 "proxies": "decode.proxies",
                 "meteors": "meteors.candidates",
                 "review": "project.meteor_review",
+            },
+        ),
+        StepSpec(
+            id="paste",
+            operator="meteor_paste",
+            inputs={
+                "image": "stars.image",
+                "meteors": "extract.layer",
+                "refinement": "project.meteor_refinement",
             },
         ),
         StepSpec(

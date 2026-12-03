@@ -188,7 +188,7 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
     assert found_near
     assert not found_far[0]["in_view"]
     assert found_near[0]["in_view"]
-    assert metrics[("paste", "meteors_outside_view")] >= 1
+    assert metrics[("extract", "meteors_outside_view")] >= 1
 
     composed = _image(root, steps["compose"]["cache_key"])
     stars_mode = _image(root, steps["paste"]["cache_key"])
@@ -196,8 +196,8 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
     assert _band(stars_mode, tuple(near_ref)) > _band(composed, tuple(near_ref)) + 0.02
 
     # 改为按地景对齐：远处那颗也贴回，位置就是它在原片中的位置
-    params = client.get(f"/api/projects/{pid}/steps/paste/params").json()["values"]
-    client.put(f"/api/projects/{pid}/steps/paste/params", json={**params, "placement": "ground"})
+    params = client.get(f"/api/projects/{pid}/steps/extract/params").json()["values"]
+    client.put(f"/api/projects/{pid}/steps/extract/params", json={**params, "placement": "ground"})
     assert run_and_wait(client, pid, target="paste", timeout=300)["status"] == "done"
     steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
     ground_mode = _image(root, steps["paste"]["cache_key"])

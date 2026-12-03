@@ -85,6 +85,7 @@ def test_create_open_and_recent(client: TestClient, workspace: Path) -> None:
         "compose",
         "gradient",
         "stars",
+        "extract",
         "paste",
         "export",
     ]

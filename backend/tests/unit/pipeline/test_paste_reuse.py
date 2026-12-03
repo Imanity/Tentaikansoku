@@ -15,7 +15,7 @@ import pytest
 from tentaikansoku.pipeline.alignment import TransformSpec
 from tentaikansoku.pipeline.context import StepContext
 from tentaikansoku.pipeline.operator import Cancelled
-from tentaikansoku.pipeline.operators.meteor_paste import (
+from tentaikansoku.pipeline.operators.meteor_extract import (
     PasteItem,
     Placement,
     _temporal_samples,
@@ -121,7 +121,7 @@ def test_reuse_preserves_patch_values_and_order(
         calls[path.name] += 1
         return images[path.name]
 
-    monkeypatch.setattr("tentaikansoku.pipeline.operators.meteor_paste.load_linear", decode)
+    monkeypatch.setattr("tentaikansoku.pipeline.operators.meteor_extract.load_linear", decode)
     mask = np.full((48, 80), 255, np.uint8)
     mask[40:] = 0
     np.save(tmp_path / "mask.npy", mask)
@@ -172,7 +172,7 @@ def test_reuse_cleans_samples_on_failure(
             raise error("interrupted")
         return np.ones((96, 160, 3), np.float32)
 
-    monkeypatch.setattr("tentaikansoku.pipeline.operators.meteor_paste.load_linear", decode)
+    monkeypatch.setattr("tentaikansoku.pipeline.operators.meteor_extract.load_linear", decode)
     with pytest.raises(error):
         extract_patches(
             ctx,
