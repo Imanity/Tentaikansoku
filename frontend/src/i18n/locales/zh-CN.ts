@@ -195,8 +195,8 @@ const zhCN = {
       other: '其他',
     },
     states: {
-      accepted: '接受',
-      rejected: '否决',
+      accepted: '已接受',
+      rejected: '已否决',
       auto: '自动接受',
       skipped: '不贴回',
     },

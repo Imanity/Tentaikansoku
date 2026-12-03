@@ -107,8 +107,26 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   }
   await waitAllDone(request, pid);
 
+  // 完整处理结束后直接打开最终合成，不需要再点结果页。
+  await expect(page.getByRole('radio', { name: '堆栈结果', exact: true })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '合成', exact: true })).toBeChecked();
+  if (captureDir) {
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({
+      path: resolve(captureDir, 'workflow_final.jpg'),
+      type: 'jpeg',
+      quality: 85,
+    });
+  }
+
   await expect(page.getByText(/^天空实际堆栈：\d+ 帧$/)).toBeVisible();
   await expect(page.getByText(/^地景实际堆栈：\d+ 帧$/)).toBeVisible();
+
+  // ④ 导出：主路径无需额外切换视图。
+  const download = page.waitForEvent('download');
+  await click(page.getByRole('link', { name: 'JPEG' }));
+  expect((await download).suggestedFilename()).toBe('result.jpg');
+  expect(clicks).toBeLessThanOrEqual(9);
 
   // ② 检查：检查卡显示自动结果（可选步骤，不计入主路径点击）
   await page.getByText('检查', { exact: true }).click();
@@ -118,21 +136,40 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   await expect(page.getByText(/基准帧：第 \d+ 帧/)).toBeVisible();
   await expect(page.getByText(/^流星 1 · /)).toBeVisible();
 
-  // ④ 导出
-  await click(page.getByText('堆栈结果', { exact: true }));
-  const download = page.waitForEvent('download');
-  await click(page.getByRole('link', { name: 'JPEG' }));
-  expect((await download).suggestedFilename()).toBe('result.jpg');
-  expect(clicks).toBeLessThanOrEqual(10);
-
   // 流星审核：键盘 R 否决唯一的候选，只有贴回与导出过期
-  await page.getByText('检查', { exact: true }).click();
   await page.getByRole('button', { name: '审核流星' }).click();
   const tile = page.getByRole('listbox', { name: '流星候选' }).getByRole('option');
   await expect(tile).toHaveCount(1);
   await expect(tile).toContainText('自动接受');
+  const autoBackground = await tile.evaluate(
+    (el) => el.ownerDocument.defaultView?.getComputedStyle(el).backgroundColor,
+  );
+  await page.getByRole('button', { name: '接受（A）' }).click();
+  await expect(tile).toContainText('已接受');
+  const acceptedBackground = await tile.evaluate(
+    (el) => el.ownerDocument.defaultView?.getComputedStyle(el).backgroundColor,
+  );
+  expect(acceptedBackground).not.toBe(autoBackground);
+  if (captureDir) {
+    await page.screenshot({
+      path: resolve(captureDir, 'workflow_meteors_accepted.jpg'),
+      type: 'jpeg',
+      quality: 85,
+    });
+  }
   await page.keyboard.press('r');
-  await expect(tile).toContainText('否决');
+  await expect(tile).toContainText('已否决');
+  expect(
+    await tile.evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).backgroundColor),
+  ).not.toBe(acceptedBackground);
+  await expect(tile.locator('img').locator('..')).toHaveCSS('opacity', '1');
+  if (captureDir) {
+    await page.screenshot({
+      path: resolve(captureDir, 'workflow_meteors_rejected.jpg'),
+      type: 'jpeg',
+      quality: 85,
+    });
+  }
   await expect
     .poll(async () =>
       (await steps(request, pid)).filter((s) => s.status !== 'done').map((s) => s.id),
@@ -155,8 +192,14 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
     data: { ...values, edge_shift_px: 2 },
   });
   expect(put.ok()).toBeTruthy();
+  await page.getByText('堆栈结果', { exact: true }).click();
+  await page.getByText('天空', { exact: true }).click();
+  await expect(page.getByRole('radio', { name: '天空', exact: true })).toBeChecked();
   await page.getByRole('button', { name: '开始处理', exact: true }).click();
   await waitAllDone(request, pid);
+  await expect(page.getByRole('radio', { name: '合成', exact: true })).toBeChecked();
+  await page.getByRole('main').getByText('帧', { exact: true }).click();
+  await expect(page.getByRole('radio', { name: '帧', exact: true })).toBeChecked();
 
   const events = (await (
     await request.get(`/api/projects/${pid}/events`, { headers: HEADERS })
@@ -195,4 +238,39 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   expect(final.get('stars')).toBe('done');
   expect(final.get('paste')).toBe('done');
   expect(final.get('export')).toBe('done');
+
+  // 天空 / 地景分别配置择优上限，自动保存并只重算堆栈及下游。
+  for (const [step, title, count] of [
+    ['stack', '天空堆栈', 4],
+    ['ground', '地景堆栈', 2],
+  ] as const) {
+    await page.getByRole('button', { name: new RegExp(`^${title}`) }).click();
+    const limit = page.getByLabel('最多堆栈帧数', { exact: true });
+    await expect(limit).toBeVisible();
+    await limit.fill(String(count));
+    await expect
+      .poll(async () => {
+        const response = await request.get(`/api/projects/${pid}/steps/${step}/params`, {
+          headers: HEADERS,
+        });
+        return ((await response.json()) as { values: { max_frames: number } }).values.max_frames;
+      })
+      .toBe(count);
+    const selectionCapture = process.env.TKS_CAPTURE_SELECTION;
+    if (selectionCapture) {
+      await mkdir(selectionCapture, { recursive: true });
+      await page.screenshot({
+        path: resolve(selectionCapture, `ui_${step}_limit.jpg`),
+        type: 'jpeg',
+        quality: 85,
+      });
+    }
+  }
+  await page.getByRole('button', { name: '开始处理', exact: true }).click();
+  await waitAllDone(request, pid);
+  await expect(page.getByText('天空实际堆栈：4 帧', { exact: true })).toBeVisible();
+  await expect(page.getByText('地景实际堆栈：2 帧', { exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: '合成', exact: true })).toBeChecked();
+  const candidates = await request.get(`/api/projects/${pid}/meteors`, { headers: HEADERS });
+  expect(((await candidates.json()) as { frames_checked: number }).frames_checked).toBe(E2E.frames);
 });

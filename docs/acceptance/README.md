@@ -14,6 +14,8 @@
 | 空闲进程回收 / 有界预取 / 性能与资源 | [performance-2026-12-03.md](performance-2026-12-03.md) | [performance-2026-12-03/](performance-2026-12-03/) |
 | 重采样坐标插值复用 / 耗时与像素一致性 | [resampling-2026-12-03.md](resampling-2026-12-03.md) | [resampling-2026-12-03/](resampling-2026-12-03/) |
 | 贴回源片复用 / 内存控制 / 剩余优化评测 | [paste-reuse-2026-12-03.md](paste-reuse-2026-12-03.md) | [paste-reuse-2026-12-03/](paste-reuse-2026-12-03/) |
+| 流星审核状态 / 最终结果自动导航 | [workflow-2026-12-03.md](workflow-2026-12-03.md) | [workflow-2026-12-03/](workflow-2026-12-03/) |
+| 可配置局部择优堆栈 / 实际覆盖计数 | [stack-selection-2026-12-03.md](stack-selection-2026-12-03.md) | [stack-selection-2026-12-03/](stack-selection-2026-12-03/) |
 
 ## 截图内容
 

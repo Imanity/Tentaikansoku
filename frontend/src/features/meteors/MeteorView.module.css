@@ -7,29 +7,39 @@
 
 .tile {
   border: 1px solid var(--mantine-color-default-border);
+  border-inline-start-width: 5px;
   border-radius: var(--mantine-radius-sm);
-  background: var(--mantine-color-body);
+  background: var(--mantine-color-gray-light);
   padding: 6px;
   cursor: pointer;
   user-select: none;
 }
 
-.tile[data-state='accepted'],
+.tile[data-state='accepted'] {
+  border-color: var(--mantine-color-teal-6);
+  background: var(--mantine-color-teal-light);
+  --status-color: var(--mantine-color-teal-light-color);
+}
+
 .tile[data-state='auto'] {
-  border-color: var(--mantine-color-teal-7);
+  border-color: var(--mantine-color-cyan-8);
+  background: var(--mantine-color-cyan-light);
+  --status-color: var(--mantine-color-cyan-light-color);
 }
 
 .tile[data-state='rejected'] {
   border-color: var(--mantine-color-red-8);
+  background: var(--mantine-color-red-light);
+  --status-color: var(--mantine-color-red-light-color);
 }
 
-.tile[data-state='rejected'] .thumb {
-  opacity: 0.45;
+.status {
+  color: var(--status-color, var(--mantine-color-dimmed));
 }
 
 .tile[data-active] {
-  outline: 2px solid var(--mantine-color-blue-5);
-  outline-offset: 1px;
+  outline: 2px solid var(--mantine-color-text);
+  outline-offset: 2px;
 }
 
 .thumb {

@@ -2,7 +2,7 @@
 // 归约逻辑是纯函数 reduceEvents，便于测试。
 import { create } from 'zustand';
 
-import type { LogLevel, ProjectEvent, StepStatus } from '@/api/types';
+import type { JobInfo, LogLevel, ProjectEvent, StepStatus } from '@/api/types';
 
 export const MAX_LOGS = 5000;
 
@@ -48,6 +48,10 @@ export interface EventData {
   metrics: Record<string, Record<string, number>>;
   previews: Record<string, Record<string, LivePreview>>;
   activeJob: ActiveJob | null;
+  /** 只追踪本页面提交或从新鲜概要恢复的完整任务，历史回放不触发跳转。 */
+  resultJobId: string | null;
+  lastFinishedJob: { id: string; status: JobInfo['status'] } | null;
+  resultCompletion: string | null;
 }
 
 export function emptyEventData(projectId: string | null): EventData {
@@ -60,16 +64,20 @@ export function emptyEventData(projectId: string | null): EventData {
     metrics: {},
     previews: {},
     activeJob: null,
+    resultJobId: null,
+    lastFinishedJob: null,
+    resultCompletion: null,
   };
 }
 
 /** 把一批事件归约进状态（返回新对象，不修改输入）。重复或过期的事件按 seq 忽略。 */
 export function reduceEvents(state: EventData, events: readonly ProjectEvent[]): EventData {
   let { lastSeq, progress, liveStatus, metrics, previews, activeJob } = state;
+  let { resultJobId, lastFinishedJob, resultCompletion } = state;
   const newLogs: LogEntry[] = [];
 
   for (const ev of events) {
-    if (ev.seq <= lastSeq) continue;
+    if (ev.project_id !== state.projectId || ev.seq <= lastSeq) continue;
     lastSeq = ev.seq;
     const step = ev.step ?? null;
     switch (ev.type) {
@@ -81,6 +89,11 @@ export function reduceEvents(state: EventData, events: readonly ProjectEvent[]):
       case 'job.finished':
         activeJob = null;
         liveStatus = {};
+        lastFinishedJob = { id: ev.job_id ?? '', status: ev.payload.status };
+        if (resultJobId === lastFinishedJob.id) {
+          if (ev.payload.status === 'done') resultCompletion = resultJobId;
+          resultJobId = null;
+        }
         break;
       case 'step.status':
         if (step) liveStatus = { ...liveStatus, [step]: ev.payload.status };
@@ -134,7 +147,19 @@ export function reduceEvents(state: EventData, events: readonly ProjectEvent[]):
   }
 
   const logs = newLogs.length === 0 ? state.logs : [...state.logs, ...newLogs].slice(-MAX_LOGS);
-  return { ...state, lastSeq, logs, progress, liveStatus, metrics, previews, activeJob };
+  return {
+    ...state,
+    lastSeq,
+    logs,
+    progress,
+    liveStatus,
+    metrics,
+    previews,
+    activeJob,
+    resultJobId,
+    lastFinishedJob,
+    resultCompletion,
+  };
 }
 
 /** 需要刷新项目概要的事件（步骤终态、任务起止）。 */
@@ -168,6 +193,7 @@ interface EventStore extends EventData {
   reset: (projectId: string) => void;
   apply: (events: readonly ProjectEvent[]) => void;
   setConnection: (connection: ConnectionState) => void;
+  trackResultJob: (projectId: string, job: Pick<JobInfo, 'id' | 'target' | 'scale'>) => void;
 }
 
 export const useEventStore = create<EventStore>()((set) => ({
@@ -176,4 +202,16 @@ export const useEventStore = create<EventStore>()((set) => ({
   reset: (projectId) => set({ ...emptyEventData(projectId), connection: 'connecting' }),
   apply: (events) => set((state) => reduceEvents(state, events)),
   setConnection: (connection) => set({ connection }),
+  trackResultJob: (projectId, job) =>
+    set((state) => {
+      if (state.projectId !== projectId) return state;
+      if (job.target !== null || job.scale !== 'full') return { resultJobId: null };
+      // 全缓存任务可能在 HTTP 响应前已经完成。
+      if (state.lastFinishedJob?.id === job.id) {
+        return state.lastFinishedJob.status === 'done'
+          ? { resultJobId: null, resultCompletion: job.id }
+          : { resultJobId: null };
+      }
+      return { resultJobId: job.id };
+    }),
 }));

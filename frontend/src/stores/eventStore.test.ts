@@ -6,9 +6,73 @@ import {
   needsFramesRefresh,
   needsSummaryRefresh,
   reduceEvents,
+  useEventStore,
 } from './eventStore';
 
 const base = { ts: '2026-11-29T12:00:00Z', project_id: 'p', actor: 'auto' as const };
+
+describe('result completion', () => {
+  const job = { id: 'j', target: null, scale: 'full' as const };
+  const finished = (status: 'done' | 'paused' | 'failed' | 'cancelled' = 'done'): ProjectEvent => ({
+    ...base,
+    seq: 2,
+    job_id: 'j',
+    type: 'job.finished',
+    payload: { status, duration_s: 1 },
+  });
+
+  beforeEach(() => useEventStore.getState().reset('p'));
+
+  it('ignores historical completion until the job is explicitly tracked', () => {
+    useEventStore.getState().apply([finished()]);
+    expect(useEventStore.getState().resultCompletion).toBeNull();
+    // 缓存命中时，完成事件可能先于 POST 响应到达。
+    useEventStore.getState().trackResultJob('p', job);
+    expect(useEventStore.getState().resultCompletion).toBe('j');
+  });
+
+  it('records successful full runs once and keeps the result during the next run', () => {
+    useEventStore.getState().trackResultJob('p', job);
+    useEventStore.getState().apply([finished()]);
+    expect(useEventStore.getState().resultCompletion).toBe('j');
+    useEventStore.getState().trackResultJob('p', { ...job, id: 'next' });
+    useEventStore.getState().apply([
+      finished(),
+      {
+        ...base,
+        seq: 3,
+        job_id: 'next',
+        type: 'job.started',
+        payload: { target: null, scale: 'full', plan: ['stack', 'export'] },
+      },
+    ]);
+    expect(useEventStore.getState().resultCompletion).toBe('j');
+    useEventStore.getState().reset('other');
+    expect(useEventStore.getState().resultCompletion).toBeNull();
+  });
+
+  it.each(['paused', 'failed', 'cancelled'] as const)('does not navigate on %s', (status) => {
+    useEventStore.getState().trackResultJob('p', job);
+    useEventStore.getState().apply([finished(status)]);
+    expect(useEventStore.getState().resultCompletion).toBeNull();
+  });
+
+  it.each([
+    { ...job, target: 'stack' },
+    { ...job, scale: 'proxy' as const },
+  ])('does not navigate after targeted or proxy runs: %j', (partial) => {
+    useEventStore.getState().trackResultJob('p', partial);
+    useEventStore.getState().apply([finished()]);
+    expect(useEventStore.getState().resultCompletion).toBeNull();
+  });
+
+  it('ignores job submissions and events from another project', () => {
+    useEventStore.getState().trackResultJob('other', job);
+    useEventStore.getState().apply([{ ...finished(), project_id: 'other' }]);
+    expect(useEventStore.getState().resultCompletion).toBeNull();
+    expect(useEventStore.getState().lastSeq).toBe(0);
+  });
+});
 
 function log(seq: number, msg = `m${seq}`): ProjectEvent {
   return {

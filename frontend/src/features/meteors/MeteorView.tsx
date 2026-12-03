@@ -11,7 +11,14 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconCheck, IconMeteor, IconPhoto, IconX } from '@tabler/icons-react';
+import {
+  IconCheck,
+  IconMeteor,
+  IconMinus,
+  IconPhoto,
+  IconSparkles,
+  IconX,
+} from '@tabler/icons-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -34,11 +41,11 @@ import classes from './MeteorView.module.css';
 
 const TYPING =
   'input:not([type="radio"]):not([type="checkbox"]), textarea, select, [contenteditable="true"]';
-const STATE_COLORS: Record<MeteorState, string> = {
-  accepted: 'teal',
-  auto: 'teal',
-  rejected: 'red',
-  skipped: 'gray',
+const STATE_ICONS: Record<MeteorState, typeof IconCheck> = {
+  accepted: IconCheck,
+  rejected: IconX,
+  auto: IconSparkles,
+  skipped: IconMinus,
 };
 
 interface MeteorViewProps {
@@ -223,6 +230,7 @@ interface MeteorTileProps {
 function MeteorTile({ candidate: c, active, ready, onSelect, onOpen, onDecide }: MeteorTileProps) {
   const { t } = useTranslation();
   const state = stateOf(c);
+  const StateIcon = STATE_ICONS[state];
   // 新理由使用 i18n key；旧产物的中文理由继续原样显示。
   const reasons = (c.reasons ?? [])
     .map((reason) => t(reason, { defaultValue: reason }))
@@ -238,6 +246,12 @@ function MeteorTile({ candidate: c, active, ready, onSelect, onOpen, onDecide }:
       onClick={onSelect}
       onDoubleClick={onOpen}
     >
+      <Group className={classes.status} gap={6} mb={6} role="status">
+        <StateIcon size={16} aria-hidden="true" />
+        <Text size="xs" fw={700}>
+          {t(`meteors.states.${state}`)}
+        </Text>
+      </Group>
       <div className={classes.thumb}>
         {c.crop_url ? (
           <img src={withToken(c.crop_url)} alt={t(`meteors.kinds.${c.kind}`)} loading="lazy" />
@@ -261,9 +275,6 @@ function MeteorTile({ candidate: c, active, ready, onSelect, onOpen, onDecide }:
             </Badge>
           </Tooltip>
         )}
-        <Badge size="xs" variant="dot" color={STATE_COLORS[state]} ml="auto">
-          {t(`meteors.states.${state}`)}
-        </Badge>
       </Group>
       <Group gap={2} wrap="nowrap" mt={4}>
         <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>

@@ -34,6 +34,7 @@ from tentaikansoku.pipeline.operator import (
 )
 from tentaikansoku.pipeline.operators.stack import corner_inspector, downscale
 from tentaikansoku.pipeline.segmentation import SkyMask
+from tentaikansoku.pipeline.stacking import StackCoverage
 
 _STRIP_ROWS = 256
 _PREVIEW_LONG_EDGE = 2048
@@ -97,7 +98,7 @@ def _horizon_inspector(
 
 class ComposeOperator(Operator[ComposeParams]):
     id: ClassVar[str] = "compose"
-    version: ClassVar[int] = 2  # 补齐用的基准帧也修复热像素
+    version: ClassVar[int] = 3  # 覆盖门槛使用实际入栈帧数
     title: ClassVar[str] = "天地合成"
     description: ClassVar[str] = (
         "按天空蒙版把天空堆栈与地景堆栈合成为一张图；地平线处内缩防亮边，"
@@ -147,7 +148,12 @@ class ComposeOperator(Operator[ComposeParams]):
         shift_full = params.edge_shift_px or max(1.0, width / 2000)
         shift_mask_px = shift_full * mask_art.mask_width / width
         mask_eff = erode_sky(mask, shift_mask_px) if shift_mask_px >= 0.5 else mask
-        n_sky = sum(1 for f in transforms.frames if f.status in ("reference", "ok"))
+        if isinstance(coverage_layer, StackCoverage):
+            n_sky = len(coverage_layer.frames)
+        else:  # 兼容直接调用 / 旧格式；新管线由 stack_sky v9 保证写入真实帧集合。
+            n_sky = len(transforms.usable())
+            ctx.log.warning("旧覆盖图没有实际帧集合，请重算天空堆栈")
+        ctx.metric("sky_frames_stacked", n_sky)
         min_cov = params.min_coverage * n_sky
         ctx.log.info(
             "开始合成",

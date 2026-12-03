@@ -78,6 +78,7 @@ def test_presets_change_cache_keys_only_where_they_differ() -> None:
         "align",
         "meteors",
         "stack",
+        "ground",
         "compose",
         "gradient",
         "stars",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 
 import cv2
@@ -110,3 +111,65 @@ def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
     texture = np.nan_to_num(ground_truth(SPEC), nan=0.0)
     assert np.corrcoef(lum[inner], texture[inner])[0, 1] > 0.9
     assert not np.isnan(np.asarray(composed)).any()
+
+    # 择优数量是独立步骤参数；不影响完整流星检测，也不重算分析 / 分割 / 对齐。
+    for step, limit in (("stack", 3), ("ground", 2)):
+        response = client.put(
+            f"/api/projects/{pid}/steps/{step}/params", json={"max_frames": limit}
+        )
+        assert response.status_code == 200
+    limited = run_and_wait(client, pid, timeout=180)
+    assert limited["status"] == "done"
+    limited_summary = client.get(f"/api/projects/{pid}").json()
+    limited_steps = {s["id"]: s for s in limited_summary["steps"]}
+    limited_events = [
+        e for e in client.get(f"/api/projects/{pid}/events").json() if e["job_id"] == limited["id"]
+    ]
+    for step in ("analyze", "segment", "align", "meteors"):
+        assert limited_steps[step]["cache_key"] == steps[step]["cache_key"]
+        assert any(
+            e["type"] == "step.status" and e["step"] == step and e["payload"]["status"] == "cached"
+            for e in limited_events
+        )
+    for step, limit in (("stack", 3), ("ground", 2)):
+        assert any(
+            e["type"] == "metric"
+            and e["step"] == step
+            and e["payload"]["name"] == "frames_stacked"
+            and e["payload"]["value"] == limit
+            for e in limited_events
+        )
+    assert client.get(f"/api/projects/{pid}/meteors").json()["frames_checked"] == N
+    assert client.get(f"/api/projects/{pid}/results").json()["image"]["fresh"]
+    fractions = [
+        e["payload"]["fraction"]
+        for e in limited_events
+        if e["type"] == "step.progress"
+        and e["step"] == "ground"
+        and e["payload"].get("fraction") is not None
+    ]
+    assert all(right >= left - 1e-8 for left, right in pairwise(fractions))
+
+    # 0 为不限量，超过可用帧数时用尽所有可用帧，不补重复帧。
+    for step in ("stack", "ground"):
+        assert (
+            client.put(
+                f"/api/projects/{pid}/steps/{step}/params", json={"max_frames": 0}
+            ).status_code
+            == 200
+        )
+    unlimited = run_and_wait(client, pid, timeout=180)
+    assert unlimited["status"] == "done"
+    unlimited_events = [
+        e
+        for e in client.get(f"/api/projects/{pid}/events").json()
+        if e["job_id"] == unlimited["id"]
+    ]
+    for step in ("stack", "ground"):
+        assert any(
+            e["type"] == "metric"
+            and e["step"] == step
+            and e["payload"]["name"] == "frames_stacked"
+            and e["payload"]["value"] == N
+            for e in unlimited_events
+        )

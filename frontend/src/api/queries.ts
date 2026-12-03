@@ -1,6 +1,8 @@
 // TanStack Query 封装：组件只通过这些 hooks 访问后端。
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useEventStore } from '@/stores/eventStore';
+
 import { api, ApiError, unwrap } from './client';
 import { withToken } from './token';
 import type {
@@ -295,7 +297,10 @@ export function useRunJob(projectId: string) {
           body: { target: body.target ?? null, force: body.force ?? false, scale: 'full' },
         }),
       ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) }),
+    onSuccess: (job) => {
+      useEventStore.getState().trackResultJob(projectId, job);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+    },
   });
 }
 

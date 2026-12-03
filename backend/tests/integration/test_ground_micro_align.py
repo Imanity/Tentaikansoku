@@ -33,7 +33,8 @@ SPEC = SkySpec(
     render=RenderOptions(psf_sigma=1.3, gradient=0.0, read_noise=0.004),
 )
 N, STEP = 7, 6
-DRIFT = (0.8, 0.5)  # 每帧相对上一帧的平移；中间帧（参考帧）不动，两端约 ±2.8 像素
+REF_INDEX = 1  # 故意不取中间帧，验证地景跟随用户指定的天空几何基准。
+DRIFT = (0.8, 0.5)  # 每帧相对上一帧的平移；原始中间帧不动，手工基准故意取第 2 帧。
 
 
 def _write_sequence(folder: Path) -> None:
@@ -55,8 +56,16 @@ def _write_sequence(folder: Path) -> None:
 
 
 def _truth_ground() -> np.ndarray:
-    """无噪声的地景真值（参考帧没有平移）。"""
-    return np.nan_to_num(ground_truth(SPEC), nan=0.0).astype(np.float32)
+    """无噪声地景真值，平移到手工指定的基准帧坐标。"""
+    truth = np.nan_to_num(ground_truth(SPEC), nan=0.0).astype(np.float32)
+    k = REF_INDEX - N // 2
+    return cv2.warpAffine(
+        truth,
+        np.float32([[1, 0, k * DRIFT[0]], [0, 1, k * DRIFT[1]]]),
+        (SPEC.width, SPEC.height),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REFLECT,
+    )
 
 
 def _ground_match(root: Path, key: str) -> float:
@@ -85,13 +94,29 @@ def test_micro_align_sharpens_shifted_ground(client: TestClient, workspace: Path
     project = create_project(client, workspace, template=None)
     pid, root = project["id"], Path(project["path"])
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    assert run_and_wait(client, pid, target="ingest")["status"] == "done"
+    reference = client.get(f"/api/projects/{pid}/frames").json()["frames"][REF_INDEX]["id"]
+    assert (
+        client.put(
+            f"/api/projects/{pid}/selection", json={"excluded": [], "reference": reference}
+        ).status_code
+        == 200
+    )
     assert run_and_wait(client, pid, timeout=240)["status"] == "done"
 
     metrics = _metrics(client, pid, "ground")
     assert metrics["ground_shifted_frames"] == N - 1  # 除参考帧外都有平移
-    expected = (N // 2) * float(np.hypot(*DRIFT))
+    expected = max(REF_INDEX, N - REF_INDEX - 1) * float(np.hypot(*DRIFT))
     assert abs(metrics["ground_shift_max_px"] - expected) < 0.4
     steps: dict[str, Any] = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    import json
+
+    coverage = json.loads(
+        (root / "cache" / "artifacts" / steps["ground"]["cache_key"] / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )["outputs"]["coverage"]["data"]
+    assert coverage["reference"] == reference
     aligned = _ground_match(root, steps["ground"]["cache_key"])
 
     params = client.get(f"/api/projects/{pid}/steps/ground/params").json()["values"]

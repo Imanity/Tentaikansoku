@@ -200,8 +200,8 @@ const en: Messages = {
       other: 'Other',
     },
     states: {
-      accepted: 'Accepted',
-      rejected: 'Rejected',
+      accepted: 'Manually accepted',
+      rejected: 'Manually rejected',
       auto: 'Auto-accepted',
       skipped: 'Not pasted',
     },

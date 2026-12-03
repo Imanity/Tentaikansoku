@@ -12,7 +12,7 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconChevronDown, IconChevronUp, IconPhoto } from '@tabler/icons-react';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
@@ -22,6 +22,7 @@ import {
   useFrames,
   useMeteors,
   useProject,
+  useResults,
   useScenario,
   useSetTemplate,
 } from '@/api/queries';
@@ -74,6 +75,16 @@ export function ProjectPage() {
   const progress = useEventStore((s) => s.progress);
   const storeJob = useEventStore((s) => s.activeJob);
   const lastSeq = useEventStore((s) => s.lastSeq);
+  const resultCompletion = useEventStore((s) =>
+    s.projectId === projectId ? s.resultCompletion : null,
+  );
+  // 重新打开正在运行的项目时恢复追踪；缓存概要刷新完成前不登记旧任务。
+  const serverJob = project.data?.active_job;
+  useEffect(() => {
+    if (project.isFetchedAfterMount && !project.isFetching && serverJob) {
+      useEventStore.getState().trackResultJob(projectId, serverJob);
+    }
+  }, [projectId, project.isFetchedAfterMount, project.isFetching, serverJob]);
   const cancel = useCancelJob(projectId);
   const [selected, setSelected] = useState<string | null>(null);
   const logsOpen = useLogFilterStore((s) => s.open);
@@ -81,6 +92,7 @@ export function ProjectPage() {
   const hasFrames = project.data?.steps.some((s) => s.operator === 'ingest') ?? false;
   const hasResult = project.data?.steps.some((s) => s.operator === 'stack_sky') ?? false;
   const hasMeteors = project.data?.steps.some((s) => s.operator === 'meteor_detect') ?? false;
+  const results = useResults(projectId, hasResult && resultCompletion !== null);
   const frames = useFrames(projectId, hasFrames);
   const meteors = useMeteors(projectId, hasMeteors);
   const scenario = useScenario(projectId, hasFrames);
@@ -100,11 +112,34 @@ export function ProjectPage() {
           : 'frame'
     : null;
   const [viewChoice, setViewChoice] = useState<{
+    projectId: string;
     value: CenterView;
     checkpoint: string | null;
+    completion: string | null;
   } | null>(null);
-  const view = viewChoice?.checkpoint === checkpoint ? viewChoice.value : reviewView;
-  const setView = (value: CenterView) => setViewChoice({ value, checkpoint });
+  const finalStep = ['meteor_paste', 'compose', 'stack_sky']
+    .map((operator) => project.data?.steps.find((s) => s.operator === operator))
+    .find((step) => step !== undefined);
+  const resultReady =
+    resultCompletion !== null &&
+    !serverJob &&
+    !storeJob &&
+    project.data?.steps.every((s) => s.status === 'done' || s.status === 'cached') &&
+    results.data?.image?.fresh &&
+    results.data.image.key === finalStep?.cache_key;
+  // 只在新完成结果可用时选择一次。把完成 ID 保存在选择中，后续刷新不会夺走用户的视图。
+  if (
+    resultReady &&
+    (viewChoice?.projectId !== projectId || viewChoice.completion !== resultCompletion)
+  ) {
+    setViewChoice({ projectId, value: 'result', checkpoint, completion: resultCompletion });
+  }
+  const view =
+    viewChoice?.projectId === projectId && viewChoice.checkpoint === checkpoint
+      ? viewChoice.value
+      : reviewView;
+  const setView = (value: CenterView) =>
+    setViewChoice({ projectId, value, checkpoint, completion: resultCompletion });
   const [showStars, setShowStars] = useState(() => readLocal(SHOW_STARS_KEY) === 'true');
   const [maskChoice, setMaskChoice] = useState(() => ({
     value: readLocal(SHOW_MASK_KEY) === 'true',
@@ -317,6 +352,7 @@ export function ProjectPage() {
               <MeteorView projectId={projectId} onSelectFrame={goToFrame} />
             ) : centerView === 'result' ? (
               <ResultView
+                key={`${projectId}:${viewChoice?.completion ?? ''}`}
                 projectId={projectId}
                 stackStepId={summary.steps.find((s) => s.operator === 'stack_sky')?.id ?? null}
               />

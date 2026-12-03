@@ -59,7 +59,7 @@ Tentaikansoku/
 │   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像 / FITS、EXIF、方向、帧指纹、JPEG 编码
 │   │   │   ├── stars/         # 星点检测（sep）
 │   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换与相对变换；天极模型与按时间预测配对（pole）；地景平移估计（translation）；留出验证的局部残差网格（residual）
-│   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）
+│   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）、地景质量评分
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── sky_model.py   # 天空 U²-Net 的纯数组前后处理（显示拉伸、RGB 归一化、概率校验）
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
@@ -78,6 +78,7 @@ Tentaikansoku/
 │   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
+│   │   │   ├── stacking.py     # 局部择优堆栈、实际入栈帧集合与覆盖元数据
 │   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput（项目输入）、MeteorLayer
 │   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_paste / export；demo
 │   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
@@ -115,7 +116,7 @@ uv sync                        # 安装依赖（可选 CUDA 时间背景 / 堆�
 uv sync --extra cuda --extra ai # 可选：CUDA 时间背景 / 堆栈 + 本地天空模型运行库
 uv run tks models install skyseg-u2net # 下载 / 校验固定版本天空模型（约 176 MB）
 uv run tks serve --reload      # API: http://127.0.0.1:8765（单独启动时需设置 TKS_TOKEN 或看日志里的令牌）
-uv run pytest                  # 测试（含真实进程池用例，约 10 秒）
+uv run pytest                  # 测试（含真实进程池用例，本机 Windows 全量约 3 分钟）
 uv run ruff check . ; uv run ruff format . ; uv run mypy src ; uv run lint-imports
 
 # 前端（frontend/ 下）
@@ -123,7 +124,7 @@ pnpm install
 pnpm dev                       # UI: http://127.0.0.1:5173（/api 代理到 8765，含 WebSocket）
 pnpm gen:api                   # 后端 schema 变化后必须执行，生成 src/api/generated/
 pnpm test ; pnpm lint ; pnpm typecheck ; pnpm format ; pnpm build
-pnpm e2e                       # Playwright 端到端（约 15 秒）；本机可设 PW_CHANNEL=chrome 用已安装的浏览器，
+pnpm e2e                       # Playwright 端到端（本机约 30 秒）；本机可设 PW_CHANNEL=chrome 用已安装的浏览器，
                                # 否则先执行 pnpm exec playwright install chromium
 ```
 

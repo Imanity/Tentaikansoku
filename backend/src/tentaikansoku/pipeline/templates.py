@@ -79,6 +79,7 @@ FIXED = PipelineTemplate(
             id="ground",
             operator="stack_ground",
             inputs={
+                "transforms": "align.transforms",
                 "frames": "ingest.frames",
                 "proxies": "decode.proxies",
                 "mask": "segment.mask",

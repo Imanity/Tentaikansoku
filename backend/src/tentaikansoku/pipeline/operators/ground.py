@@ -3,7 +3,7 @@
 地景不随天球转动，各帧同一像素即同一景物：只取地景所在的行（地平线以下），全分辨率解码后
 写入临时 zarr，再逐块合并。默认 κσ 裁剪可去掉车灯、手电等瞬时光。
 
-三脚架微动、快门震动会让整幅画面平移零点几到几个像素：先在代理图上估计每帧地景相对中间帧的
+三脚架微动、快门震动会让整幅画面平移零点几到几个像素：先在代理图上估计每帧地景相对几何基准的
 平移（平移微对齐），超过阈值的帧在全分辨率解码后平移对齐。
 """
 
@@ -28,7 +28,7 @@ from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
 from tentaikansoku.core.stack.combine import StackMethod, resolve_method
 from tentaikansoku.pipeline import workers
-from tentaikansoku.pipeline.alignment import FrameSelectionInput
+from tentaikansoku.pipeline.alignment import FrameSelectionInput, TransformSet
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
 from tentaikansoku.pipeline.frames import (
     FrameIndex,
@@ -39,7 +39,7 @@ from tentaikansoku.pipeline.frames import (
     median_time_frame,
     time_window,
 )
-from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.operator import OpContext, Operator, get_input, get_optional_input
 from tentaikansoku.pipeline.operators.stack import (
     Normalization,
     StackDevice,
@@ -51,6 +51,7 @@ from tentaikansoku.pipeline.operators.stack import (
     normalization_terms,
 )
 from tentaikansoku.pipeline.segmentation import SkyMask
+from tentaikansoku.pipeline.stacking import StackCoverage, select_ground_frames
 
 _DECODE_BYTES_PER_PIXEL = 22  # 解码 + 平移副本，不重采样，比天空堆栈省（实测 + 余量）
 _PREVIEW_LONG_EDGE = 2048
@@ -60,6 +61,16 @@ _MAX_SHIFT_FRACTION = 0.05  # 超过画宽 5% 的平移视为相机被移动，�
 
 
 class GroundParams(BaseModel):
+    max_frames: int = Field(
+        16,
+        ge=0,
+        le=10000,
+        title="最多堆栈帧数",
+        description="地景最多使用的帧数；0 表示时间窗口内不限量。先在基准附近最近的两倍数量候选中，"
+        "按地景纹理、噪声、光照与运动一致性择优，不使用星点评分。指定地景帧不受时间窗口限制，"
+        "但同样受此数量上限约束。设为 1 可选择单张地景。",
+        json_schema_extra={"x-ui": {"basic": True, "widget": "number"}},
+    )
     device: StackDevice = Field(
         "cuda",
         title="合并计算设备",
@@ -101,7 +112,7 @@ class GroundParams(BaseModel):
         ge=0.0,
         le=1440.0,
         title="时间窗口（分钟）",
-        description="只用拍摄时间在序列中点（或指定的基准帧）前后各一半窗口内的帧合成地景；"
+        description="只用拍摄时间在天空基准帧前后各一半窗口内的帧合成地景；"
         "0 表示全部。整夜序列不必全部参与（降噪早已足够，还会混进暮光与车灯）；"
         "指定的地景帧不受限制。",
         json_schema_extra={"x-ui": {"widget": "number"}},
@@ -109,7 +120,8 @@ class GroundParams(BaseModel):
     micro_align: bool = Field(
         True,
         title="平移微对齐",
-        description="估计每帧地景相对中间帧的整体平移（三脚架微动、快门震动），超过 0.3 像素的帧"
+        description="估计每帧地景相对天空基准帧（指定地景时为首张地景帧）的整体平移，"
+        "超过 0.3 像素的帧"
         "先平移对齐再合并。地景纹理太少时自动跳过。",
         json_schema_extra={"x-ui": {"basic": True}},
     )
@@ -151,7 +163,7 @@ def _read_ground(
 
 class StackGroundOperator(Operator[GroundParams]):
     id: ClassVar[str] = "stack_ground"
-    version: ClassVar[int] = 6  # 默认 GPU 分块合并；连续进度
+    version: ClassVar[int] = 7  # 可配置地景择优；固定机位共享天空几何基准
     title: ClassVar[str] = "地景堆栈"
     description: ClassVar[str] = (
         "地景静止，逐像素合并以降噪，并去除车灯等瞬时光。三脚架微动时先做平移微对齐。"
@@ -164,8 +176,13 @@ class StackGroundOperator(Operator[GroundParams]):
         "mask": SkyMask,
         "selection": FrameSelectionInput,
         "ground_frames": GroundFramesInput,
+        "transforms": TransformSet,
     }
-    outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer, "coverage": ImageLayer}
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"transforms"})
+    outputs: ClassVar[Mapping[str, type[Artifact]]] = {
+        "image": ImageLayer,
+        "coverage": StackCoverage,
+    }
 
     def run(
         self, ctx: OpContext, inputs: Mapping[str, Artifact], params: GroundParams
@@ -176,10 +193,12 @@ class StackGroundOperator(Operator[GroundParams]):
         selection = get_input(inputs, "selection", FrameSelectionInput)
         excluded = set(selection.excluded)
         sequence = [f for f in index.frames if f.id not in excluded]
-        center = next((f for f in sequence if f.id == selection.reference), None)
-        allowed = time_window(
-            sequence, center or median_time_frame(sequence), params.window_minutes
+        transforms = get_optional_input(inputs, "transforms", TransformSet)
+        reference_id = transforms.reference if transforms else selection.reference
+        center = next((f for f in sequence if f.id == reference_id), None) or median_time_frame(
+            sequence
         )
+        allowed = time_window(sequence, center, params.window_minutes)
         if allowed is not None and len(allowed) < len(sequence):
             ctx.log.info(
                 "时间窗口外的帧不参与地景堆栈",
@@ -194,6 +213,11 @@ class StackGroundOperator(Operator[GroundParams]):
             raise ValueError("没有可堆栈的帧")
         if designated:
             ctx.log.info("使用指定的地景帧", frames=len(designated))
+        reference = designated[0].id if designated else (center.id if center else frames[0].id)
+        ctx.metric("frames_available", len(frames))
+        before_selection = len(frames)
+        frames = select_ground_frames(ctx, frames, proxies, mask, reference, params.max_frames)
+        ctx.metric("frames_not_selected", before_selection - len(frames))
         width, height = mask.width, mask.height
         top = mask.ground_top()
         result_path = ctx.workdir / "result.npy"
@@ -206,10 +230,18 @@ class StackGroundOperator(Operator[GroundParams]):
         ).flush()
         outputs = {
             "image": ImageLayer(file="result.npy", width=width, height=height, channels=3),
-            "coverage": ImageLayer(file="coverage.npy", width=width, height=height, channels=1),
+            "coverage": StackCoverage(
+                file="coverage.npy",
+                width=width,
+                height=height,
+                channels=1,
+                frames=[f.id for f in frames] if top < height else [],
+                reference=reference,
+            ),
         }
         if top >= height:
             ctx.log.info("没有地景，跳过地景堆栈")
+            ctx.metric("frames_stacked", 0)
             return outputs
 
         n = len(frames)
@@ -222,7 +254,6 @@ class StackGroundOperator(Operator[GroundParams]):
         ctx.metric("tile_size", tile)
         parallel = max(1, int(ctx.memory_budget // (width * height * _DECODE_BYTES_PER_PIXEL)))
         ctx.log.info("开始地景堆栈", frames=n, method=method, rows=f"{top}–{height}", tile=tile)
-        reference = frames[len(frames) // 2].id
         shifts = (
             self._estimate_shifts(ctx, frames, proxies, mask, reference)
             if params.micro_align
@@ -371,7 +402,7 @@ class StackGroundOperator(Operator[GroundParams]):
                 ground_shift,
                 [(f.id, str(proxies.path(by_id[f.id].file))) for f in frames if f.id in by_id],
                 label="平移微对齐",
-                progress_range=(0.0, 0.02),
+                progress_range=(0.01, 0.02),
                 reference=str(ref_file),
                 y0=y0,
                 y1=y1,

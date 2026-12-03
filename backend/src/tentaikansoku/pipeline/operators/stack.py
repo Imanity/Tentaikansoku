@@ -70,6 +70,7 @@ from tentaikansoku.pipeline.operator import (
     get_optional_input,
 )
 from tentaikansoku.pipeline.segmentation import SkyMask
+from tentaikansoku.pipeline.stacking import StackCoverage, select_sky_frames
 
 Normalization = Literal["none", "additive", "additive_scale"]
 GroundMotion = Literal["static", "tracked"]
@@ -85,6 +86,16 @@ _INSPECT = 400  # 四角检查图中每格的边长（100% 裁切）
 
 
 class StackParams(BaseModel):
+    max_frames: int = Field(
+        64,
+        ge=0,
+        le=10000,
+        title="最多堆栈帧数",
+        description="天空最多使用的帧数；0 表示时间窗口内全部可用帧。"
+        "先取基准附近最近的两倍数量候选，"
+        "再按异常标记、质量、噪声与对齐误差择优，保留可用基准帧。流星识别仍使用完整序列。",
+        json_schema_extra={"x-ui": {"basic": True, "widget": "number"}},
+    )
     device: StackDevice = Field(
         "cuda",
         title="合并计算设备",
@@ -606,7 +617,7 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 8  # 默认 GPU；剔除带不受条带划分影响
+    version: ClassVar[int] = 9  # 可配置局部择优；覆盖图记录实际帧集合
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
         "把对齐成功的帧按全分辨率重采样到基准帧，只用天空样本逐像素合并，提高信噪比。"
@@ -623,7 +634,10 @@ class StackSkyOperator(Operator[StackParams]):
         "ground_frames": GroundFramesInput,
     }
     optional_inputs: ClassVar[frozenset[str]] = frozenset({"ground_frames"})
-    outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer, "coverage": ImageLayer}
+    outputs: ClassVar[Mapping[str, type[Artifact]]] = {
+        "image": ImageLayer,
+        "coverage": StackCoverage,
+    }
 
     def run(
         self, ctx: OpContext, inputs: Mapping[str, Artifact], params: StackParams
@@ -666,6 +680,17 @@ class StackSkyOperator(Operator[StackParams]):
                 )
         if not usable:
             raise ValueError("没有可堆栈的帧")
+        ctx.metric("frames_available", len(usable))
+        before_selection = len(usable)
+        usable = select_sky_frames(
+            ctx,
+            index.frames,
+            usable,
+            get_input(inputs, "analysis", FrameAnalysis),
+            transforms.reference,
+            params.max_frames,
+        )
+        ctx.metric("frames_not_selected", before_selection - len(usable))
         n = len(usable)
         width, height = transforms.width, transforms.height
         method = resolve_method(params.method, n)
@@ -808,7 +833,14 @@ class StackSkyOperator(Operator[StackParams]):
         ctx.progress(1, 1, "保存堆栈产物", fraction=0.99)
         return {
             "image": ImageLayer(file="result.npy", width=width, height=height, channels=3),
-            "coverage": ImageLayer(file="coverage.npy", width=width, height=height, channels=1),
+            "coverage": StackCoverage(
+                file="coverage.npy",
+                width=width,
+                height=height,
+                channels=1,
+                frames=[f.id for f in usable],
+                reference=transforms.reference,
+            ),
         }
 
     @staticmethod

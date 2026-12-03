@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import type { MeteorDecision, MeteorList } from '@/api/types';
@@ -65,6 +65,35 @@ describe('MeteorView', () => {
     meteors = { ...meteors, candidates: [candidate('far', { in_view: false, x0: null })] };
     renderWithProviders(<MeteorView projectId="p" onSelectFrame={vi.fn()} />);
     expect(screen.getByText('画面外')).toBeInTheDocument();
+  });
+
+  it('distinguishes human decisions from automatic suggestions with explicit status labels', () => {
+    meteors = {
+      ...meteors,
+      candidates: [
+        candidate('accepted', { decision: 'accept' }),
+        candidate('rejected', { decision: 'reject', accepted: false }),
+        candidate('auto'),
+        candidate('skipped', { accepted: false, accept_default: false }),
+      ],
+    };
+    renderWithProviders(<MeteorView projectId="p" onSelectFrame={vi.fn()} />);
+    const tiles = screen.getAllByRole('option');
+    expect(tiles).toHaveLength(4);
+    const labels = ['已接受', '已否决', '自动接受', '不贴回'];
+    for (const [index, tile] of tiles.entries()) {
+      expect(within(tile).getByRole('status')).toHaveTextContent(labels[index] ?? '');
+    }
+    const [accepted, rejected] = tiles;
+    if (!accepted || !rejected) throw new Error('missing review tiles');
+    expect(within(accepted).getByRole('button', { name: '接受（A）' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(rejected).getByRole('button', { name: '否决（R）' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('translates reason keys while retaining legacy reason text', async () => {
