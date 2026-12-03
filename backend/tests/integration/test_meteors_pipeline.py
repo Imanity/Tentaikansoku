@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from tentaikansoku.testing.synthetic import (
     transient_layer,
 )
 
-from .api_helpers import create_project, run_and_wait
+from .api_helpers import create_project, run_and_wait, wait_job
 
 # 与真实代理图（长边约 2000 像素）接近的尺度：JPEG 半尺寸解码后代理图为 640 × 420
 SPEC = SkySpec(
@@ -190,6 +191,74 @@ def test_meteors_are_rejected_from_stack_and_pasted(
         assert lifted > 0.05
         assert abs(_line_mean(sky, seg) - _line_mean(composed, seg)) < 0.02
 
+    # 局部草稿预览不保存设置或覆盖正式结果；只运行临时代理图，统计缓存可共用。
+    project_bytes = (root / "project.json").read_bytes()
+    preview_url = f"/api/projects/{pid}/result-previews"
+    draft = {
+        "candidate": meteor_segments[0][1]["id"],
+        "gain": 0.6,
+        "strength": 0.7,
+        "edits": {meteor_segments[0][1]["id"]: {"enabled": False}},
+        "expected_key": steps["paste"]["cache_key"],
+    }
+    first = client.post(preview_url, json=draft)
+    assert first.status_code == 202, first.text
+    created = first.json()
+    assert created["job"]["scale"] == "proxy"
+    assert wait_job(client, pid, created["job"]["id"], timeout=120)["status"] == "done"
+    detail = client.get(f"{preview_url}/{created['cache_key']}").json()
+    assert detail["width"] <= 768
+    assert detail["height"] <= 512
+    assert client.get(detail["result_url"]).headers["content-type"] == "image/png"
+    assert client.get(detail["before_url"]).status_code == 200
+    second = client.post(preview_url, json={**draft, "gain": 0.8}).json()
+    assert wait_job(client, pid, second["job"]["id"], timeout=120)["status"] == "done"
+    assert second["cache_key"] != created["cache_key"]
+    preview_events = client.get(f"/api/projects/{pid}/events").json()
+    assert any(
+        e["job_id"] == second["job"]["id"]
+        and e.get("step") == "result_stats"
+        and e["payload"].get("status") == "cached"
+        for e in preview_events
+    )
+    assert (root / "project.json").read_bytes() == project_bytes
+    same = {s["id"]: s["cache_key"] for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    assert same == {k: v["cache_key"] for k, v in steps.items()}
+    assert client.get(f"/api/projects/{pid}/results").json()["exports_fresh"]
+    # 切回较早的缓存预览也更新最近使用记录，清理未使用缓存不能删掉刚显示的预览。
+    replay = client.post(preview_url, json=draft).json()
+    assert wait_job(client, pid, replay["job"]["id"], timeout=120)["status"] == "done"
+    assert replay["cache_key"] == created["cache_key"]
+    assert (
+        client.post(f"/api/projects/{pid}/cache/clean", json={"scope": "unused"}).status_code == 200
+    )
+    assert client.get(f"{preview_url}/{created['cache_key']}").status_code == 200
+    assert client.post(preview_url, json={**draft, "expected_key": "0" * 32}).status_code == 409
+
+    # 慢预览保留单项目互斥，且可通过原取消 API 退出，不改正式步骤状态。
+    started = threading.Event()
+    # OpContext 仅公开 check_cancelled；使用独立放行事件避免依赖具体实现。
+    release = threading.Event()
+
+    def blocked(_self: Any, ctx: Any, *_args: Any) -> None:
+        started.set()
+        while not release.wait(0.01):
+            ctx.check_cancelled()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "tentaikansoku.pipeline.operators.result_preview.ResultPreviewOperator.run", blocked
+        )
+        pending = client.post(preview_url, json={**draft, "gain": 0.9}).json()
+        assert started.wait(3)
+        try:
+            assert client.post(preview_url, json=draft).status_code == 409
+            client.delete(f"/api/projects/{pid}/jobs/{pending['job']['id']}")
+            assert wait_job(client, pid, pending["job"]["id"], timeout=10)["status"] == "cancelled"
+        finally:
+            release.set()
+    assert (root / "project.json").read_bytes() == project_bytes
+
     # 结果页精修只重算最终合成；若错误地重新提取，禁止解码的桩会立即使任务失败。
     original_final = final.copy()
     rejected_seg, rejected = meteor_segments[0]
@@ -274,3 +343,12 @@ def test_meteor_refinement_validation_and_persistence(client: TestClient, worksp
     assert any(
         e["actor"] == "user" and e["payload"].get("kind") == "meteor_refinement" for e in events
     )
+
+
+def test_result_preview_needs_fresh_completed_result(client: TestClient, workspace: Path) -> None:
+    pid = create_project(client, workspace, template=None)["id"]
+    url = f"/api/projects/{pid}/result-previews"
+    assert client.post(url, json={}).status_code == 409
+    assert client.post(url, json={"gain": 3.1}).status_code == 422
+    assert client.post(url, json={"strength": -0.1}).status_code == 422
+    assert client.post(url, json={"candidate": "../x"}).status_code == 422

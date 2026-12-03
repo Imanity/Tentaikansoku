@@ -1,0 +1,58 @@
+{
+  "baseline_commit": "743de15",
+  "workers": 4,
+  "array_budget_gib": 4,
+  "all_upstream_cached": true,
+  "first": {
+    "roundtrip_s": 0.9051723000593483,
+    "timings_s": {
+      "result_stats": 0.7063780999742448,
+      "result_preview": 0.13634900003671646
+    },
+    "cached": [],
+    "region": {
+      "x": 498,
+      "y": 1791,
+      "width": 768,
+      "height": 512
+    }
+  },
+  "same_settings_max_error": 0.0,
+  "changed": {
+    "roundtrip_s": 0.16327430005185306,
+    "timings_s": {
+      "result_preview": 0.12822829990182072
+    },
+    "cached": [
+      "result_stats"
+    ],
+    "region": {
+      "x": 498,
+      "y": 1791,
+      "width": 768,
+      "height": 512
+    }
+  },
+  "cached": {
+    "roundtrip_s": 0.006898899911902845,
+    "timings_s": {},
+    "cached": [
+      "result_stats",
+      "result_preview"
+    ],
+    "region": {
+      "x": 498,
+      "y": 1791,
+      "width": 768,
+      "height": 512
+    }
+  },
+  "preview_preserves_project_and_formal_results": true,
+  "changed_preview_vs_final_max_error": 0.0,
+  "preview_decode_requests": 0,
+  "applied_recomputed": [
+    "stars",
+    "paste",
+    "export"
+  ]
+}

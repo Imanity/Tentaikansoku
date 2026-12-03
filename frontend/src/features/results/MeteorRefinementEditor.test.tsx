@@ -26,6 +26,7 @@ vi.mock('@/api/queries', () => ({
   useRunJob: () => ({ mutateAsync: run }),
 }));
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
+vi.mock('./ResultDraftPreview', () => ({ ResultDraftPreview: () => null }));
 
 const a = '0123456789ab';
 const b = '0123456789ac';

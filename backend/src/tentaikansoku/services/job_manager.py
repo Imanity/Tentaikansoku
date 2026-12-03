@@ -102,12 +102,17 @@ class _JobObserver:
         error: str | None = None,
     ) -> None:
         self._job.live[step_id] = status
-        if status in _TERMINAL_STEP:
+        preview_hit = (
+            status == "cached"
+            and self._job.target == "result_preview"
+            and self._job.scale == "proxy"
+        )
+        if status in _TERMINAL_STEP or preview_hit:
             self._project.db.upsert_step_state(
                 StepStateRow(
                     step_id=step_id,
                     last_key=cache_key,
-                    status=status,
+                    status="done" if preview_hit else status,
                     error=error,
                     duration_s=duration_s,
                     updated_at=_now().isoformat(),
@@ -246,6 +251,19 @@ class JobManager:
     def submit(self, project_id: str, *, target: str | None, scale: Scale, force: bool) -> Job:
         project = self._projects.get(project_id)
         graph = self._projects.graph(project)
+        return self.submit_graph(project_id, graph, target=target, scale=scale, force=force)
+
+    def submit_graph(
+        self,
+        project_id: str,
+        graph: Graph,
+        *,
+        target: str | None,
+        scale: Scale,
+        force: bool = False,
+    ) -> Job:
+        """运行服务构造的临时图；沿用互斥、取消、事件、缓存与任务持久化。"""
+        project = self._projects.get(project_id)
         try:
             plan = graph.plan(target)
         except GraphError as exc:

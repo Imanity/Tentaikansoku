@@ -21,6 +21,7 @@ import type {
   PresetExport,
   ProjectSummary,
   ReviewPolicy,
+  ResultPreviewRequest,
   StarsInfo,
 } from './types';
 
@@ -35,6 +36,8 @@ export const queryKeys = {
   frames: (projectId: string) => ['frames', projectId] as const,
   stars: (url: string) => ['stars', url] as const,
   results: (projectId: string) => ['results', projectId] as const,
+  resultPreview: (projectId: string, key: string) => ['resultPreview', projectId, key] as const,
+  previewJob: (projectId: string, jobId: string) => ['previewJob', projectId, jobId] as const,
   maskStrokes: (projectId: string) => ['maskStrokes', projectId] as const,
   gradientExclusions: (projectId: string) => ['gradientExclusions', projectId] as const,
   cache: (projectId: string) => ['cache', projectId] as const,
@@ -269,6 +272,45 @@ export function useOpenProject() {
       qc.setQueryData(queryKeys.project(project.id), project);
       void qc.invalidateQueries({ queryKey: queryKeys.recent });
     },
+  });
+}
+
+export function useCreateResultPreview(projectId: string) {
+  return useMutation({
+    mutationFn: (body: ResultPreviewRequest) =>
+      unwrap(
+        api.POST('/api/projects/{project_id}/result-previews', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+  });
+}
+
+export function usePreviewJob(projectId: string, jobId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.previewJob(projectId, jobId ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/jobs/{job_id}', {
+          params: { path: { project_id: projectId, job_id: jobId ?? '' } },
+        }),
+      ),
+    enabled: jobId !== null,
+    refetchInterval: (query) => (query.state.data?.finished_at ? false : 200),
+  });
+}
+
+export function useResultPreviewInfo(projectId: string, key: string | null) {
+  return useQuery({
+    queryKey: queryKeys.resultPreview(projectId, key ?? ''),
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/result-previews/{key}', {
+          params: { path: { project_id: projectId, key: key ?? '' } },
+        }),
+      ),
+    enabled: key !== null,
   });
 }
 

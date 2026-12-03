@@ -72,6 +72,22 @@ class SetMeteorRefinementRequest(BaseModel):
     )
 
 
+class ResultPreviewRequest(BaseModel):
+    edits: dict[str, MeteorEdit] | None = Field(
+        None, max_length=20_000, description="草稿精修；省略沿用已保存设置"
+    )
+    gain: float | None = Field(None, ge=0, le=3, description="整体流星亮度；省略使用已保存设置")
+    strength: float | None = Field(
+        None, ge=0, le=1, description="缩星强度；其余高级参数沿用已保存设置"
+    )
+    candidate: str | None = Field(
+        None, pattern=r"^[0-9a-f]{12}$", description="局部预览中心流星；省略查看天空中央"
+    )
+    expected_key: str | None = Field(
+        None, pattern=r"^[0-9a-f]{32}$", description="当前正式结果键，防止预览错配旧结果"
+    )
+
+
 class SetGroundFramesRequest(BaseModel):
     frames: list[str] = Field(
         default_factory=list, description="地景帧 ID；为空表示地景来自序列本身"

@@ -18,6 +18,10 @@ from tentaikansoku.pipeline.operators.ingest import IngestOperator
 from tentaikansoku.pipeline.operators.meteor_detect import MeteorDetectOperator
 from tentaikansoku.pipeline.operators.meteor_extract import MeteorExtractOperator
 from tentaikansoku.pipeline.operators.meteor_paste import MeteorPasteOperator
+from tentaikansoku.pipeline.operators.result_preview import (
+    ResultPreviewOperator,
+    ResultStatsOperator,
+)
 from tentaikansoku.pipeline.operators.scenario import ScenarioOperator
 from tentaikansoku.pipeline.operators.segment import SegmentOperator
 from tentaikansoku.pipeline.operators.stack import StackSkyOperator
@@ -39,6 +43,8 @@ BUILTIN_OPERATORS: list[type[Operator[Any]]] = [
     StarReduceOperator,
     MeteorExtractOperator,
     MeteorPasteOperator,
+    ResultStatsOperator,
+    ResultPreviewOperator,
     ExportOperator,
     DemoGenerateOperator,
     DemoStackOperator,

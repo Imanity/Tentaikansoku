@@ -84,7 +84,7 @@ def create_app(
         projects=project_service,
         jobs=job_manager,
         frames=FrameService(reader, bus, project_service),
-        results=ResultService(reader),
+        results=ResultService(reader, job_manager),
         meteors=MeteorService(reader, bus, project_service),
         presets=PresetService(project_service),
         cache=CacheService(project_service, job_manager),

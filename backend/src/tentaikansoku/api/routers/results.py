@@ -8,8 +8,9 @@ from fastapi import APIRouter, Path
 from fastapi.responses import FileResponse, Response
 
 from tentaikansoku.api.errors import ERROR_RESPONSES
+from tentaikansoku.api.schemas import ResultPreviewRequest
 from tentaikansoku.api.state import State
-from tentaikansoku.services.models import ResultsInfo
+from tentaikansoku.services.models import ResultPreviewInfo, ResultPreviewJob, ResultsInfo
 
 router = APIRouter(prefix="/projects", tags=["results"], responses=ERROR_RESPONSES)
 
@@ -22,6 +23,19 @@ _IMMUTABLE = {"Cache-Control": "max-age=31536000, immutable"}
 @router.get("/{project_id}/results", operation_id="getResults")
 def get_results(project_id: str, state: State) -> ResultsInfo:
     return state.results.results(state.projects.get(project_id))
+
+
+@router.post("/{project_id}/result-previews", status_code=202, operation_id="createResultPreview")
+def create_preview(project_id: str, body: ResultPreviewRequest, state: State) -> ResultPreviewJob:
+    """以后台任务生成真实像素局部草稿，不保存设置、不更新正式成片或导出。"""
+    return state.results.start_preview(
+        state.projects.get(project_id), **body.model_dump(exclude={"edits"}), edits=body.edits
+    )
+
+
+@router.get("/{project_id}/result-previews/{key}", operation_id="getResultPreview")
+def get_preview(project_id: str, key: CacheKey, state: State) -> ResultPreviewInfo:
+    return state.results.preview_info(state.projects.get(project_id), key)
 
 
 @router.get(

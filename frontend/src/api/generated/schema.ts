@@ -732,6 +732,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/result-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Preview
+         * @description 以后台任务生成真实像素局部草稿，不保存设置、不更新正式成片或导出。
+         */
+        post: operations["createResultPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/result-previews/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Preview */
+        get: operations["getResultPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/images/{key}/{output}.dzi": {
         parameters: {
             query?: never;
@@ -1874,6 +1911,57 @@ export interface components {
             width: number;
             /** Height */
             height: number;
+        };
+        /** ResultPreviewInfo */
+        ResultPreviewInfo: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Before Url */
+            before_url: string;
+            /** Result Url */
+            result_url: string;
+        };
+        /** ResultPreviewJob */
+        ResultPreviewJob: {
+            job: components["schemas"]["JobInfo"];
+            /** Cache Key */
+            cache_key: string;
+        };
+        /** ResultPreviewRequest */
+        ResultPreviewRequest: {
+            /**
+             * Edits
+             * @description 草稿精修；省略沿用已保存设置
+             */
+            edits?: {
+                [key: string]: components["schemas"]["MeteorEdit"];
+            } | null;
+            /**
+             * Gain
+             * @description 整体流星亮度；省略使用已保存设置
+             */
+            gain?: number | null;
+            /**
+             * Strength
+             * @description 缩星强度；其余高级参数沿用已保存设置
+             */
+            strength?: number | null;
+            /**
+             * Candidate
+             * @description 局部预览中心流星；省略查看天空中央
+             */
+            candidate?: string | null;
+            /**
+             * Expected Key
+             * @description 当前正式结果键，防止预览错配旧结果
+             */
+            expected_key?: string | null;
         };
         /** ResultsInfo */
         ResultsInfo: {
@@ -4884,6 +4972,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResultsInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    createResultPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResultPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultPreviewJob"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getResultPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultPreviewInfo"];
                 };
             };
             /** @description 请求不合法 */

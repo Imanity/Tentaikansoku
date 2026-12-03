@@ -355,6 +355,22 @@ const en: Messages = {
     },
   },
   refine: {
+    preview: {
+      meteor: 'Selected meteor',
+      sky: 'Sky center',
+      title: '100% detail preview',
+      hint: 'Preview the selected meteor or sky center at the original pixel scale. Compare the saved result on the left with this draft on the right. This only previews a crop and does not save settings or update exports.',
+      before: 'Saved result',
+      after: 'This draft',
+      compare: 'Draft detail comparison',
+      image: 'Draft detail preview',
+      actual: 'Original pixels 1:1',
+      running: 'Rendering the detail preview; the first run prepares reusable star statistics…',
+      region: 'Source region ({{x}}, {{y}}) · {{width}} × {{height}}',
+      failed: 'Preview did not finish. Your draft is retained; close and try again.',
+      close: 'Back to editor',
+      cancel: 'Cancel preview and return',
+    },
     title: 'Meteors & finishing',
     hint: 'Select a marker or list entry to locate a meteor. Apply drafts to update the image and exports; the viewer shows the last render.',
     draft: 'Unapplied',
@@ -450,6 +466,8 @@ const en: Messages = {
     error: 'Error',
   },
   errors: {
+    result_preview_unavailable:
+      'The saved result is outdated or unavailable. Update the result before previewing a draft.',
     network: 'Cannot reach the backend service',
     invalid_token: 'Invalid session token; reopen through the launcher',
     host_not_allowed: 'Request host not allowed',

@@ -104,6 +104,8 @@ class AlignOperator(Operator[AlignParams]):
 
 ### 3.4 代理与全分辨率
 
+结果页草稿采用独立的只读快照临时图：`result_stats` 复用正式缩星的全图取样统计，`result_preview` 仅生成原像素局部对比，仍由 JobManager 执行和取消。来源缓存键参与身份，输出自包含；不保存正式设置或覆盖正式步骤，详见 [ADR-0018](adr/0018-isolated-detail-preview-jobs.md)。完整场景模板的全图代理渲染仍是后续目标。
+
 `OpContext.scale ∈ {proxy, full}`，参与缓存键。交互预览在 `proxy` 级跑一遍下游链路（≤ 1 秒目标），用户确认或导出时在 `full` 级后台渲染。
 
 ### 3.5 步骤状态

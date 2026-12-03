@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import ClassVar
 
 import numpy as np
@@ -162,6 +162,8 @@ class StarReduceOperator(Operator[StarReduceParams]):
         mask: npt.NDArray[np.float32] | None,
         size: int,
         params: StarReduceParams,
+        *,
+        check_cancelled: Callable[[], None] | None = None,
     ) -> tuple[float, float]:
         """由若干条带估计天空背景（asinh 的软化系数）与星点阈值，保证各条带阈值一致。"""
         height, width = image.shape[:2]
@@ -169,6 +171,8 @@ class StarReduceOperator(Operator[StarReduceParams]):
         starts = np.linspace(0, height - rows, _STAT_STRIPS).astype(int)
         lums, skies = [], []
         for y0 in starts:
+            if check_cancelled is not None:
+                check_cancelled()
             strip = np.asarray(image[y0 : y0 + rows], dtype=np.float32).mean(axis=2)
             m = mask_rows(mask, width, height, y0, y0 + rows) if mask is not None else None
             lums.append(strip)
@@ -177,6 +181,8 @@ class StarReduceOperator(Operator[StarReduceParams]):
         beta = max(float(np.median(sky_values)) if sky_values.size else 0.01, 1e-4)
         tophats = []
         for lum, sky in zip(lums, skies, strict=True):
+            if check_cancelled is not None:
+                check_cancelled()
             work = np.arcsinh(lum / np.float32(beta)) if params.domain == "asinh" else lum
             tophats.append(tophat_of(work.astype(np.float32), size)[sky])
         values = np.concatenate(tophats).astype(np.float32)

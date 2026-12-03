@@ -36,9 +36,20 @@ export function JobProgress({
   const planSteps = steps.filter((s) => job.plan.includes(s.id));
   const finished = planSteps.filter((s) => ['done', 'cached'].includes(statusOf(s))).length;
   const current = planSteps.find((s) => statusOf(s) === 'running');
-  const p = current ? progress[current.id] : undefined;
+  const isPreview = job.plan.includes('result_preview');
+  const p = isPreview
+    ? (progress.result_preview ?? progress.result_stats)
+    : current
+      ? progress[current.id]
+      : undefined;
   const fraction = p?.fraction ?? (p && p.total > 0 ? p.current / p.total : 0);
-  const overall = planSteps.length > 0 ? ((finished + fraction) / planSteps.length) * 100 : 0;
+  const overall = isPreview
+    ? progress.result_preview
+      ? 50 + 50 * fraction
+      : 50 * fraction
+    : planSteps.length > 0
+      ? ((finished + fraction) / planSteps.length) * 100
+      : 0;
 
   return (
     <Group gap="sm" wrap="nowrap">
@@ -53,7 +64,7 @@ export function JobProgress({
         aria-label={t('pipeline.overall')}
       />
       <Text size="xs" style={{ whiteSpace: 'nowrap' }}>
-        {current ? current.title : ''}
+        {isPreview ? t('refine.preview.title') : current ? current.title : ''}
         {p ? ` · ${p.message} ${p.current}/${p.total}` : ''}
         {p?.etaS != null ? ` · ${t('pipeline.eta', { time: formatClock(p.etaS) })}` : ''}
       </Text>

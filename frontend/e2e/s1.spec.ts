@@ -316,6 +316,59 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   await page.getByRole('button', { name: '撤销', exact: true }).click();
   await expect(keep).toBeChecked();
   await keep.click();
+  const savedBeforePreview = (await (
+    await request.get(`/api/projects/${pid}/results`, { headers: HEADERS })
+  ).json()) as { image: { key: string }; exports_fresh: boolean };
+  const inputsBeforePreview = await (
+    await request.get(`/api/projects/${pid}/inputs/meteor-refinement`, { headers: HEADERS })
+  ).json();
+  await page.getByRole('button', { name: '100% 局部预览', exact: true }).click();
+  const previewDialog = page.getByRole('dialog', { name: '100% 局部预览' });
+  const comparison = previewDialog.getByRole('slider', { name: '局部草稿前后对比' });
+  await expect(comparison).toBeVisible();
+  await expect(previewDialog.getByText('已保存结果', { exact: true })).toBeVisible();
+  await expect(previewDialog.getByText('本次草稿', { exact: true })).toBeVisible();
+  await comparison.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(comparison).toHaveAttribute('aria-valuenow', '55');
+  await previewDialog.getByRole('button', { name: '原始像素 1:1' }).click();
+  await expect
+    .poll(async () =>
+      Math.round(
+        (await previewDialog.locator('img[src*="/before.png"]').boundingBox())?.width ?? 0,
+      ),
+    )
+    .toBe(640);
+  const previewCapture = process.env.TKS_CAPTURE_PREVIEW;
+  if (previewCapture) {
+    await mkdir(previewCapture, { recursive: true });
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({
+      path: resolve(previewCapture, 'ui_draft_preview.jpg'),
+      type: 'jpeg',
+      quality: 85,
+    });
+  }
+  await previewDialog.getByRole('button', { name: '返回精修' }).click();
+  await expect(keep).not.toBeChecked();
+  await page.getByText('天空中央', { exact: true }).click();
+  const skyRequest = page.waitForRequest(
+    (r) => r.method() === 'POST' && r.url().endsWith('/result-previews'),
+  );
+  await page.getByRole('button', { name: '100% 局部预览', exact: true }).click();
+  expect((await skyRequest).postDataJSON().candidate).toBeNull();
+  await expect(previewDialog.getByRole('slider', { name: '局部草稿前后对比' })).toBeVisible();
+  await previewDialog.getByRole('button', { name: '返回精修' }).click();
+  const unchangedResult = (await (
+    await request.get(`/api/projects/${pid}/results`, { headers: HEADERS })
+  ).json()) as typeof savedBeforePreview;
+  expect(unchangedResult.image.key).toBe(savedBeforePreview.image.key);
+  expect(unchangedResult.exports_fresh).toBe(true);
+  expect(
+    await (
+      await request.get(`/api/projects/${pid}/inputs/meteor-refinement`, { headers: HEADERS })
+    ).json(),
+  ).toEqual(inputsBeforePreview);
   await page.getByRole('button', { name: '应用并更新结果与导出' }).click();
   await waitAllDone(request, pid);
   await expect(page.getByRole('button', { name: '应用并更新结果与导出' })).toBeDisabled();

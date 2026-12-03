@@ -8,12 +8,15 @@ import classes from './CompareLayer.module.css';
 interface CompareLayerProps {
   /** 处理前的图（基准单帧的显示图，代理分辨率；与结果同一几何，按结果尺寸缩放）。 */
   beforeUrl: string;
+  beforeLabel?: string;
+  afterLabel?: string;
+  ariaLabel?: string;
 }
 
 const KEY_STEP = 0.05;
 
 /** 前后对比滑块（POST-08）：分割线左侧显示基准单帧，右侧显示结果；拖动分割线或用方向键调整。 */
-export function CompareLayer({ beforeUrl }: CompareLayerProps) {
+export function CompareLayer({ beforeUrl, beforeLabel, afterLabel, ariaLabel }: CompareLayerProps) {
   const { t } = useTranslation();
   const context = useViewerOverlay();
   const [split, setSplit] = useState(0.5);
@@ -62,7 +65,7 @@ export function CompareLayer({ beforeUrl }: CompareLayerProps) {
         style={{ left: splitX }}
         role="slider"
         tabIndex={0}
-        aria-label={t('result.compare')}
+        aria-label={ariaLabel ?? t('result.compare')}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(split * 100)}
@@ -75,8 +78,8 @@ export function CompareLayer({ beforeUrl }: CompareLayerProps) {
         onPointerUp={() => setDragging(false)}
         onKeyDown={onKey}
       >
-        <span className={classes.labelLeft}>{t('result.before')}</span>
-        <span className={classes.labelRight}>{t('result.after')}</span>
+        <span className={classes.labelLeft}>{beforeLabel ?? t('result.before')}</span>
+        <span className={classes.labelRight}>{afterLabel ?? t('result.after')}</span>
       </div>
     </>
   );

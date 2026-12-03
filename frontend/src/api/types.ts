@@ -48,6 +48,8 @@ export type MeteorReviewInfo = Schemas['MeteorReviewInfo'];
 export type MeteorEdit = Schemas['MeteorEdit'];
 export type MeteorRefinementInfo = Schemas['MeteorRefinementInfo'];
 export type ResultMeteor = Schemas['ResultMeteor'];
+export type ResultPreviewRequest = Schemas['ResultPreviewRequest'];
+export type ResultPreviewJob = Schemas['ResultPreviewJob'];
 
 export type ProjectEvent =
   | Schemas['JobStartedEvent']

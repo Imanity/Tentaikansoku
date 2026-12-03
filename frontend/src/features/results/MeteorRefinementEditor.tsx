@@ -30,6 +30,7 @@ import { errorMessage } from '@/i18n';
 import { useEventStore } from '@/stores/eventStore';
 
 import classes from './MeteorRefinementEditor.module.css';
+import { ResultDraftPreview } from './ResultDraftPreview';
 
 interface Draft {
   edits: Record<string, MeteorEdit>;
@@ -277,6 +278,17 @@ export function MeteorRefinementEditor({ projectId, results, onClose, onLocate, 
             {t('refine.resetAll')}
           </Button>
         </Group>
+        <ResultDraftPreview
+          projectId={projectId}
+          disabled={!editable || !results.image?.fresh}
+          request={{
+            edits: value.edits,
+            gain: value.gain,
+            strength: value.strength,
+            candidate: current?.candidate ?? null,
+            expected_key: results.image?.key ?? null,
+          }}
+        />
         <Button
           size="xs"
           disabled={!editable || (!dirty && results.image?.fresh && results.exports_fresh)}

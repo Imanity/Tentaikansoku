@@ -310,6 +310,20 @@ class ResultMeteor(BaseModel):
     height: int
 
 
+class ResultPreviewJob(BaseModel):
+    job: JobInfo
+    cache_key: str
+
+
+class ResultPreviewInfo(BaseModel):
+    x: int
+    y: int
+    width: int
+    height: int
+    before_url: str
+    result_url: str
+
+
 class ResultsInfo(BaseModel):
     image: ResultImage | None = Field(
         None, description="最终结果：有合成结果时为合成，否则为天空堆栈"

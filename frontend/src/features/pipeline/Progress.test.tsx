@@ -47,3 +47,26 @@ it('uses the phase fraction for overall progress even when there are no candidat
   );
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '90');
 });
+
+it('shows transient preview progress without adding steps to the formal pipeline', () => {
+  renderWithProviders(
+    <JobProgress
+      job={{ id: 'j', plan: ['result_stats', 'result_preview'] }}
+      steps={[]}
+      statusOf={(s) => s.status}
+      progress={{
+        result_preview: {
+          current: 1,
+          total: 2,
+          message: '缩星局部预览',
+          etaS: null,
+          fraction: 0.5,
+        },
+      }}
+      onCancel={() => undefined}
+      cancelling={false}
+    />,
+  );
+  expect(screen.getByText(/^100% 局部预览/)).toBeInTheDocument();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75');
+});
