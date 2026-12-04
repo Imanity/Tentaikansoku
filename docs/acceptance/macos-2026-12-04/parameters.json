@@ -1,0 +1,114 @@
+{
+  "ingest": {
+    "thumbnail_size": 400
+  },
+  "calibrate": {
+    "method": "auto",
+    "dark_hot_pixels": true,
+    "hot_sigma": 8.0,
+    "lens_vignetting": "auto",
+    "lens_distortion": true
+  },
+  "decode": {
+    "white_balance": "camera",
+    "proxy_size": 2048,
+    "hot_pixels": true,
+    "hot_pixel_frames": 64
+  },
+  "analyze": {
+    "threshold_sigma": 5.0,
+    "min_area": 5,
+    "binning": 2,
+    "max_stars": 2000
+  },
+  "scenario": {
+    "max_pairs": 8
+  },
+  "segment": {
+    "method": "auto",
+    "device": "cuda",
+    "mode": "auto",
+    "source": "sequence",
+    "max_frames": 24,
+    "edge_radius": 0,
+    "stroke_reach": 0.1
+  },
+  "align": {
+    "local_refinement": true,
+    "model": "auto",
+    "max_rms_px": 1.0,
+    "min_matches": 20,
+    "max_stars": 800,
+    "fit_distortion": true,
+    "long_range": true
+  },
+  "meteors": {
+    "background_device": "cuda",
+    "sensitivity": 4.0,
+    "window": 3,
+    "min_length": 0.006,
+    "accept_confidence": 0.7
+  },
+  "stack": {
+    "max_frames": 64,
+    "device": "cuda",
+    "method": "auto",
+    "kappa": 2.5,
+    "ground_motion": "static",
+    "weighting": "noise",
+    "normalization": "additive",
+    "interpolation": "lanczos4",
+    "tile_size": 0,
+    "window_minutes": 60.0
+  },
+  "ground": {
+    "max_frames": 16,
+    "device": "cuda",
+    "method": "auto",
+    "kappa": 2.5,
+    "normalization": "none",
+    "tile_size": 0,
+    "match_brightness": true,
+    "window_minutes": 60.0,
+    "micro_align": true
+  },
+  "compose": {
+    "edge_shift_px": 0.0,
+    "fill_source": "reference",
+    "min_coverage": 0.3
+  },
+  "gradient": {
+    "method": "polynomial",
+    "order": 2,
+    "neutralize": true,
+    "mode": "subtract",
+    "edge_protection": true,
+    "grid": 32,
+    "clip_sigma": 2.0,
+    "horizon_band": 0.0,
+    "smoothness": 0.5
+  },
+  "stars": {
+    "strength": 0.4,
+    "iterations": 1,
+    "max_star_size": 0,
+    "threshold": 3.0,
+    "domain": "asinh"
+  },
+  "extract": {
+    "auto_accept": true,
+    "feather": 2.0,
+    "placement": "stars"
+  },
+  "paste": {
+    "gain": 1.0
+  },
+  "export": {
+    "tiff16": true,
+    "tiff_mode": "linear",
+    "jpeg": true,
+    "jpeg_quality": 92,
+    "png16": false,
+    "meteor_layer": false
+  }
+}

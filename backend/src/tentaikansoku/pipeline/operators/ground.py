@@ -72,11 +72,20 @@ class GroundParams(BaseModel):
         json_schema_extra={"x-ui": {"basic": True, "widget": "number"}},
     )
     device: StackDevice = Field(
-        "cuda",
+        "auto",
         title="合并计算设备",
-        description="默认优先 CUDA GPU 合并，缺少运行库、设备或显存时回退 CPU；解码仍在 CPU 执行。",
+        description="自动：Apple Silicon 使用 Metal，其他平台沿用 CUDA；"
+        "依赖、设备或内存不可用时回退 CPU。可显式选择 CUDA、Metal 或 CPU；解码仍在 CPU 执行。",
         json_schema_extra={
-            "x-ui": {"widget": "select", "labels": {"cuda": "GPU（CUDA）", "cpu": "CPU"}}
+            "x-ui": {
+                "widget": "select",
+                "labels": {
+                    "auto": "自动（优先 GPU）",
+                    "cuda": "GPU（CUDA）",
+                    "metal": "Apple GPU（Metal）",
+                    "cpu": "CPU",
+                },
+            }
         },
     )
     method: StackMethod = Field(
@@ -163,7 +172,7 @@ def _read_ground(
 
 class StackGroundOperator(Operator[GroundParams]):
     id: ClassVar[str] = "stack_ground"
-    version: ClassVar[int] = 7  # 可配置地景择优；固定机位共享天空几何基准
+    version: ClassVar[int] = 8  # 自动平台设备选择与可选 Metal 合并
     title: ClassVar[str] = "地景堆栈"
     description: ClassVar[str] = (
         "地景静止，逐像素合并以降噪，并去除车灯等瞬时光。三脚架微动时先做平移微对齐。"
@@ -250,6 +259,7 @@ class StackGroundOperator(Operator[GroundParams]):
         merge = merge_settings(ctx, n, params.tile_size, params.device)
         tile = merge.tile
         ctx.metric("merge_cuda", int(merge.device == "cuda"))
+        ctx.metric("merge_metal", int(merge.device == "metal"))
         ctx.metric("merge_parallelism", merge.parallelism)
         ctx.metric("tile_size", tile)
         parallel = max(1, int(ctx.memory_budget // (width * height * _DECODE_BYTES_PER_PIXEL)))
@@ -282,7 +292,7 @@ class StackGroundOperator(Operator[GroundParams]):
                 hot_pixels=proxies.hot_pixel_map(),
                 calibration=proxies.calibration_frames(),
             )
-            if merge.device == "cuda":
+            if merge.device != "cpu":
                 ctx.release_workers()
             ground_region = mask.load() <= 0.1
             scales, offsets = normalization_terms(
@@ -316,6 +326,7 @@ class StackGroundOperator(Operator[GroundParams]):
                 row_offset=top,
             )
             ctx.metric("cuda_tiles", sum(d == "cuda" for d in devices))
+            ctx.metric("metal_tiles", sum(d == "metal" for d in devices))
             ctx.metric("cpu_tiles", sum(d == "cpu" for d in devices))
             ctx.progress(0, 1, "保存地景堆栈", fraction=0.965)
             np.load(result_path, mmap_mode="r+").flush()

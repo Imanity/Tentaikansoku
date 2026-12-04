@@ -1,4 +1,4 @@
-"""只使用一个合成块，对照 CPU / CUDA 合并，包含主机传输，不外推整步耗时。"""
+"""只使用一个合成块，对照 CPU / CUDA 或 Metal，包含主机传输，不外推整步耗时。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import numpy as np
 
 from tentaikansoku.core.errors import AccelerationUnavailableError
 from tentaikansoku.core.gpu import combine_cuda
+from tentaikansoku.core.metal import combine_metal
 from tentaikansoku.core.stack.combine import combine
 
 
@@ -20,6 +21,7 @@ def main() -> None:
     parser.add_argument("--tile", type=int, default=128)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--device", choices=["cuda", "metal"], default="cuda")
     args = parser.parse_args()
     if not (1 <= args.frames <= 1000 and 8 <= args.tile <= 512 and 2 <= args.repeats <= 10):
         parser.error("frames 需为 1–1000、tile 为 8–512、repeats 为 2–10")
@@ -42,12 +44,17 @@ def main() -> None:
         "tile": args.tile,
         "method": "winsorized_sigma",
         "cpu_s": cpu_s,
-        "cuda_s": cuda_s,
+        f"{args.device}_s": cuda_s,
     }
     try:
         for _ in range(args.repeats):
             start = time.perf_counter()
-            actual, actual_counts = combine_cuda(data, "winsorized_sigma", weights=weights)
+            if args.device == "metal":
+                actual, actual_counts = combine_metal(
+                    data, "winsorized_sigma", weights=weights, memory_budget=2 << 30
+                )
+            else:
+                actual, actual_counts = combine_cuda(data, "winsorized_sigma", weights=weights)
             cuda_s.append(time.perf_counter() - start)
         report.update(
             warm_speedup=float(np.median(cpu_s) / np.median(cuda_s[1:])),
@@ -57,7 +64,7 @@ def main() -> None:
             pixel_count=int(counts.size),
         )
     except AccelerationUnavailableError as exc:
-        report["cuda_unavailable"] = str(exc)
+        report[f"{args.device}_unavailable"] = str(exc)
     text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
     if args.output:
         args.output.write_text(text, encoding="utf-8")

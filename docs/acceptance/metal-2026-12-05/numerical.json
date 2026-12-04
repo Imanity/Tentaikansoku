@@ -1,0 +1,107 @@
+{
+  "stack": {
+    "shape": [
+      4672,
+      7008,
+      3
+    ],
+    "dtype": "float32",
+    "rmse": 1.2285190713313365e-07,
+    "mean_abs_error": 1.7532234719451907e-09,
+    "max_error": 0.0005340036004781723,
+    "different_values": 54775514,
+    "values_over_1e_5": 34,
+    "value_count": 98224128,
+    "frames_equal": true
+  },
+  "ground": {
+    "shape": [
+      4672,
+      7008,
+      3
+    ],
+    "dtype": "float32",
+    "rmse": 1.096814636922873e-07,
+    "mean_abs_error": 2.1599653318877118e-10,
+    "max_error": 0.0008990094065666199,
+    "different_values": 18898243,
+    "values_over_1e_5": 4,
+    "value_count": 98224128,
+    "frames_equal": true
+  },
+  "compose": {
+    "shape": [
+      4672,
+      7008,
+      3
+    ],
+    "dtype": "float32",
+    "rmse": 1.1998229369995547e-07,
+    "mean_abs_error": 1.730482424427403e-09,
+    "max_error": 0.0005340036004781723,
+    "different_values": 66752377,
+    "values_over_1e_5": 35,
+    "value_count": 98224128,
+    "frames_equal": true
+  },
+  "gradient": {
+    "shape": [
+      4672,
+      7008,
+      3
+    ],
+    "dtype": "float32",
+    "rmse": 1.199863751546017e-07,
+    "mean_abs_error": 1.9127215133969465e-09,
+    "max_error": 0.0005340036004781723,
+    "different_values": 66204884,
+    "values_over_1e_5": 35,
+    "value_count": 98224128,
+    "frames_equal": true
+  },
+  "stars": {
+    "shape": [
+      4672,
+      7008,
+      3
+    ],
+    "dtype": "float32",
+    "rmse": 1.9520206267849689e-07,
+    "mean_abs_error": 1.929760709610229e-09,
+    "max_error": 0.0007320735603570938,
+    "different_values": 61332861,
+    "values_over_1e_5": 179,
+    "value_count": 98224128,
+    "frames_equal": true
+  },
+  "paste": {
+    "shape": [
+      4672,
+      7008,
+      3
+    ],
+    "dtype": "float32",
+    "rmse": 1.952020772937064e-07,
+    "mean_abs_error": 1.929755617987297e-09,
+    "max_error": 0.0007320735603570938,
+    "different_values": 61315722,
+    "values_over_1e_5": 179,
+    "value_count": 98224128,
+    "frames_equal": true
+  },
+  "coverage": {
+    "shape": [
+      4672,
+      7008
+    ],
+    "dtype": "uint16",
+    "rmse": 0.0011460030254144557,
+    "mean_abs_error": 7.635598454994683e-07,
+    "max_error": 4.0,
+    "different_values": 19,
+    "values_over_1e_5": 19,
+    "value_count": 32741376,
+    "frames_equal": true
+  },
+  "meteor_candidates_identical": true
+}

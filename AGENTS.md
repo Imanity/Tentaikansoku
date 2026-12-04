@@ -71,6 +71,9 @@ Tentaikansoku/
 │   │   │   ├── scenario.py    # 场景识别：星点运动（互为最近邻）、规则分类（固定 / 跟踪 / 全景）
 │   │   │   ├── quality.py     # 帧质量指标、异常标记、基准帧推荐
 │   │   │   ├── tiles.py       # DZI 金字塔切片
+│   │   │   ├── acceleration.py # 自动设备选择；Apple Silicon → Metal，其他平台 → CUDA
+│   │   │   ├── gpu.py         # 可选 CuPy CUDA 时间中值与分块合并
+│   │   │   ├── metal.py       # 可选 MLX / Metal 时间中值与分块合并
 │   │   │   └── display.py  stats.py  errors.py
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers；pool（空闲回收）、resources（可用 RAM 软预算）
 │   │   │   ├── frames.py      # 帧相关产物：SourceList / GroundFramesInput（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis、ScenarioResult
@@ -82,7 +85,7 @@ Tentaikansoku/
 │   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput / MeteorRefinementInput（项目输入）、MeteorLayer
 │   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_extract / meteor_paste / export；result_stats / result_preview（局部草稿）；demo
 │   │   │   ├── result_preview.py # 局部草稿的只读缓存快照输入、共享缩星统计与区域产物
-│   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
+│   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
 │   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
 │   │   │   ├── models.py      # 本地模型资产：固定权重下载 / 校验、安装状态输入、有界 ONNX 会话（ADR-0013）
 │   │   │   └── templates.py   # 场景模板：fixed、tracking（由 fixed 派生，另接地景帧）、demo
@@ -115,6 +118,7 @@ Tentaikansoku/
 # 后端（backend/ 下）
 uv sync                        # 安装依赖（可选 CUDA 时间背景 / 堆栈：uv sync --extra cuda）
 uv sync --extra cuda --extra ai # 可选：CUDA 时间背景 / 堆栈 + 本地天空模型运行库
+uv sync --extra metal --extra ai # Mac Apple Silicon：Metal 时间背景 / 堆栈 + 天空模型运行库
 uv run tks models install skyseg-u2net # 下载 / 校验固定版本天空模型（约 176 MB）
 uv run tks serve --reload      # API: http://127.0.0.1:8765（单独启动时需设置 TKS_TOKEN 或看日志里的令牌）
 uv run pytest                  # 测试（含真实进程池用例，本机 Windows 全量约 3 分钟）

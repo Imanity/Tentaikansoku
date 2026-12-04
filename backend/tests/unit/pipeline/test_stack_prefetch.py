@@ -17,11 +17,13 @@ from tentaikansoku.pipeline.operators import stack
 
 @pytest.mark.parametrize("budget", [32 << 10, 8 << 30])
 @pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("device", ["cuda", "metal"])
 def test_prefetch_preserves_normalization_coverage_and_ground_offset(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     budget: int,
     fallback: bool,
+    device: str,
 ) -> None:
     rng = np.random.default_rng(4)
     raw = rng.integers(0, 65535, (12, 16, 16, 3), dtype=np.uint16)
@@ -52,20 +54,20 @@ def test_prefetch_preserves_normalization_coverage_and_ground_offset(
         assert prepared - completed <= 2
         return original_read(*args, **kwargs)
 
-    def cuda(a: np.ndarray, method: str, **kwargs: object) -> tuple[np.ndarray, np.ndarray]:
+    def accelerated(a: np.ndarray, method: str, **kwargs: object) -> tuple[np.ndarray, np.ndarray]:
         nonlocal completed
         completed += 1
         if fallback:
             raise AccelerationUnavailableError("runtime")
-        return combine(a, method, **kwargs)
+        return combine(a, method, **{k: v for k, v in kwargs.items() if k != "memory_budget"})
 
     monkeypatch.setattr(stack, "read_stack_tile", tracked_read)
-    monkeypatch.setattr(stack, "combine_cuda", cuda)
+    monkeypatch.setattr(stack, f"combine_{device}", accelerated)
     ctx = Mock(memory_budget=budget)
     devices = stack.merge_tiles(
         ctx,
         [(y, y + 8, x, x + 8) for y in (0, 8) for x in (0, 8)],
-        merge=stack.MergeSettings(8, 1, "cuda"),
+        merge=stack.MergeSettings(8, 1, device),
         n_frames=12,
         label="merge",
         progress_range=(0.35, 0.96),
@@ -79,7 +81,7 @@ def test_prefetch_preserves_normalization_coverage_and_ground_offset(
         row_offset=2,
         weights=weights,
     )
-    assert devices == ["cpu" if fallback else "cuda"] * 4
+    assert devices == ["cpu" if fallback else device] * 4
     np.testing.assert_array_equal(np.load(result)[2:], expected)
     np.testing.assert_array_equal(np.load(coverage)[2:], count)
     assert not np.load(result)[:2].any()

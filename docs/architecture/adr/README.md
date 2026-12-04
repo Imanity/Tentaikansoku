@@ -22,6 +22,7 @@
 | [0016](0016-worker-lifetime-and-prefetch.md) | 空闲工作进程回收与有界堆栈预取 | 已采纳 | 2026-12-02 |
 | [0017](0017-meteor-extraction-and-refinement.md) | 流星提取缓存与最终精修合成分离 | 已采纳 | 2026-12-03 |
 | [0018](0018-isolated-detail-preview-jobs.md) | 只读缓存快照上的局部草稿预览任务 | 已采纳 | 2026-12-03 |
+| [0019](0019-optional-apple-metal.md) | Apple Silicon 的可选 Metal 统计后端与 CUDA 隔离 | 已采纳 | 2026-12-05 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 

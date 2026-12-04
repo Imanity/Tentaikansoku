@@ -46,7 +46,30 @@ cd frontend; pnpm install; cd ..
 
 打开后：新建项目 → 添加照片 → 设置预设 / 校准帧 → 点击「开始处理」→ 按提示逐步审核 → 合成与导出。
 
-流星时间背景、天空 / 地景堆栈合并默认优先使用 GPU（`cuda`）。CUDA 依赖仍按需安装：在后端执行 `uv sync --extra cuda`，安装后无需额外切换参数；未安装、设备或显存不可用时自动回退 CPU，也可在高级参数中显式选择 `cpu`。已有缓存的指定帧可用 `python scripts/benchmark_meteors.py --project <项目目录> --cuda` 做只读对照；`python scripts/benchmark_stack.py` 对照单个合成块的合并耗时与误差。RAW 解码和星点重采样仍在 CPU 执行。
+macOS 可分别在两个终端启动；`scripts/dev.ps1` 是 Windows PowerShell 启动脚本：
+
+```sh
+# 终端 1：后端（在仓库根目录执行）
+cd backend
+uv sync --locked --extra ai --extra metal
+# 可选：安装本地天空分割模型，约 176 MB
+uv run --extra ai --extra metal tks models install skyseg-u2net
+TKS_DEV=1 uv run --extra ai --extra metal tks serve
+
+# 终端 2：前端（在仓库根目录执行）
+cd frontend
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+打开 `http://127.0.0.1:5173/?token=<后端启动日志中的令牌>`。若 `uv` 安装后未在 PATH 中，
+将其安装目录加入 PATH（例如 `export PATH="$HOME/.local/bin:$PATH"`）。
+部分 python.org 安装的 Python 缺少 CA 证书配置，模型下载若报 `CERTIFICATE_VERIFY_FAILED`，
+可在后端终端执行 `export SSL_CERT_FILE="$(uv run --extra ai --extra metal python -m certifi)"` 后重试，仍保持 HTTPS 证书验证。
+Apple Silicon 可选安装 `metal` 组，在自动模式下用 MLX / Metal 加速天空 / 地景合并与流星时间中值；
+未安装或设备 / 内存不可用时回退 CPU。RAW 解码、重采样和流星提取仍在 CPU；天空模型仍用原 ONNX CUDA / CPU 路径。
+
+流星时间背景、天空 / 地景堆栈合并默认设备为 `auto`：Apple Silicon 选 Metal，其他平台沿用 CUDA。Windows / Linux 的 CUDA 依赖仍按需安装：在后端执行 `uv sync --extra cuda`，安装后自动使用原 CuPy CUDA 实现。未安装、设备或内存不可用时自动回退 CPU，也可显式选择 `cpu` / `cuda` / `metal`；手动保存过 `cuda` 的 Mac 项目需改为自动或 Metal。已有缓存的指定帧可用 `python scripts/benchmark_meteors.py --project <项目目录> --cuda`（Mac 用 `--metal`）做只读对照；`python scripts/benchmark_stack.py --device metal` 对照单个合成块的合并耗时与误差。单块速度不能直接外推全流程。
 
 天空分割默认「自动（优先 AI）」。启用本地模型时，在后端执行 `uv sync --extra cuda --extra ai`，然后 `uv run tks models install skyseg-u2net`（约 176 MB，校验后保存在用户数据目录，不上传照片）。已安装时每项目至多推理三张代理图，默认 GPU、不可用用 CPU 模型；未安装时继续经典分割，也可在参数中显式选择。安装状态与权重版本会令分割及下游缓存失效。首次实拍对照见 [S6 初步评测](docs/acceptance/S6-sky.md)，广泛夜景精度仍待验证。
 

@@ -1,0 +1,149 @@
+{
+  "mode": "metal",
+  "status": "done",
+  "error": null,
+  "elapsed_s": 482.3415015831124,
+  "cached_steps": [
+    "ingest",
+    "calibrate",
+    "decode",
+    "analyze",
+    "scenario",
+    "segment",
+    "align"
+  ],
+  "durations_s": {
+    "meteors": 125.95110049983487,
+    "stack": 217.09659295901656,
+    "ground": 26.635780250187963,
+    "compose": 2.668575125047937,
+    "gradient": 1.6469864579848945,
+    "stars": 2.591679750010371,
+    "extract": 101.7404426659923,
+    "paste": 0.9283745838329196,
+    "export": 2.2939474580343813
+  },
+  "metrics": {
+    "meteors": {
+      "tracks_found": 101.0,
+      "tracked_candidates": 731.0,
+      "meteor_count": 44.0,
+      "plane_count": 178.0,
+      "satellite_count": 597.0,
+      "other_count": 390.0,
+      "candidate_count": 1209.0,
+      "meteors_outside_view": 4.0,
+      "meteor_accepted_default": 32.0
+    },
+    "stack": {
+      "rejected_segments": 1209.0,
+      "frames_outside_window": 68.0,
+      "frames_available": 182.0,
+      "frames_not_selected": 118.0,
+      "merge_cuda": 0.0,
+      "merge_metal": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "progress_frames": 64.0,
+      "progress_total": 64.0,
+      "weight_min": 0.9333,
+      "weight_max": 1.0274,
+      "merge_prefetch": 1.0,
+      "merge_read_s": 66.57313570380211,
+      "merge_wait_s": 1.9344505465123802,
+      "merge_compute_s": 95.7509134572465,
+      "merge_write_s": 0.1974161604885012,
+      "cuda_tiles": 0.0,
+      "metal_tiles": 140.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 64.0,
+      "snr_gain": 2.706242525589054
+    },
+    "ground": {
+      "frames_available": 182.0,
+      "frames_not_selected": 166.0,
+      "merge_cuda": 0.0,
+      "merge_metal": 1.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "ground_shift_max_px": 1.611207116249411,
+      "ground_shifted_frames": 4.0,
+      "merge_prefetch": 1.0,
+      "merge_read_s": 4.579138335539028,
+      "merge_wait_s": 0.07110675633884966,
+      "merge_compute_s": 14.003919668029994,
+      "merge_write_s": 0.05282450211234391,
+      "cuda_tiles": 0.0,
+      "metal_tiles": 56.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 16.0
+    },
+    "compose": {
+      "sky_frames_stacked": 64.0,
+      "fill_fraction": 0.0005927667792581473
+    },
+    "gradient": {
+      "samples_used": 405.0,
+      "samples_rejected": 21.0,
+      "gradient_amplitude": 2.0223207473754883,
+      "boundary_pixels": 549772.0,
+      "boundary_refined_pixels": 501746.0
+    },
+    "stars": {
+      "star_fraction": 0.2746865202626972
+    },
+    "extract": {
+      "meteors_outside_view": 2.0,
+      "decode_requests": 139.0,
+      "unique_decode_sources": 118.0,
+      "decode_reuse": 1.0,
+      "meteors_pasted": 30.0
+    },
+    "paste": {
+      "meteors_pasted": 30.0,
+      "meteors_available": 30.0
+    }
+  },
+  "rss_peak_bytes": 4653596672,
+  "step_rss_peaks_bytes": {
+    "starting": 698630144,
+    "meteors": 3489382400,
+    "stack": 4653596672,
+    "ground": 3906289664,
+    "compose": 1176322048,
+    "gradient": 1663352832,
+    "stars": 1913454592,
+    "extract": 2735931392,
+    "paste": 1754906624,
+    "export": 2967994368
+  },
+  "available_min_bytes": 3773448192,
+  "swap_start_bytes": 8823767040,
+  "swap_end_bytes": 8823767040,
+  "warnings": [
+    {
+      "step": "meteors",
+      "message": "需要审核"
+    },
+    {
+      "step": "extract",
+      "message": "部分流星已转出基准帧画面，可改为按地景对齐"
+    }
+  ],
+  "result_dimensions": [
+    7008,
+    4672
+  ],
+  "export_files": [
+    {
+      "name": "result_linear_16bit.tif",
+      "format": "tiff16",
+      "size": 145567864
+    },
+    {
+      "name": "result.jpg",
+      "format": "jpeg",
+      "size": 5171068
+    }
+  ]
+}

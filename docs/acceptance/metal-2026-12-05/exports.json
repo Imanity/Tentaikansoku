@@ -1,0 +1,22 @@
+[
+  {
+    "name": "result_linear_16bit.tif",
+    "shape": [
+      4672,
+      7008,
+      3
+    ],
+    "dtype": "uint16",
+    "bytes": 145567864
+  },
+  {
+    "name": "result.jpg",
+    "shape": [
+      4672,
+      7008,
+      3
+    ],
+    "dtype": "uint8",
+    "bytes": 5171068
+  }
+]

@@ -42,6 +42,36 @@ def test_cuda_tiles_fit_host_and_available_device_memory(monkeypatch: pytest.Mon
     assert 212 * result.tile**2 * 3 * 4 * 8 * result.parallelism <= free * 0.65
 
 
+@pytest.mark.parametrize("device", ["auto", "cuda"])
+def test_windows_auto_keeps_cuda_without_loading_metal(
+    monkeypatch: pytest.MonkeyPatch, device: str
+) -> None:
+    monkeypatch.setattr(stack, "resolve_device", lambda _device: "cuda")
+    monkeypatch.setattr(stack, "cuda_memory", lambda: (10 << 30, 16 << 30))
+    metal = Mock(side_effect=AssertionError("Windows must not load Metal"))
+    monkeypatch.setattr(stack, "metal_memory", metal)
+    assert (
+        stack.merge_settings(Mock(parallelism=4, memory_budget=4 << 30), 64, 0, device).device
+        == "cuda"
+    )
+    metal.assert_not_called()
+
+
+def test_metal_bounds_unified_memory_and_falls_back_before_reading_tiles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = Mock(parallelism=4, memory_budget=512 << 20)
+    monkeypatch.setattr(stack, "metal_memory", lambda: (8 << 30, 12 << 30))
+    result = stack.merge_settings(ctx, 64, 0, "metal")
+    assert result.device == "metal"
+    assert result.parallelism == 1
+    assert 64 * result.tile**2 * 3 * 4 * 10 <= ctx.memory_budget
+    monkeypatch.setattr(
+        stack, "metal_memory", Mock(side_effect=AccelerationUnavailableError("missing"))
+    )
+    assert stack.merge_settings(ctx, 64, 0, "metal").device == "cpu"
+
+
 def test_disabled_normalization_does_not_read_proxies() -> None:
     scales, offsets = stack.normalization_terms(Mock(frames=[]), ["a", "b"], "a", "none")
     np.testing.assert_array_equal(scales, [[1, 1, 1], [1, 1, 1]])

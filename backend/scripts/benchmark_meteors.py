@@ -23,6 +23,7 @@ import numpy as np
 
 from tentaikansoku.core.errors import AccelerationUnavailableError
 from tentaikansoku.core.gpu import temporal_background_cuda
+from tentaikansoku.core.metal import temporal_background_metal
 from tentaikansoku.core.meteors import DetectParams, associate, classify
 from tentaikansoku.pipeline.alignment import TransformSet
 from tentaikansoku.pipeline.artifacts import Artifact
@@ -49,6 +50,7 @@ def main() -> None:
     parser.add_argument("--frame", type=int, default=-1, help="可用帧中的序号，默认末帧")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--cuda", action="store_true")
+    parser.add_argument("--metal", action="store_true")
     parser.add_argument(
         "--replay", action="store_true", help="仅复测已缓存数值特征的关联 / 分类，不重新检测图像"
     )
@@ -81,6 +83,12 @@ def main() -> None:
     ]
     cv2.setNumThreads(1)
     devices = ["cpu"]
+    if args.metal:
+        try:
+            temporal_background_metal([np.ones((4, 4), np.float32)] * 3, 1)
+            devices.append("metal")
+        except AccelerationUnavailableError as exc:
+            print(json.dumps({"metal_unavailable": str(exc)}))
     if args.cuda:
         try:
             temporal_background_cuda([np.ones((4, 4), np.float32)] * 3, 1)

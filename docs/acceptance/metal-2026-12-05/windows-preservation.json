@@ -1,0 +1,8 @@
+{
+  "cuda_dependency_unchanged": true,
+  "ai_dependency_unchanged": true,
+  "metal_excluded_on_windows": true,
+  "core/gpu.py_unchanged": true,
+  "core/stack/combine.py_unchanged": true,
+  "pipeline/models.py_unchanged": true
+}

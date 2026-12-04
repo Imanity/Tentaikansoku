@@ -12,12 +12,13 @@ from tentaikansoku.pipeline.operators import meteor_detect
 
 
 def test_gpu_is_default_and_cpu_can_be_selected_explicitly() -> None:
-    assert meteor_detect.MeteorParams().background_device == "cuda"
+    assert meteor_detect.MeteorParams().background_device == "auto"
     assert meteor_detect.MeteorParams(background_device="cpu").background_device == "cpu"
 
 
-def test_unavailable_cuda_falls_back_to_cpu(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("device", ["cuda", "metal"])
+def test_unavailable_accelerator_falls_back_to_cpu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, device: str
 ) -> None:
     proxy = tmp_path / "frame.npy"
     sky = tmp_path / "sky.npy"
@@ -32,7 +33,7 @@ def test_unavailable_cuda_falls_back_to_cpu(
         attempts += 1
         raise AccelerationUnavailableError("test device unavailable")
 
-    monkeypatch.setattr(meteor_detect, "temporal_background_cuda", unavailable)
+    monkeypatch.setattr(meteor_detect, f"temporal_background_{device}", unavailable)
     result = meteor_detect.detect_frame(
         1,
         sources=[(str(proxy), transform)] * 3,
@@ -44,6 +45,7 @@ def test_unavailable_cuda_falls_back_to_cpu(
         sky_path=str(sky),
         window=1,
         params=DetectParams(),
+        background_device=device,
     )
     assert result == []
     assert attempts == 1

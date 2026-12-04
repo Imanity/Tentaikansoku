@@ -28,6 +28,7 @@ import zarr
 from pydantic import BaseModel, Field
 from zarr.codecs import BloscCodec
 
+from tentaikansoku.core.acceleration import ComputeDevice, resolve_device
 from tentaikansoku.core.align.transform import ScaledTransform
 from tentaikansoku.core.align.translation import estimate_translation, highpass
 from tentaikansoku.core.calibration import CalibrationFrames
@@ -36,6 +37,7 @@ from tentaikansoku.core.errors import AccelerationUnavailableError
 from tentaikansoku.core.gpu import combine_cuda, cuda_memory
 from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
+from tentaikansoku.core.metal import combine_metal, metal_memory
 from tentaikansoku.core.segment import erode_sky
 from tentaikansoku.core.stack.combine import (
     StackMethod,
@@ -75,7 +77,7 @@ from tentaikansoku.pipeline.stacking import StackCoverage, select_sky_frames
 Normalization = Literal["none", "additive", "additive_scale"]
 GroundMotion = Literal["static", "tracked"]
 Interpolation = Literal["lanczos4", "cubic", "linear"]
-StackDevice = Literal["cuda", "cpu"]
+StackDevice = ComputeDevice
 
 # 每个解码进程的峰值内存 / 像素数。实测 33MP RAW 解码 + 重采样的峰值工作集约 660MB（≈ 20 B/px），
 # 再留 10% 余量。
@@ -97,11 +99,20 @@ class StackParams(BaseModel):
         json_schema_extra={"x-ui": {"basic": True, "widget": "number"}},
     )
     device: StackDevice = Field(
-        "cuda",
+        "auto",
         title="合并计算设备",
-        description="默认优先 CUDA GPU 合并，运行库、设备或显存不足时回退 CPU；重采样在 CPU 执行。",
+        description="自动：Apple Silicon 使用 Metal，其他平台沿用 CUDA；"
+        "依赖、设备或内存不可用时回退 CPU。可显式选择 CUDA、Metal 或 CPU；重采样在 CPU 执行。",
         json_schema_extra={
-            "x-ui": {"widget": "select", "labels": {"cuda": "GPU（CUDA）", "cpu": "CPU"}}
+            "x-ui": {
+                "widget": "select",
+                "labels": {
+                    "auto": "自动（优先 GPU）",
+                    "cuda": "GPU（CUDA）",
+                    "metal": "Apple GPU（Metal）",
+                    "cpu": "CPU",
+                },
+            }
         },
     )
     method: StackMethod = Field(
@@ -462,9 +473,20 @@ def merge_tiles(
             future = submit(tiles[i + 1]) if prefetch and i + 1 < len(tiles) else None
             ctx.check_cancelled()
             now = time.perf_counter()
-            used: StackDevice = "cuda"
+            used: StackDevice = merge.device
             try:
-                result, count = combine_cuda(prepared.data, method, kappa=kappa, weights=weights)
+                if merge.device == "metal":
+                    result, count = combine_metal(
+                        prepared.data,
+                        method,
+                        kappa=kappa,
+                        weights=weights,
+                        memory_budget=ctx.memory_budget,
+                    )
+                else:
+                    result, count = combine_cuda(
+                        prepared.data, method, kappa=kappa, weights=weights
+                    )
             except AccelerationUnavailableError as exc:
                 if not warned:
                     ctx.log.warning("GPU 合并不可用，此块回退 CPU", reason=str(exc))
@@ -508,6 +530,18 @@ def merge_settings(
     ctx: OpContext, n_frames: int, requested: int, device: StackDevice
 ) -> MergeSettings:
     """GPU 共用任务线程的一个 context，按主存 / 显存限制块大小；不可用沿用 CPU 分块。"""
+    device = resolve_device(device)
+    if device == "metal":
+        try:
+            free, _ = metal_memory()
+            # 统一内存同时容纳主机输入、设备统计及一个预取块；不按独立显存重复分配。
+            budget = min(ctx.memory_budget, int(free * 0.65))
+            side = int(min(512, math.sqrt(budget / n_frames / (3 * 4 * 10))) // 64 * 64)
+            if side < 64:
+                raise AccelerationUnavailableError("Metal 数组预算不足以合并一个块")
+            return MergeSettings(min(requested, side) if requested else side, 1, "metal")
+        except AccelerationUnavailableError as exc:
+            ctx.log.warning("Metal 合并不可用，改用 CPU", reason=str(exc))
     if device == "cuda":
         try:
             free, _ = cuda_memory()
@@ -617,7 +651,7 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 9  # 可配置局部择优；覆盖图记录实际帧集合
+    version: ClassVar[int] = 10  # 自动平台设备选择与可选 Metal 合并
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
         "把对齐成功的帧按全分辨率重采样到基准帧，只用天空样本逐像素合并，提高信噪比。"
@@ -697,6 +731,7 @@ class StackSkyOperator(Operator[StackParams]):
         merge = merge_settings(ctx, n, params.tile_size, params.device)
         tile = merge.tile
         ctx.metric("merge_cuda", int(merge.device == "cuda"))
+        ctx.metric("merge_metal", int(merge.device == "metal"))
         ctx.metric("merge_parallelism", merge.parallelism)
         ctx.metric("tile_size", tile)
         warp_parallel = max(1, int(ctx.memory_budget // (width * height * _WARP_BYTES_PER_PIXEL)))
@@ -750,7 +785,7 @@ class StackSkyOperator(Operator[StackParams]):
                 hot_pixels=proxies.hot_pixel_map(),
                 calibration=proxies.calibration_frames(),
             )
-            if merge.device == "cuda":
+            if merge.device != "cpu":
                 ctx.release_workers()
             ids = [f.id for f in usable]
             sky_region = mask.load() >= 0.9 if mask.has_ground else None
@@ -805,6 +840,7 @@ class StackSkyOperator(Operator[StackParams]):
                 weights=weights,
             )
             ctx.metric("cuda_tiles", sum(d == "cuda" for d in devices))
+            ctx.metric("metal_tiles", sum(d == "metal" for d in devices))
             ctx.metric("cpu_tiles", sum(d == "cpu" for d in devices))
             ctx.progress(0, 1, "保存堆栈与估计噪声", fraction=0.965)
             np.load(result_path, mmap_mode="r+").flush()

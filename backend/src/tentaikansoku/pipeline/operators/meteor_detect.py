@@ -8,16 +8,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import ClassVar, Literal
+from typing import ClassVar
 
 import cv2
 import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, Field
 
+from tentaikansoku.core.acceleration import ComputeDevice, resolve_device
 from tentaikansoku.core.align.transform import ScaledTransform, Transform, relative_transform
 from tentaikansoku.core.errors import AccelerationUnavailableError
 from tentaikansoku.core.gpu import temporal_background_cuda
+from tentaikansoku.core.metal import temporal_background_metal
 from tentaikansoku.core.meteors import (
     Classification,
     DetectParams,
@@ -65,12 +67,23 @@ _KIND_COLORS = {  # 预览图中的颜色（RGB）
 
 
 class MeteorParams(BaseModel):
-    background_device: Literal["cpu", "cuda"] = Field(
-        "cuda",
+    background_device: ComputeDevice = Field(
+        "auto",
         title="背景计算设备",
-        description="默认 cuda（试验），用 NVIDIA GPU 加速时间背景中值；cpu 可显式改用 CPU。"
-        "需要安装可选 CUDA 依赖。"
-        "设备或显存不可用时自动回退 CPU。其他识别计算仍在 CPU 上，完整步骤的收益取决于数据。",
+        description="自动：Apple Silicon 用 Metal，其他平台沿用 CUDA。"
+        "也可显式选择 CPU、CUDA 或 Metal；需安装对应可选依赖，不可用时回退 CPU。"
+        "只加速时间背景中值，其余识别仍在 CPU 上。",
+        json_schema_extra={
+            "x-ui": {
+                "widget": "select",
+                "labels": {
+                    "auto": "自动（优先 GPU）",
+                    "cuda": "GPU（CUDA）",
+                    "metal": "Apple GPU（Metal）",
+                    "cpu": "CPU",
+                },
+            }
+        },
     )
     sensitivity: float = Field(
         4.0,
@@ -158,8 +171,9 @@ def detect_frame(
     sky_path: str,
     window: int,
     params: DetectParams,
-    background_device: Literal["cpu", "cuda"] = "cuda",
+    background_device: ComputeDevice = "cuda",
     parallelism: int = 1,
+    memory_budget: int = 512 << 20,
 ) -> list[Streak]:
     """计算进程中执行：在第 ``index`` 帧**自己的坐标**中找线状目标（坐标为该帧代理像素）。
 
@@ -183,6 +197,15 @@ def detect_frame(
             )
         )
     background = None
+    background_device = resolve_device(background_device)
+    if background_device == "metal":
+        try:
+            background = temporal_background_metal(frames, index - lo, memory_budget=memory_budget)
+            workers.log_once("metal_background", "info", "Metal 时间背景已启用")
+        except AccelerationUnavailableError as exc:
+            workers.log_once(
+                "metal_fallback", "warning", "Metal 背景计算不可用，回退 CPU", reason=str(exc)
+            )
     if background_device == "cuda":
         try:
             background = temporal_background_cuda(frames, index - lo, parallelism=parallelism)
@@ -225,7 +248,7 @@ def frame_drift(
 
 class MeteorDetectOperator(Operator[MeteorParams]):
     id: ClassVar[str] = "meteor_detect"
-    version: ClassVar[int] = 5  # 短线方向不确定度、同轨迹频闪、弱宽线审核与特征复测
+    version: ClassVar[int] = 6  # 自动平台设备选择与可选 Metal 时间中值
     title: ClassVar[str] = "流星识别"
     description: ClassVar[str] = (
         "在对齐后的帧上找出流星、飞机、卫星等线状瞬态目标并分类。全部候选都不进入天空堆栈；"
@@ -303,10 +326,11 @@ class MeteorDetectOperator(Operator[MeteorParams]):
                 params=detect,
                 background_device=params.background_device,
                 parallelism=ctx.parallelism,
+                memory_budget=max(1, ctx.memory_budget // ctx.parallelism),
             )
         finally:
             sky_path.unlink(missing_ok=True)
-            if params.background_device == "cuda":
+            if params.background_device != "cpu":
                 ctx.release_workers()
 
         streaks = [s for frame_streaks in per_frame for s in frame_streaks]

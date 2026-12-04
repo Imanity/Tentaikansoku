@@ -1,0 +1,294 @@
+{
+  "date": "2026-12-04",
+  "revision": "601b10d4ef8e7b10af2044a2dafa9c2e84d654df",
+  "status": "done",
+  "error": null,
+  "elapsed_s": 992.2403271249495,
+  "sources": {
+    "count": 250,
+    "total_bytes": 10335846400,
+    "first": "DSC06751.ARW",
+    "last": "DSC07000.ARW",
+    "unchanged_size_mtime": true
+  },
+  "environment": {
+    "system": "macOS-26.5.2-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.12.8",
+    "memory_bytes": 17179869184,
+    "cpu_logical": 8,
+    "workers": 4,
+    "memory_budget_gib": 4,
+    "preset": "fixed_wide",
+    "review_policy": "never",
+    "segmentation": "auto, local model installed",
+    "process_rss_sum_peak_bytes": 4746297344,
+    "system_available_min_bytes": 3717808128,
+    "swap_used_start_bytes": 8899264512,
+    "swap_used_end_bytes": 8899264512
+  },
+  "steps": [
+    {
+      "id": "ingest",
+      "operator": "ingest",
+      "title": "导入",
+      "status": "done",
+      "duration_s": 3.6655952078290284
+    },
+    {
+      "id": "calibrate",
+      "operator": "calibrate",
+      "title": "校准",
+      "status": "done",
+      "duration_s": 0.06457137502729893
+    },
+    {
+      "id": "decode",
+      "operator": "decode",
+      "title": "解码",
+      "status": "done",
+      "duration_s": 83.10231262492016
+    },
+    {
+      "id": "analyze",
+      "operator": "analyze",
+      "title": "质量分析",
+      "status": "done",
+      "duration_s": 95.05908295884728
+    },
+    {
+      "id": "scenario",
+      "operator": "scenario",
+      "title": "场景识别",
+      "status": "done",
+      "duration_s": 0.7513787501957268
+    },
+    {
+      "id": "segment",
+      "operator": "segment",
+      "title": "天地分离",
+      "status": "done",
+      "duration_s": 6.568429500097409
+    },
+    {
+      "id": "align",
+      "operator": "align",
+      "title": "星点对齐",
+      "status": "done",
+      "duration_s": 16.801716333953664
+    },
+    {
+      "id": "meteors",
+      "operator": "meteor_detect",
+      "title": "流星识别",
+      "status": "done",
+      "duration_s": 218.66898333420977
+    },
+    {
+      "id": "stack",
+      "operator": "stack_sky",
+      "title": "天空堆栈",
+      "status": "done",
+      "duration_s": 384.07971712504514
+    },
+    {
+      "id": "ground",
+      "operator": "stack_ground",
+      "title": "地景堆栈",
+      "status": "done",
+      "duration_s": 45.048924832837656
+    },
+    {
+      "id": "compose",
+      "operator": "compose",
+      "title": "天地合成",
+      "status": "done",
+      "duration_s": 3.5659789158962667
+    },
+    {
+      "id": "gradient",
+      "operator": "gradient_remove",
+      "title": "去除背景梯度",
+      "status": "done",
+      "duration_s": 1.8480656668543816
+    },
+    {
+      "id": "stars",
+      "operator": "star_reduce",
+      "title": "缩星",
+      "status": "done",
+      "duration_s": 3.610927040921524
+    },
+    {
+      "id": "extract",
+      "operator": "meteor_extract",
+      "title": "流星提取",
+      "status": "done",
+      "duration_s": 125.77547529200092
+    },
+    {
+      "id": "paste",
+      "operator": "meteor_paste",
+      "title": "流星贴回",
+      "status": "done",
+      "duration_s": 0.8833939998876303
+    },
+    {
+      "id": "export",
+      "operator": "export",
+      "title": "导出",
+      "status": "done",
+      "duration_s": 2.4101300418842584
+    }
+  ],
+  "metrics": {
+    "ingest": {
+      "frame_count": 250.0,
+      "skipped_count": 0.0
+    },
+    "calibrate": {
+      "lens_k1": -0.005256596193430574,
+      "lens_k2": -0.001908230057204173
+    },
+    "decode": {
+      "hot_pixel_count": 320809.0
+    },
+    "analyze": {
+      "flagged_count": 12.0
+    },
+    "scenario": {
+      "scenario_confidence": 0.9,
+      "star_motion_px": 3.09879740986068
+    },
+    "segment": {
+      "ground_fraction": 0.3227153420448303,
+      "confidence": 0.9968345761299133,
+      "stroke_count": 0.0,
+      "stroke_edited_fraction": 0.0,
+      "model_used": 1.0,
+      "model_frames": 3.0,
+      "model_seconds": 3.1160064588766545,
+      "model_disagreement": 0.0258636474609375,
+      "model_cuda": 0.0
+    },
+    "align": {
+      "aligned_by_time": 177.0,
+      "local_refined_frames": 225.0,
+      "align_rms_median_px": 0.6297,
+      "focal_35mm": 14.486848047989849,
+      "k1": -0.012186993353703744,
+      "k2": -4.9812441633182264e-05,
+      "failed_count": 0.0
+    },
+    "meteors": {
+      "tracks_found": 101.0,
+      "tracked_candidates": 731.0,
+      "meteor_count": 44.0,
+      "plane_count": 178.0,
+      "satellite_count": 597.0,
+      "other_count": 390.0,
+      "candidate_count": 1209.0,
+      "meteors_outside_view": 4.0,
+      "meteor_accepted_default": 32.0
+    },
+    "stack": {
+      "rejected_segments": 1209.0,
+      "frames_outside_window": 68.0,
+      "frames_available": 182.0,
+      "frames_not_selected": 118.0,
+      "merge_cuda": 0.0,
+      "merge_parallelism": 4.0,
+      "tile_size": 512.0,
+      "progress_frames": 64.0,
+      "progress_total": 64.0,
+      "weight_min": 0.9333,
+      "weight_max": 1.0274,
+      "cuda_tiles": 0.0,
+      "cpu_tiles": 140.0,
+      "frames_stacked": 64.0,
+      "snr_gain": 2.7062269326922768
+    },
+    "ground": {
+      "frames_available": 182.0,
+      "frames_not_selected": 166.0,
+      "merge_cuda": 0.0,
+      "merge_parallelism": 4.0,
+      "tile_size": 512.0,
+      "ground_shift_max_px": 1.611207116249411,
+      "ground_shifted_frames": 4.0,
+      "cuda_tiles": 0.0,
+      "cpu_tiles": 56.0,
+      "frames_stacked": 16.0
+    },
+    "compose": {
+      "sky_frames_stacked": 64.0,
+      "fill_fraction": 0.0005927667792581473
+    },
+    "gradient": {
+      "samples_used": 405.0,
+      "samples_rejected": 21.0,
+      "gradient_amplitude": 2.022320508956909,
+      "boundary_pixels": 549772.0,
+      "boundary_refined_pixels": 501746.0
+    },
+    "stars": {
+      "star_fraction": 0.2746866809149322
+    },
+    "extract": {
+      "meteors_outside_view": 2.0,
+      "decode_requests": 139.0,
+      "unique_decode_sources": 118.0,
+      "decode_reuse": 1.0,
+      "meteors_pasted": 30.0
+    },
+    "paste": {
+      "meteors_pasted": 30.0,
+      "meteors_available": 30.0
+    }
+  },
+  "previews": [
+    "06_segment_mask.jpg",
+    "07_align_residuals.jpg",
+    "08_meteors_meteors.jpg",
+    "09_stack_corners.jpg",
+    "09_stack_coverage.jpg",
+    "09_stack_progress.jpg",
+    "09_stack_result.jpg",
+    "10_ground_ground.jpg",
+    "11_compose_corners.jpg",
+    "11_compose_horizon.jpg",
+    "11_compose_result.jpg",
+    "12_gradient_background.jpg",
+    "12_gradient_result.jpg",
+    "12_gradient_samples.jpg",
+    "13_stars_detail.jpg",
+    "13_stars_result.jpg",
+    "15_paste_result.jpg"
+  ],
+  "exports": [
+    {
+      "name": "result_linear_16bit.tif",
+      "bytes": 145568218,
+      "sha256": "c173383aa33c01695a849af15601fb4c29e2dcb5df8ca82f59a313bd8c3677e6",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint16",
+      "download_s": 0.7464989158324897
+    },
+    {
+      "name": "result.jpg",
+      "bytes": 5171123,
+      "sha256": "53b57bb23eaf6b94b39a20f53d63ac5dd2e85e4cf761c1bee2cde286f99a29f6",
+      "shape": [
+        4672,
+        7008,
+        3
+      ],
+      "dtype": "uint8",
+      "download_s": 0.09566916711628437
+    }
+  ]
+}
