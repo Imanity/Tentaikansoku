@@ -151,6 +151,9 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
     pid, root = project["id"], Path(project["path"])
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
     client.put(f"/api/projects/{pid}/review-policy", json={"policy": "never"})
+    # 此用例验证时间窗口过滤，取消数量上限以独立覆盖窗口行为。
+    for step in ("stack", "ground"):
+        client.put(f"/api/projects/{pid}/steps/{step}/params", json={"max_frames": 0})
     assert run_and_wait(client, pid, target="ingest")["status"] == "done"
     frames = client.get(f"/api/projects/{pid}/frames").json()["frames"]
     ref_id = next(f["id"] for f in frames if f["name"] == f"N_{REF:03d}.jpg")

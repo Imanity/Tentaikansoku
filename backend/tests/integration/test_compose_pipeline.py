@@ -63,7 +63,7 @@ def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
     summary = client.get(f"/api/projects/{pid}").json()
     steps = {s["id"]: s for s in summary["steps"]}
     assert {p["name"] for p in steps["segment"]["previews"]} == {"mask"}
-    # 渐进预览：每完成一帧更新一次，最后一次包含全部帧
+    # 默认只用单帧天空 / 地景；完整序列仍用于分析、对齐与流星检测。
     assert "progress" in {p["name"] for p in steps["stack"]["previews"]}
     events = client.get(f"/api/projects/{pid}/events").json()
     progress = [
@@ -71,7 +71,20 @@ def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
         for e in events
         if e["type"] == "metric" and e["payload"]["name"] == "progress_frames"
     ]
-    assert progress[-1] == N
+    assert progress[-1] == 1
+    for step in ("stack", "ground"):
+        assert (
+            client.get(f"/api/projects/{pid}/steps/{step}/params").json()["values"]["max_frames"]
+            == 1
+        )
+        assert any(
+            e["type"] == "metric"
+            and e["step"] == step
+            and e["payload"]["name"] == "frames_stacked"
+            and e["payload"]["value"] == 1
+            for e in events
+        )
+    assert client.get(f"/api/projects/{pid}/meteors").json()["frames_checked"] == N
     assert {"result", "corners", "horizon"} <= {p["name"] for p in steps["compose"]["previews"]}
 
     # 蒙版（代理分辨率）与真值比较
@@ -104,12 +117,6 @@ def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
     ground_rows = np.flatnonzero(~truth[:, 320])
     deep_ground = composed[ground_rows[-1] - 5, 300:340].mean()
     assert 0.005 < float(deep_ground) < 0.2
-    # 地景堆栈与地景真值逐像素对得上（行号、方向都正确）
-    ground = np.load(_artifact(root, steps["ground"]["cache_key"], "result.npy"), mmap_mode="r")
-    inner = cv2.erode((~truth).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
-    lum = np.asarray(ground, dtype=np.float32).mean(axis=2)
-    texture = np.nan_to_num(ground_truth(SPEC), nan=0.0)
-    assert np.corrcoef(lum[inner], texture[inner])[0, 1] > 0.9
     assert not np.isnan(np.asarray(composed)).any()
 
     # 择优数量是独立步骤参数；不影响完整流星检测，也不重算分析 / 分割 / 对齐。
@@ -173,3 +180,13 @@ def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
             and e["payload"]["value"] == N
             for e in unlimited_events
         )
+
+    # 保留多帧降噪后的精度门槛；不要求有噪声的默认单帧达到同一降噪指标。
+    unlimited_steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    ground = np.load(
+        _artifact(root, unlimited_steps["ground"]["cache_key"], "result.npy"), mmap_mode="r"
+    )
+    inner = cv2.erode((~truth).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+    lum = np.asarray(ground, dtype=np.float32).mean(axis=2)
+    texture = np.nan_to_num(ground_truth(SPEC), nan=0.0)
+    assert np.corrcoef(lum[inner], texture[inner])[0, 1] > 0.9

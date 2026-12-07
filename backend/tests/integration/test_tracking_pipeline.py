@@ -62,6 +62,8 @@ def test_tracked_sky_with_a_separate_ground_frame(client: TestClient, workspace:
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
     summary = client.put(f"/api/projects/{pid}/template", json={"template": "tracking"}).json()
     assert (summary["template"]["id"], summary["preset"]) == ("tracking", "tracking")
+    # 显式测试多帧天空，确认指定地景帧不会进入天空堆栈。
+    client.put(f"/api/projects/{pid}/steps/stack/params", json={"max_frames": 0})
     client.put(f"/api/projects/{pid}/review-policy", json={"policy": "never"})
     assert run_and_wait(client, pid, target="ingest")["status"] == "done"
     frames = client.get(f"/api/projects/{pid}/frames").json()["frames"]

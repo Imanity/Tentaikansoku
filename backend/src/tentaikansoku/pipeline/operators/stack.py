@@ -89,11 +89,12 @@ _INSPECT = 400  # 四角检查图中每格的边长（100% 裁切）
 
 class StackParams(BaseModel):
     max_frames: int = Field(
-        64,
+        1,
         ge=0,
         le=10000,
         title="最多堆栈帧数",
-        description="天空最多使用的帧数；0 表示时间窗口内全部可用帧。"
+        description="天空最多使用的帧数；默认 1，保留基准天空帧。增加数量可堆栈降噪，"
+        "但会混合不同时刻的天光；0 表示时间窗口内全部可用帧。"
         "先取基准附近最近的两倍数量候选，"
         "再按异常标记、质量、噪声与对齐误差择优，保留可用基准帧。流星识别仍使用完整序列。",
         json_schema_extra={"x-ui": {"basic": True, "widget": "number"}},
@@ -651,10 +652,10 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 10  # 自动平台设备选择与可选 Metal 合并
+    version: ClassVar[int] = 11  # 默认单帧天空，按需增加堆栈数量
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
-        "把对齐成功的帧按全分辨率重采样到基准帧，只用天空样本逐像素合并，提高信噪比。"
+        "默认使用基准天空帧；增加堆栈数量后，将对齐成功的天空样本合并以降噪。"
         "流星识别找到的流星、飞机、卫星轨迹不参与合并（流星在合成后贴回）。按内存上限分块执行。"
     )
     params_model = StackParams

@@ -94,6 +94,8 @@ def test_micro_align_sharpens_shifted_ground(client: TestClient, workspace: Path
     project = create_project(client, workspace, template=None)
     pid, root = project["id"], Path(project["path"])
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    # 此用例比较多帧微对齐后的细节，显式使用窗口内全部地景帧。
+    client.put(f"/api/projects/{pid}/steps/ground/params", json={"max_frames": 0})
     assert run_and_wait(client, pid, target="ingest")["status"] == "done"
     reference = client.get(f"/api/projects/{pid}/frames").json()["frames"][REF_INDEX]["id"]
     assert (

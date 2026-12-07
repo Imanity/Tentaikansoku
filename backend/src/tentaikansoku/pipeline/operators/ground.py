@@ -62,11 +62,13 @@ _MAX_SHIFT_FRACTION = 0.05  # 超过画宽 5% 的平移视为相机被移动，�
 
 class GroundParams(BaseModel):
     max_frames: int = Field(
-        16,
+        1,
         ge=0,
         le=10000,
         title="最多堆栈帧数",
-        description="地景最多使用的帧数；0 表示时间窗口内不限量。先在基准附近最近的两倍数量候选中，"
+        description="地景最多使用的帧数；默认 1，择优使用单张地景。增加数量可堆栈降噪，"
+        "但可能混合植物运动与光照变化；0 表示时间窗口内不限量。"
+        "先在基准附近最近的两倍数量候选中，"
         "按地景纹理、噪声、光照与运动一致性择优，不使用星点评分。指定地景帧不受时间窗口限制，"
         "但同样受此数量上限约束。设为 1 可选择单张地景。",
         json_schema_extra={"x-ui": {"basic": True, "widget": "number"}},
@@ -172,10 +174,11 @@ def _read_ground(
 
 class StackGroundOperator(Operator[GroundParams]):
     id: ClassVar[str] = "stack_ground"
-    version: ClassVar[int] = 8  # 自动平台设备选择与可选 Metal 合并
+    version: ClassVar[int] = 9  # 默认择优单帧地景，按需增加堆栈数量
     title: ClassVar[str] = "地景堆栈"
     description: ClassVar[str] = (
-        "地景静止，逐像素合并以降噪，并去除车灯等瞬时光。三脚架微动时先做平移微对齐。"
+        "默认择优使用单张地景；增加堆栈数量可降噪，并去除车灯等瞬时光。"
+        "三脚架微动时先做平移微对齐。"
         "指定了地景帧时只用它们（可与序列做亮度匹配）。只处理地平线以下的部分；没有地景时跳过。"
     )
     params_model = GroundParams

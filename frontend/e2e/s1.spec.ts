@@ -50,7 +50,10 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   await click(page.getByRole('button', { name: '选择照片文件夹' }));
   // 选择文件本身不计入点击数（NFR-01）
   const pathInput = page.getByPlaceholder('输入或粘贴路径');
+  // 等初始目录加载完成，避免根目录异步回填与输入绝对路径竞争。
+  await expect(page.getByRole('button', { name: '选择当前文件夹' })).toBeEnabled();
   await pathInput.fill(E2E.photos);
+  await expect(pathInput).toHaveValue(E2E.photos);
   await pathInput.press('Enter');
   await expect(page.getByText(`此文件夹有 ${E2E.frames} 张照片`)).toBeVisible();
   await page.getByRole('button', { name: '选择当前文件夹' }).click();
@@ -247,6 +250,7 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
     await page.getByRole('button', { name: new RegExp(`^${title}`) }).click();
     const limit = page.getByLabel('最多堆栈帧数', { exact: true });
     await expect(limit).toBeVisible();
+    await expect(limit).toHaveValue('1');
     await limit.fill(String(count));
     await expect
       .poll(async () => {
