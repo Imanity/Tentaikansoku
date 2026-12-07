@@ -99,3 +99,21 @@ jobs:
             frontend/playwright-report
             frontend/test-results
           retention-days: 7
+
+  halpha:
+    name: optional H-alpha (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra halpha
+      - run: uv run --extra halpha python -c "import astropy, tetra3"
+      - name: H-alpha synthetic and API checks
+        run: uv run --extra halpha pytest tests/unit/core/test_halpha.py tests/unit/pipeline/test_halpha.py tests/unit/pipeline/test_halpha_prototype.py tests/integration/test_halpha_api.py

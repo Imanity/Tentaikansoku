@@ -14,6 +14,15 @@ from tentaikansoku.pipeline.operators.demo import DemoGenerateOperator, DemoStac
 from tentaikansoku.pipeline.operators.export import ExportOperator
 from tentaikansoku.pipeline.operators.gradient import GradientRemoveOperator
 from tentaikansoku.pipeline.operators.ground import StackGroundOperator
+from tentaikansoku.pipeline.operators.halpha import (
+    HalphaApply,
+    HalphaCompare,
+    HalphaExport,
+    HalphaLayer,
+    HalphaProject,
+    HalphaSnapshot,
+    HalphaSolve,
+)
 from tentaikansoku.pipeline.operators.ingest import IngestOperator
 from tentaikansoku.pipeline.operators.meteor_detect import MeteorDetectOperator
 from tentaikansoku.pipeline.operators.meteor_extract import MeteorExtractOperator
@@ -28,6 +37,13 @@ from tentaikansoku.pipeline.operators.stack import StackSkyOperator
 from tentaikansoku.pipeline.operators.star_reduce import StarReduceOperator
 
 BUILTIN_OPERATORS: list[type[Operator[Any]]] = [
+    HalphaSolve,
+    HalphaProject,
+    HalphaLayer,
+    HalphaApply,
+    HalphaExport,
+    HalphaSnapshot,
+    HalphaCompare,
     IngestOperator,
     CalibrateOperator,
     DecodeOperator,

@@ -10,12 +10,14 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from tentaikansoku.core.display import stretch_params
+from tentaikansoku.core.halpha import apply_enhancement
 from tentaikansoku.core.segment import mask_rows
 from tentaikansoku.core.star_reduce import StarDomain, halo, reduce_stars
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer
-from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.operator import OpContext, Operator, get_input, get_optional_input
 from tentaikansoku.pipeline.operators.star_reduce import StarReduceOperator, StarReduceParams
 from tentaikansoku.pipeline.result_preview import (
+    PreviewHalphaInput,
     PreviewImageInput,
     PreviewMaskInput,
     PreviewMeteorsInput,
@@ -84,7 +86,7 @@ class ResultPreviewParams(BaseModel):
 
 class ResultPreviewOperator(Operator[ResultPreviewParams]):
     id: ClassVar[str] = "result_preview"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     title: ClassVar[str] = "局部草稿预览"
     description: ClassVar[str] = (
         "在所选流星中心或天空中心生成至多 768×512 的真实像素局部对比；不导出或保存正式参数。"
@@ -97,7 +99,9 @@ class ResultPreviewOperator(Operator[ResultPreviewParams]):
         "meteors": PreviewMeteorsInput,
         "draft": ResultDraftInput,
         "stats": PreviewStarStats,
+        "halpha": PreviewHalphaInput,
     }
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"halpha"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {
         "image": ImageLayer,
         "before": ImageLayer,
@@ -159,6 +163,16 @@ class ResultPreviewOperator(Operator[ResultPreviewParams]):
                 after = original + weight[..., None] * (reduced[core] - original)
             else:
                 after = original.copy()
+            halpha = get_optional_input(inputs, "halpha", PreviewHalphaInput)
+            if halpha is not None:
+                layer = halpha.resolve()
+                enhancement = np.load(layer.path(layer.file), mmap_mode="r")
+                try:
+                    after = apply_enhancement(
+                        after, enhancement[y : y + ch, x : x + cw], halpha.strength
+                    )
+                finally:
+                    enhancement._mmap.close()
             ctx.progress(1, 2, "缩星局部预览")
             for patch in meteors.patches:
                 ctx.check_cancelled()

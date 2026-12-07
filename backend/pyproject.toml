@@ -24,6 +24,10 @@ dependencies = [
 tks = "tentaikansoku.cli:main"
 
 [project.optional-dependencies]
+halpha = [
+    "astropy==8.0.3",
+    "tetra3 @ git+https://github.com/esa/tetra3.git@f9fa2eb9a32a5efc529e2d86f0b59f35b1e9028d",
+]
 cuda = ["cupy-cuda13x[ctk]>=14.2; sys_platform == 'win32' or sys_platform == 'linux'"]
 metal = ["mlx>=0.32.5,<0.33; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 ai = [
@@ -43,6 +47,9 @@ dev = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.version]
 path = "src/tentaikansoku/__init__.py"

@@ -65,6 +65,7 @@ Tentaikansoku/
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
 │   │   │   ├── background.py  # 背景梯度：网格取样、剔除亮结构、多项式 / RBF 背景模型
 │   │   │   ├── star_reduce.py # 缩星：白顶帽星点蒙版、灰度腐蚀（不低于背景面）、asinh / 线性工作域
+│   │   │   ├── halpha.py     # 外部 Hα 研究原型：绝对天球拟合、全天 CAR 采样与线性融合
 │   │   │   ├── hotpixels.py   # 热像素 / 坏点：多帧平均分数检测、去马赛克前同色中值修复
 │   │   │   ├── calibration.py # 主校准帧：合并、平场归一化、暗场热像素、CFA 域校准；暗角增益相乘
 │   │   │   ├── lens.py        # lensfun 镜头校正：查找镜头（新机身退回同画幅）、暗角增益图、畸变换算为 k1 / k2
@@ -77,25 +78,26 @@ Tentaikansoku/
 │   │   │   └── display.py  stats.py  errors.py
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers；pool（空闲回收）、resources（可用 RAM 软预算）
 │   │   │   ├── frames.py      # 帧相关产物：SourceList / GroundFramesInput（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis、ScenarioResult
-│   │   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
+│   │   │   ├── halpha.py     # 外部 Hα 结构化来源 / 区域与无强度增强层
+│   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
 │   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
 │   │   │   ├── stacking.py     # 局部择优堆栈、实际入栈帧集合与覆盖元数据
 │   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput / MeteorRefinementInput（项目输入）、MeteorLayer
-│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_extract / meteor_paste / export；result_stats / result_preview（局部草稿）；demo
+│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_extract / meteor_paste / export；result_stats / result_preview（局部草稿）；halpha（按需接入的定位 / 投影 / 增强层 / 应用 / 导出和草稿）；halpha_prototype（S7脚本）；demo
 │   │   │   ├── result_preview.py # 局部草稿的只读缓存快照输入、共享缩星统计与区域产物
 │   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
 │   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
 │   │   │   ├── models.py      # 本地模型资产：固定权重下载 / 校验、安装状态输入、有界 ONNX 会话（ADR-0013）
 │   │   │   └── templates.py   # 场景模板：fixed、tracking（由 fixed 派生，另接地景帧）、demo
-│   │   ├── services/          # 项目服务（含崩溃恢复）、帧服务（含校准帧 / 地景帧 / 场景识别 / 排除区域）、结果服务（DZI / 导出）、流星服务、预设服务（自定义预设）、缓存服务、产物读取、任务管理、事件总线、文件浏览
+│   │   ├── services/          # Hα设置 / 草稿、项目服务（含崩溃恢复）、帧服务（含校准帧 / 地景帧 / 场景识别 / 排除区域）、结果服务（DZI / 导出）、流星服务、预设服务（自定义预设）、缓存服务、产物读取、任务管理、事件总线、文件浏览
 │   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目、自定义预设（user_presets.json）
 │   │   ├── api/               # FastAPI 应用工厂、安全中间件、路由、错误映射
 │   │   ├── testing/           # 合成星场生成器（含流星 / 飞机 / 卫星等瞬态目标）、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
 │   │   ├── config.py  logs.py  cli.py
-│   ├── scripts/               # 开发 / 验收脚本（capture_acceptance.py：采集步骤预览与指标；make_synthetic_photos.py：端到端测试用的合成照片，含一颗流星）
+│   ├── scripts/               # 开发 / 验收脚本（prototype_halpha.py：独立 Hα 研究原型；capture_acceptance.py：采集步骤预览与指标；make_synthetic_photos.py：端到端测试用的合成照片，含一颗流星）
 │   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
 ├── frontend/                  # React + TypeScript Web UI（pnpm 项目）
 │   ├── scripts/gen-api.mjs    # 导出后端 OpenAPI 并生成 TS 类型
@@ -117,6 +119,7 @@ Tentaikansoku/
 
 # 后端（backend/ 下）
 uv sync                        # 安装依赖（可选 CUDA 时间背景 / 堆栈：uv sync --extra cuda）
+uv sync --extra halpha          # 可选：外部 Hα 定位 / 科学 FITS（Mac可叠加 metal / ai；Windows保留 cuda / ai）
 uv sync --extra cuda --extra ai # 可选：CUDA 时间背景 / 堆栈 + 本地天空模型运行库
 uv sync --extra metal --extra ai # Mac Apple Silicon：Metal 时间背景 / 堆栈 + 天空模型运行库
 uv run tks models install skyseg-u2net # 下载 / 校验固定版本天空模型（约 176 MB）

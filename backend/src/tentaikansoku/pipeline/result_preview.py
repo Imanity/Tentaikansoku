@@ -7,6 +7,7 @@ from typing import ClassVar
 from pydantic import Field
 
 from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer, register_artifact
+from tentaikansoku.pipeline.halpha import HalphaEnhancement
 from tentaikansoku.pipeline.meteors import MeteorLayer
 from tentaikansoku.pipeline.segmentation import SkyMask
 from tentaikansoku.storage.project_file import MeteorEdit
@@ -64,3 +65,14 @@ class PreviewRegion(Artifact):
     y: int
     width: int
     height: int
+
+
+@register_artifact
+class PreviewHalphaInput(Artifact):
+    kind: ClassVar[str] = "preview_halpha_input"
+    cache_key: str
+    layer: HalphaEnhancement
+    strength: float
+
+    def resolve(self) -> HalphaEnhancement:
+        return self.layer.model_copy().bind(self.path(self.cache_key))

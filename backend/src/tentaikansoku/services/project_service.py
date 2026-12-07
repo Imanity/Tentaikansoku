@@ -22,6 +22,7 @@ from tentaikansoku.pipeline.cache import ArtifactCache
 from tentaikansoku.pipeline.calibration import CalibrationInput
 from tentaikansoku.pipeline.frames import GroundFramesInput, SourceFile, SourceList
 from tentaikansoku.pipeline.graph import Graph, GraphError
+from tentaikansoku.pipeline.halpha import SURVEY_FILES, HalphaRegionsInput, HalphaSurveyInput
 from tentaikansoku.pipeline.meteors import MeteorRefinementInput, MeteorReviewInput
 from tentaikansoku.pipeline.models import sky_model_input
 from tentaikansoku.pipeline.observer import StepStatus
@@ -37,7 +38,7 @@ from tentaikansoku.pipeline.presets import (
 from tentaikansoku.pipeline.registry import OperatorRegistry
 from tentaikansoku.pipeline.review import ReviewPolicy, needs_review, read_review
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput
-from tentaikansoku.pipeline.templates import TEMPLATES, get_template
+from tentaikansoku.pipeline.templates import TEMPLATES, get_template, with_halpha
 from tentaikansoku.services.error_hints import error_hint
 from tentaikansoku.services.errors import ConflictError, InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
@@ -271,9 +272,15 @@ class ProjectService:
     # ---------------------------------------------------------------- 管线与参数
     def graph(self, project: OpenProject) -> Graph:
         try:
+            enabled = project.file.halpha.active and project.file.template in ("fixed", "tracking")
+            template = get_template(project.file.template)
+            overrides = merge_params(preset_params(project.file), project.file.params)
+            if enabled:
+                template = with_halpha(template)
+                overrides["ha_apply"] = {"strength": project.file.halpha.strength}
             return Graph.build(
-                get_template(project.file.template),
-                merge_params(preset_params(project.file), project.file.params),
+                template,
+                overrides,
                 self._registry,
                 project_inputs=project_inputs(project.file, self._models_dir),
             )
@@ -306,6 +313,14 @@ class ProjectService:
         defaults = op.parse_params(preset_values).model_dump(mode="json")
         dumped = params.model_dump(mode="json")
         overrides = {k: v for k, v in dumped.items() if defaults.get(k) != v}
+        if step_id == "ha_apply":
+            with project.lock:
+                project.file.halpha = project.file.halpha.model_copy(
+                    update={"strength": dumped["strength"]}
+                )
+                project.file.params.pop(step_id, None)
+                project.file.save(project.layout.project_file)
+            return StepParams(step=step_id, operator=op.id, values=dumped, overrides=overrides)
         with project.lock:
             if overrides:
                 project.file.params[step_id] = overrides
@@ -579,7 +594,22 @@ def project_inputs(
         flats=[SourceFile(**e.model_dump()) for e in cal.flats],
         biases=[SourceFile(**e.model_dump()) for e in cal.biases],
     )
+    survey_files = []
+    if project_file.halpha.directory and project_file.halpha.active:
+        for name in SURVEY_FILES:
+            path = Path(project_file.halpha.directory) / name
+            try:
+                stat = path.stat()
+                survey_files.append(
+                    SourceFile(path=str(path), size=stat.st_size, mtime_ns=stat.st_mtime_ns)
+                )
+            except OSError:
+                survey_files.append(SourceFile(path=str(path), size=0, mtime_ns=0))
     return {
+        "halpha_survey": HalphaSurveyInput(files=survey_files),
+        "halpha_regions": HalphaRegionsInput(
+            clear_above=project_file.halpha.clear_above, strokes=project_file.halpha.exclusions
+        ),
         "sources": sources,
         "sky_model": sky_model_input(models_dir),
         "calibration": calibration,

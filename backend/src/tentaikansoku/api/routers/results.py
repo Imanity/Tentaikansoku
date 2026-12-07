@@ -10,7 +10,13 @@ from fastapi.responses import FileResponse, Response
 from tentaikansoku.api.errors import ERROR_RESPONSES
 from tentaikansoku.api.schemas import ResultPreviewRequest
 from tentaikansoku.api.state import State
+from tentaikansoku.services.halpha_service import (
+    HalphaInfo,
+    HalphaPreviewInfo,
+    HalphaPreviewRequest,
+)
 from tentaikansoku.services.models import ResultPreviewInfo, ResultPreviewJob, ResultsInfo
+from tentaikansoku.storage.project_file import HalphaSettings
 
 router = APIRouter(prefix="/projects", tags=["results"], responses=ERROR_RESPONSES)
 
@@ -78,3 +84,25 @@ def get_tile(
 def download_export(project_id: str, key: CacheKey, name: FileName, state: State) -> FileResponse:
     path = state.results.export_file(state.projects.get(project_id), key, name)
     return FileResponse(path, filename=name, headers=_IMMUTABLE)
+
+
+@router.get("/{project_id}/inputs/halpha", operation_id="getHalpha")
+def get_halpha(project_id: str, state: State) -> HalphaInfo:
+    return state.halpha.info(state.projects.get(project_id))
+
+
+@router.put("/{project_id}/inputs/halpha", operation_id="setHalpha")
+def set_halpha(project_id: str, body: HalphaSettings, state: State) -> HalphaInfo:
+    return state.halpha.save(state.projects.get(project_id), body)
+
+
+@router.post("/{project_id}/halpha-previews", status_code=202, operation_id="createHalphaPreview")
+def create_halpha_preview(
+    project_id: str, body: HalphaPreviewRequest, state: State
+) -> ResultPreviewJob:
+    return state.halpha.preview(state.projects.get(project_id), body)
+
+
+@router.get("/{project_id}/halpha-previews/{key}", operation_id="getHalphaPreview")
+def get_halpha_preview(project_id: str, key: CacheKey, state: State) -> HalphaPreviewInfo:
+    return state.halpha.preview_info(state.projects.get(project_id), key)

@@ -76,7 +76,7 @@ export function ResultDraftPreview({ projectId, request, disabled }: Props) {
         opened={opened}
         onClose={close}
         title={t('refine.preview.title')}
-        size="min(1000px, 95vw)"
+        size={1000}
         withCloseButton={!create.isPending}
         closeOnEscape={!create.isPending}
         closeOnClickOutside={false}

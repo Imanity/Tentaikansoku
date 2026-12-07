@@ -281,7 +281,7 @@ class StarsInfo(BaseModel):
 
 
 # ---------------------------------------------------------------- 结果（M2）
-ResultLayerName = Literal["compose", "sky", "ground"]
+ResultLayerName = Literal["compose", "sky", "ground", "halpha"]
 
 
 class ResultImage(BaseModel):

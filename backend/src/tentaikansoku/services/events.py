@@ -72,6 +72,7 @@ class PreviewReadyPayload(BaseModel):
 
 
 UserInputKind = Literal[
+    "halpha",
     "sources",
     "selection",
     "mask_strokes",

@@ -6,6 +6,8 @@ import { useEventStore } from '@/stores/eventStore';
 import { api, ApiError, unwrap } from './client';
 import { withToken } from './token';
 import type {
+  HalphaSettings,
+  HalphaPreviewRequest,
   CacheScope,
   ExclusionStroke,
   FrameList,
@@ -356,6 +358,7 @@ export function useSetStepParams(projectId: string, step: string) {
       ),
     onSuccess: (params) => {
       qc.setQueryData(queryKeys.stepParams(projectId, step), params);
+      if (step === 'ha_apply') void qc.invalidateQueries({ queryKey: ['halpha', projectId] });
       void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
       void qc.invalidateQueries({ queryKey: queryKeys.results(projectId) });
     },
@@ -771,4 +774,59 @@ export function applySelection(list: FrameList, selection: FrameSelectionInfo): 
     selection,
     frames: list.frames.map((f) => ({ ...f, excluded: excluded.has(f.id) })),
   };
+}
+
+export function useHalpha(projectId: string) {
+  return useQuery({
+    queryKey: ['halpha', projectId],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/inputs/halpha', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+  });
+}
+
+export function useSetHalpha(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: HalphaSettings) =>
+      unwrap(
+        api.PUT('/api/projects/{project_id}/inputs/halpha', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: (data) => {
+      qc.setQueryData(['halpha', projectId], data);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.results(projectId) });
+    },
+  });
+}
+
+export function useCreateHalphaPreview(projectId: string) {
+  return useMutation({
+    mutationFn: (body: HalphaPreviewRequest) =>
+      unwrap(
+        api.POST('/api/projects/{project_id}/halpha-previews', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+  });
+}
+
+export function useHalphaPreviewInfo(projectId: string, key: string | null) {
+  return useQuery({
+    queryKey: ['halphaPreview', projectId, key],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/halpha-previews/{key}', {
+          params: { path: { project_id: projectId, key: key ?? '' } },
+        }),
+      ),
+    enabled: key !== null,
+  });
 }

@@ -60,3 +60,7 @@ export type ProjectEvent =
   | Schemas['MetricEvent']
   | Schemas['PreviewReadyEvent']
   | Schemas['UserInputEvent'];
+
+export type HalphaSettings = Schemas['HalphaSettings'];
+export type HalphaInfo = Schemas['HalphaInfo'];
+export type HalphaPreviewRequest = Schemas['HalphaPreviewRequest'];

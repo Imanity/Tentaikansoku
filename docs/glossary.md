@@ -106,3 +106,13 @@
 | FITS | Flexible Image Transport System | 天文图像格式；按线性数据导入，单通道 + `BAYERPAT` 时去马赛克 |
 | 审核检查点 | review checkpoint | 低置信度时请求用户确认的暂停点（`needs_review`） |
 | DZI | Deep Zoom Image | 大图金字塔瓦片格式，供 OpenSeadragon 使用 |
+
+## 外部观测融合（POST-11）
+
+| 术语 | 英文 | 含义 |
+|---|---|---|
+| 氢阿尔法 / Hα | hydrogen alpha | 约656.3nm的氢发射谱线；外部巡天层是另一套观测，不等同于本次照片实际记录的信号 |
+| 天球解算 | plate solving | 将图像中的恒星与星表匹配，确定照片到绝对天球坐标的映射 |
+| 世界坐标系统 | WCS | FITS 中描述像素到天球经纬度的参考位置、尺度和投影的约定 |
+| 瑞利 | Rayleigh, R | 弥漫线发射的面亮度单位；1 R = 10⁶/(4π) photons·s⁻¹·cm⁻²·sr⁻¹ |
+| 等经纬投影 | CAR | 按经纬度规则采样的全天投影；经度接缝环绕，纬度边界不环绕 |

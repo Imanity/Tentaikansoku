@@ -60,3 +60,6 @@ export function isDirty<S>(draft: readonly S[] | null, saved: readonly S[]): boo
 export function visibleStrokes<S>(draft: readonly S[] | null, saved: readonly S[]): readonly S[] {
   return draft ?? saved;
 }
+
+/** 外部 Hα 的云区 / 排除区域；与梯度取样排除笔迹分开。 */
+export const useHalphaEditStore = createStrokeEditStore<ExclusionStrokeLabel>('exclude');

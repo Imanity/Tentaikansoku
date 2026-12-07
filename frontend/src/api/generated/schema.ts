@@ -823,6 +823,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/inputs/halpha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Halpha */
+        get: operations["getHalpha"];
+        /** Set Halpha */
+        put: operations["setHalpha"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/halpha-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Halpha Preview */
+        post: operations["createHalphaPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/halpha-previews/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Halpha Preview */
+        get: operations["getHalphaPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/cache": {
         parameters: {
             query?: never;
@@ -1276,6 +1328,83 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HalphaInfo */
+        HalphaInfo: {
+            settings: components["schemas"]["HalphaSettings"];
+            /** Available */
+            available: boolean;
+            /** Ready */
+            ready: boolean;
+            /**
+             * Source
+             * @default Finkbeiner v1.1 · WHAM / VTSS / SHASSA · 6′
+             */
+            source?: string;
+            /**
+             * Source Url
+             * @default https://lambda.gsfc.nasa.gov/product/foreground/fg_halpha_info.html
+             */
+            source_url?: string;
+            /**
+             * License Url
+             * @default https://amundsen.swarthmore.edu/ack.html
+             */
+            license_url?: string;
+            /**
+             * Fresh
+             * @default false
+             */
+            fresh?: boolean;
+            /** Matches */
+            matches?: number | null;
+            /** Validation Rms Px */
+            validation_rms_px?: number | null;
+            /** Validation P95 Px */
+            validation_p95_px?: number | null;
+            /** Source Hashes */
+            source_hashes?: {
+                [key: string]: string;
+            };
+        };
+        /** HalphaPreviewInfo */
+        HalphaPreviewInfo: {
+            /** Before Url */
+            before_url: string;
+            /** Result Url */
+            result_url: string;
+        };
+        /** HalphaPreviewRequest */
+        HalphaPreviewRequest: {
+            settings: components["schemas"]["HalphaSettings"];
+            /** Expected Key */
+            expected_key: string;
+        };
+        /**
+         * HalphaSettings
+         * @description 外部观测融合设置；默认关闭，旧项目保持原处理图。
+         */
+        HalphaSettings: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled?: boolean;
+            /**
+             * Strength
+             * @default 0.35
+             */
+            strength?: number;
+            /** Directory */
+            directory?: string | null;
+            /**
+             * Clear Above
+             * @description 画面上部允许增强的高度比例
+             * @default 0.65
+             */
+            clear_above?: number;
+            /** Exclusions */
+            exclusions?: components["schemas"]["ExclusionStroke"][];
         };
         /** Health */
         Health: {
@@ -1881,7 +2010,7 @@ export interface components {
              * @description compose 合成结果 / sky 天空堆栈 / ground 地景堆栈
              * @enum {string}
              */
-            layer: "compose" | "sky" | "ground";
+            layer: "compose" | "sky" | "ground" | "halpha";
             /** Key */
             key: string;
             /** Width */
@@ -2420,7 +2549,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "meteor_refinement" | "calibration" | "ground_frames" | "template";
+            kind: "halpha" | "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "meteor_refinement" | "calibration" | "ground_frames" | "template";
             /** Summary */
             summary?: {
                 [key: string]: unknown;
@@ -5276,6 +5405,247 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": unknown;
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getHalpha: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HalphaInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setHalpha: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HalphaSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HalphaInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    createHalphaPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HalphaPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultPreviewJob"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getHalphaPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HalphaPreviewInfo"];
                 };
             };
             /** @description 请求不合法 */

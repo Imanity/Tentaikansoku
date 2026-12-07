@@ -23,7 +23,7 @@ from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
 TiffMode = Literal["linear", "stretched"]
 
 
-ExportFormat = Literal["tiff16", "jpeg", "png16", "layer_tiff16"]
+ExportFormat = Literal["tiff16", "jpeg", "png16", "layer_tiff16", "metadata"]
 
 
 class ExportedFile(BaseModel):

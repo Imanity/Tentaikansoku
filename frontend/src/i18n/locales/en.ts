@@ -1,6 +1,37 @@
 import type { Messages } from './zh-CN';
 
 const en: Messages = {
+  halpha: {
+    back: 'Back to settings',
+    close: 'Back to result',
+    title: 'External Hα',
+    hint: 'Blend an external survey to enhance extended emission nebulae. Foreground and meteors are preserved.',
+    dependencies: 'Install optional halpha components before enabling this layer.',
+    enabled: 'Enable external Hα',
+    strength: 'Hα strength',
+    clearAbove: 'Enhance upper image only',
+    clearHint: 'Feather the lower edge; paint exclusions over clouds and unwanted areas.',
+    selectSource: 'Select survey directory',
+    changeSource: 'Change survey directory',
+    sourceSelected: 'Local survey directory selected',
+    source: 'Finkbeiner all-sky Hα v1.1',
+    sourceHint:
+      'Use the CAR intensity, error and mask FITS. Files are read locally; photos are not uploaded.',
+    license: 'Data use and acknowledgments',
+    quality: '{{count}} stars · holdout RMS {{rms}}px / P95 {{p95}}px',
+    paint: 'Paint cloud exclusions',
+    strokeCount: '{{count}} exclusion strokes',
+    preview: 'Preview Hα base image',
+    previewHint:
+      'Preview does not save settings. Final composition preserves the saved meteor layer.',
+    running: 'Solving the sky and preparing an Hα draft…',
+    before: 'Without external Hα',
+    after: 'Hα draft',
+    compare: 'Hα comparison',
+    apply: 'Apply and update result',
+    exportSource: 'Download source record',
+    exportLayer: 'Download Hα enhancement TIFF',
+  },
   app: {
     title: 'Tentaikansoku',
     subtitle: 'Wide-field astro & nightscape processing',
@@ -399,6 +430,7 @@ const en: Messages = {
   result: {
     title: 'Stack result',
     layers: {
+      halpha: 'Hα',
       compose: 'Composite',
       sky: 'Sky',
       ground: 'Ground',
@@ -466,6 +498,9 @@ const en: Messages = {
     error: 'Error',
   },
   errors: {
+    halpha_unavailable: 'This template does not support external Hα',
+    halpha_dependencies: 'Install the optional halpha components first',
+    halpha_source: 'Select a directory containing the three supported CAR Hα FITS files',
     result_preview_unavailable:
       'The saved result is outdated or unavailable. Update the result before previewing a draft.',
     network: 'Cannot reach the backend service',

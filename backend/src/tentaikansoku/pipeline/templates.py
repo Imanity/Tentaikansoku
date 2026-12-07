@@ -183,3 +183,53 @@ def get_template(template_id: str) -> PipelineTemplate:
         return TEMPLATES[template_id]
     except KeyError:
         raise KeyError(f"未知模板：{template_id}") from None
+
+
+def with_halpha(template: PipelineTemplate) -> PipelineTemplate:
+    """启用外部观测时才扩展图，关闭的旧项目保持原有缓存身份。"""
+    extra = [
+        StepSpec(
+            id="ha_solve",
+            operator="halpha_solve",
+            inputs={
+                "analysis": "analyze.analysis",
+                "transforms": "align.transforms",
+                "mask": "segment.mask",
+            },
+        ),
+        StepSpec(
+            id="ha_project",
+            operator="halpha_project",
+            inputs={"survey": "project.halpha_survey", "solution": "ha_solve.solution"},
+        ),
+        StepSpec(
+            id="ha_layer",
+            operator="halpha_layer",
+            inputs={
+                "image": "gradient.image",
+                "mask": "segment.mask",
+                "projection": "ha_project.projection",
+                "solution": "ha_solve.solution",
+                "regions": "project.halpha_regions",
+            },
+        ),
+        StepSpec(
+            id="ha_apply",
+            operator="halpha_apply",
+            inputs={"image": "stars.image", "enhancement": "ha_layer.enhancement"},
+        ),
+    ]
+    steps = []
+    for step in template.steps:
+        if step.operator == "meteor_paste":
+            steps.extend(extra)
+            step = step.model_copy(update={"inputs": {**step.inputs, "image": "ha_apply.image"}})
+        if step.operator == "export":
+            step = step.model_copy(
+                update={
+                    "operator": "halpha_export",
+                    "inputs": {**step.inputs, "halpha": "ha_apply.layer"},
+                }
+            )
+        steps.append(step)
+    return template.model_copy(update={"steps": steps})

@@ -28,6 +28,7 @@ import { useEventStore } from '@/stores/eventStore';
 
 import { CompareLayer } from './CompareLayer';
 import { MeteorRefinementEditor } from './MeteorRefinementEditor';
+import { HalphaEditor } from './HalphaEditor';
 
 interface ResultViewProps {
   projectId: string;
@@ -43,11 +44,11 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
   const apiRef = useRef<ViewerApi | null>(null);
   const [layerName, setLayerName] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<'meteors' | 'halpha' | null>(null);
   const layers = results.data?.layers ?? [];
   const exportsFresh = results.data?.exports_fresh ?? false;
   const image = layers.find((l) => l.layer === layerName) ?? results.data?.image;
-  const exports = results.data?.exports ?? [];
+  const exports = (results.data?.exports ?? []).filter((file) => !file.name.startsWith('halpha_'));
   const reference = frames.data?.frames.find((f) => f.id === frames.data?.aligned_reference);
   const beforeUrl = reference?.view_url ? withToken(reference.view_url) : null;
 
@@ -123,7 +124,7 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
             <SegmentedControl
               size="xs"
               value={image.layer}
-              disabled={editing}
+              disabled={editing !== null}
               onChange={(v) => {
                 setLayerName(v);
                 (document.activeElement as HTMLElement | null)?.blur();
@@ -146,8 +147,13 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
         </Group>
         <Group gap={4} wrap="nowrap">
           {image.layer === 'compose' && !editing && results.data?.meteors_fresh && (
-            <Button size="compact-xs" variant="light" onClick={() => setEditing(true)}>
+            <Button size="compact-xs" variant="light" onClick={() => setEditing('meteors')}>
               {t('refine.title')}
+            </Button>
+          )}
+          {image.layer === 'compose' && !editing && (
+            <Button size="compact-xs" variant="light" onClick={() => setEditing('halpha')}>
+              {t('halpha.title')}
             </Button>
           )}
           <Tooltip label={t('frame.zoomOut')}>
@@ -183,7 +189,7 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
               onClick={() => setCompare(!compare)}
               aria-label={t('result.compare')}
               aria-pressed={compare}
-              disabled={!beforeUrl || editing}
+              disabled={!beforeUrl || editing !== null}
             >
               <IconArrowsLeftRight size={18} />
             </ActionIcon>
@@ -206,15 +212,23 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
         </Group>
       </Group>
       <div style={{ flex: 1, minHeight: 0 }}>
-        {editing && image.layer === 'compose' && results.data ? (
+        {editing === 'meteors' && image.layer === 'compose' && results.data ? (
           <MeteorRefinementEditor
             projectId={projectId}
             results={results.data}
-            onClose={() => setEditing(false)}
+            onClose={() => setEditing(null)}
             onLocate={(m) => apiRef.current?.focusRegion(m)}
           >
             {viewer}
           </MeteorRefinementEditor>
+        ) : editing === 'halpha' && image.layer === 'compose' && results.data ? (
+          <HalphaEditor
+            projectId={projectId}
+            results={results.data}
+            onClose={() => setEditing(null)}
+          >
+            {viewer}
+          </HalphaEditor>
         ) : (
           viewer()
         )}

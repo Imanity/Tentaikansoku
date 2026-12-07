@@ -105,6 +105,21 @@ class ExclusionStroke(_BrushStroke):
     )
 
 
+class HalphaSettings(BaseModel):
+    """外部观测融合设置；默认关闭，旧项目保持原处理图。"""
+
+    enabled: bool = False
+    strength: float = Field(0.35, ge=0, le=1)
+    directory: str | None = Field(None, max_length=4096)
+    clear_above: float = Field(0.65, ge=0, le=1, description="画面上部允许增强的高度比例")
+    exclusions: list[ExclusionStroke] = Field(default_factory=list, max_length=MAX_STROKES)
+
+    @property
+    def active(self) -> bool:
+        """没有强度或作用范围时沿用原始处理图。"""
+        return self.enabled and self.strength > 0 and self.clear_above > 0
+
+
 class ProjectFile(BaseModel):
     format_version: int = FORMAT_VERSION
     workflow_version: int = Field(2, description="工作流默认策略版本；旧智能策略升级为逐步审核")
@@ -159,6 +174,8 @@ class ProjectFile(BaseModel):
         max_length=MAX_STROKES,
         description="背景梯度去除的排除区域笔刷（按绘制顺序）",
     )
+
+    halpha: HalphaSettings = Field(default_factory=HalphaSettings)
 
     def save(self, path: Path) -> None:
         """原子写入：先写临时文件再替换。"""

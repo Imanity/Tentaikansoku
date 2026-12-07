@@ -3827,6 +3827,322 @@
         }
       }
     },
+    "/api/projects/{project_id}/inputs/halpha": {
+      "get": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Get Halpha",
+        "operationId": "getHalpha",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HalphaInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Set Halpha",
+        "operationId": "setHalpha",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HalphaSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HalphaInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/halpha-previews": {
+      "post": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Create Halpha Preview",
+        "operationId": "createHalphaPreview",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HalphaPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultPreviewJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/halpha-previews/{key}": {
+      "get": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Get Halpha Preview",
+        "operationId": "getHalphaPreview",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HalphaPreviewInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/cache": {
       "get": {
         "tags": [
@@ -5333,6 +5649,171 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HalphaInfo": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/HalphaSettings"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "Finkbeiner v1.1 · WHAM / VTSS / SHASSA · 6′"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url",
+            "default": "https://lambda.gsfc.nasa.gov/product/foreground/fg_halpha_info.html"
+          },
+          "license_url": {
+            "type": "string",
+            "title": "License Url",
+            "default": "https://amundsen.swarthmore.edu/ack.html"
+          },
+          "fresh": {
+            "type": "boolean",
+            "title": "Fresh",
+            "default": false
+          },
+          "matches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches"
+          },
+          "validation_rms_px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation Rms Px"
+          },
+          "validation_p95_px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation P95 Px"
+          },
+          "source_hashes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Source Hashes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "available",
+          "ready"
+        ],
+        "title": "HalphaInfo"
+      },
+      "HalphaPreviewInfo": {
+        "properties": {
+          "before_url": {
+            "type": "string",
+            "title": "Before Url"
+          },
+          "result_url": {
+            "type": "string",
+            "title": "Result Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "before_url",
+          "result_url"
+        ],
+        "title": "HalphaPreviewInfo"
+      },
+      "HalphaPreviewRequest": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/HalphaSettings"
+          },
+          "expected_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Expected Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "expected_key"
+        ],
+        "title": "HalphaPreviewRequest"
+      },
+      "HalphaSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "strength": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Strength",
+            "default": 0.35
+          },
+          "directory": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directory"
+          },
+          "clear_above": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Clear Above",
+            "description": "画面上部允许增强的高度比例",
+            "default": 0.65
+          },
+          "exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionStroke"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Exclusions"
+          }
+        },
+        "type": "object",
+        "title": "HalphaSettings",
+        "description": "外部观测融合设置；默认关闭，旧项目保持原处理图。"
+      },
       "Health": {
         "properties": {
           "status": {
@@ -6622,7 +7103,8 @@
             "enum": [
               "compose",
               "sky",
-              "ground"
+              "ground",
+              "halpha"
             ],
             "title": "Layer",
             "description": "compose 合成结果 / sky 天空堆栈 / ground 地景堆栈"
@@ -7811,6 +8293,7 @@
           "kind": {
             "type": "string",
             "enum": [
+              "halpha",
               "sources",
               "selection",
               "mask_strokes",

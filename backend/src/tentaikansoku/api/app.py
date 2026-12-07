@@ -33,6 +33,7 @@ from tentaikansoku.services.artifact_reader import ArtifactReader
 from tentaikansoku.services.cache_service import CacheService
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.frame_service import FrameService
+from tentaikansoku.services.halpha_service import HalphaService
 from tentaikansoku.services.job_manager import JobManager
 from tentaikansoku.services.meteor_service import MeteorService
 from tentaikansoku.services.preset_service import PresetService
@@ -85,6 +86,7 @@ def create_app(
         jobs=job_manager,
         frames=FrameService(reader, bus, project_service),
         results=ResultService(reader, job_manager),
+        halpha=HalphaService(project_service, job_manager, reader, bus),
         meteors=MeteorService(reader, bus, project_service),
         presets=PresetService(project_service),
         cache=CacheService(project_service, job_manager),

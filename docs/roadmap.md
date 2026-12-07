@@ -241,6 +241,12 @@ M0 工程骨架 ─▶ M1 导入与浏览 ─▶ M2 对齐与天空堆栈 ─▶
 
 选帧分档、噪声 / 细节和接缝共同拉伸对照见[择优堆栈回归](acceptance/stack-selection-2026-12-03.md)：默认 64 / 16 两步合计 162.52s（4 进程 / 4GiB、复用上游缓存，非全流程），64 帧局部噪声估计比旧 212 帧约高 7%。
 
+### 外部 Hα 扩展（2026-12-05）
+
+- [x] 🔬 Spike S7 / POST-11：隔离 Operator + JobManager，离线多视场解算 / 留出验证、FITS 科学层投影、保护式融合、原流星图层贴回及全尺寸导出；[ADR-0020](architecture/adr/0020-external-halpha-prototype.md)、[实拍原型报告](acceptance/halpha-2026-12-05.md)。
+- [x] POST-11 首版：结果页开关 / 强度 / 来源、独立云区排除笔刷、代理草稿与显式应用、无强度缓存、原像素精修一致、增强层 / 来源导出、关闭恢复；[ADR-0021](architecture/adr/0021-optional-halpha-result-layer.md)、[结果页验收](acceptance/halpha-result-2026-12-05.md)。
+- [ ] POST-11 扩展：独立多场景 / 多焦段 / 角落与Windows实拍；高分辨率数据和联网 / 商业分发策略。可选组件跨平台CI已配置，运行结果见[Actions](https://github.com/Imanity/Tentaikansoku/actions/workflows/ci.yml)。
+
 ## M6 全景
 
 - [ ] 🔬 Spike S5：天地分别拼接原型
@@ -281,3 +287,5 @@ M0 工程骨架 ─▶ M1 导入与浏览 ─▶ M2 对齐与天空堆栈 ─▶
 | 2026-11-29 | M0 完成（CI 待首次运行）；演示算子由 `demo_sleep` 改为 `demo_generate` / `demo_stack`，以便同时验证预览与指标 |
 | 2026-12-02 | M3–M5 维护：导入手动开始、四个默认审核点、流星 CPU 性能与阶段进度；提供可选 CUDA 时间中值，更新 NFR-01 验收口径 |
 | 2026-12-03 | 按用户确认的评估顺序推进：先完成 PRE-07 / VIS-08 交互，再进行择优堆栈与 POST-01 接缝定位，随后结果精修和 M6 原型 |
+| 2026-12-05 | 用户要求推进外部 Hα，作为 M5 扩展先完成 S7 研究原型，不改变当前正式 16 步模板，也不视为完整 POST-11 已交付 |
+| 2026-12-05 | POST-11接入结果页首版，默认关闭且恢复原16步缓存；启用按需扩展4步，保留原精修；多场景 / Windows实拍和素材分发继续待补 |

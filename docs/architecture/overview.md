@@ -108,6 +108,8 @@ class AlignOperator(Operator[AlignParams]):
 
 `OpContext.scale ∈ {proxy, full}`，参与缓存键。交互预览在 `proxy` 级跑一遍下游链路（≤ 1 秒目标），用户确认或导出时在 `full` 级后台渲染。
 
+POST-11 首版按 [ADR-0021](adr/0021-optional-halpha-result-layer.md)动态扩展 fixed / tracking 的结果后处理图：只有启用且强度>0才插入定位 / 科学投影 / 无强度增强层 / 应用，关闭图保持原缓存身份。来源文件、晴空范围、排除笔迹和强度是结构化持久化输入；源文件只读引用。天文库延迟加载，CUDA / Metal 主路径不变。Hα 全图草稿是独立代理快照，已有真实像素局部精修复用正式无强度增强层；导出另附来源 JSON 与增强层 TIFF。
+
 ### 3.5 步骤状态
 
 `idle → queued → running → done | cached | needs_review | failed | cancelled`，参数变动后 `→ stale`。

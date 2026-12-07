@@ -12,6 +12,7 @@ from tentaikansoku.config import Settings
 from tentaikansoku.services.cache_service import CacheService
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.frame_service import FrameService
+from tentaikansoku.services.halpha_service import HalphaService
 from tentaikansoku.services.job_manager import JobManager
 from tentaikansoku.services.meteor_service import MeteorService
 from tentaikansoku.services.models import ProjectSummary
@@ -29,6 +30,7 @@ class AppState:
     jobs: JobManager
     frames: FrameService
     results: ResultService
+    halpha: HalphaService
     meteors: MeteorService
     presets: PresetService
     cache: CacheService

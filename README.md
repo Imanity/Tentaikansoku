@@ -5,7 +5,7 @@
 - 📷 **导入**：主流相机 RAW（CR2/CR3、NEF、ARW、RAF、ORF、RW2、PEF、DNG）及 TIFF/JPEG/PNG/FITS
 - 🌌 **预处理**：帧质量分析、天空/地景自动分离、流星识别与审核
 - ✨ **堆栈**：自动选基准帧、广角畸变感知的星点对齐、天空与地景分别堆栈
-- 🎨 **后处理**：天地重新合成、流星贴回、缩星、去梯度
+- 🎨 **后处理**：天地重新合成、流星贴回、缩星、去梯度、可选外部 Hα 观测融合
 - 🗺️ **全景**：面板分组、多种拼接模式与投影
 - 👀 **全程可视化**：管线状态、进度、实时日志、中间结果叠加显示
 - 🤖 **为 AI 介入设计**：所有能力均可经由带 schema 的 API 调用
@@ -13,6 +13,21 @@
 ## 状态
 
 🚧 **M5 主体完成，AI 天空分割已接入**：支持固定机位 / 赤道仪跟踪、整夜流星识别与贴回、天地分别堆栈和后处理。添加照片后由用户点击「开始处理」，默认依次审核帧与场景、蒙版、对齐和流星，再合成导出。全景与其他 AI 能力后续推进。进度见 [docs/progress.md](docs/progress.md)。
+
+## 外部 Hα 观测增强（可选）
+
+已完成固定机位 / 跟踪项目后，在「堆栈结果 → 外部 Hα」中选择本地巡天目录，设置强度 / 上部晴空范围，并用画笔排除云雾。先预览草稿，再点「应用并更新成片」。关闭、强度或范围为0时恢复原处理图与缓存；调强度不重算定位、投影或 RAW 堆栈。流星与缩星精修可继续使用。
+
+天文组件单独安装，启动时也须保留相应 extra；例如 Apple Silicon：
+
+```sh
+cd backend
+uv sync --locked --extra ai --extra metal --extra halpha
+TKS_DEV=1 uv run --extra ai --extra metal --extra halpha tks serve
+# Windows 的原 CUDA 配置可继续使用 --extra cuda --extra ai，另加 --extra halpha。
+```
+
+从 [NASA LAMBDA 下载页](https://lambda.gsfc.nasa.gov/product/foreground/fg_halpha_get.html)保存 **CAR** 的 `Halpha_map.fits`、`Halpha_error.fits`、`Halpha_mask.fits` 到同一个目录。首版核对固定版本 SHA256，不接受仅同名的其他图。6′ 数据用于大尺度发射结构增强，效果属于「RGB + 外部观测」合成；软件不自动下载或分发素材，来源 / 校验记录随导出提供。[使用说明与致谢](https://amundsen.swarthmore.edu/ack.html)中的商业限制仍需遵守。验证与限制见[结果页报告](docs/acceptance/halpha-result-2026-12-05.md)。
 
 ## 文档
 

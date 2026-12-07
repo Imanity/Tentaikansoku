@@ -13,11 +13,13 @@ from tentaikansoku.core.display import stretch_params
 from tentaikansoku.core.tiles import dzi_xml, pyramid_tiles
 from tentaikansoku.pipeline.artifacts import ImageLayer
 from tentaikansoku.pipeline.graph import Graph, PipelineTemplate, StepSpec
+from tentaikansoku.pipeline.halpha import HalphaEnhancement
 from tentaikansoku.pipeline.meteors import MeteorLayer
 from tentaikansoku.pipeline.operators.export import ExportFiles
 from tentaikansoku.pipeline.operators.star_reduce import StarReduceParams
 from tentaikansoku.pipeline.registry import build_default_registry
 from tentaikansoku.pipeline.result_preview import (
+    PreviewHalphaInput,
     PreviewImageInput,
     PreviewMaskInput,
     PreviewMeteorsInput,
@@ -65,6 +67,7 @@ class ResultService:
             ("compose", "meteor_paste"),
             ("sky", "stack_sky"),
             ("ground", "stack_ground"),
+            ("halpha", "halpha_layer"),
         ):
             image = snap.resolve(operator_id, "image")
             if layer_name == "compose" and image.artifact is None:  # 没有流星贴回步骤的模板
@@ -91,6 +94,8 @@ class ResultService:
                 for p in extracted.artifact.patches
             ]
         exports = snap.resolve("export", "files")
+        if exports.artifact is None:
+            exports = snap.resolve("halpha_export", "files")
         if isinstance(exports.artifact, ExportFiles) and exports.key is not None:
             info.exports = [
                 ExportFileInfo(
@@ -197,6 +202,22 @@ class ResultService:
                 "draft": ResultDraftInput(edits=edits, candidate=candidate),
             },
         )
+        if project.file.halpha.active:
+            ha = snap.resolve("halpha_layer", "enhancement")
+            if not ha.fresh or ha.key is None or not isinstance(ha.artifact, HalphaEnhancement):
+                raise ConflictError(
+                    "Hα 图层已过期，请先重新合成", message_key="errors.result_preview_stale"
+                )
+            graph.project_inputs["halpha"] = PreviewHalphaInput(
+                cache_key=ha.key, layer=ha.artifact, strength=project.file.halpha.strength
+            ).bind(source_root)
+            template.steps[-1].inputs["halpha"] = "project.halpha"
+            graph = Graph.build(
+                template,
+                {n.id: n.params.model_dump() for n in graph.nodes.values()},
+                build_default_registry(),
+                graph.project_inputs,
+            )
         key = graph.cache_keys("proxy")["result_preview"]
         job = self._jobs.submit_graph(project.id, graph, target="result_preview", scale="proxy")
         return ResultPreviewJob(job=job.info(), cache_key=key)

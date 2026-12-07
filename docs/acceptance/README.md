@@ -4,6 +4,8 @@
 
 | 里程碑 | 报告 | 截图目录 |
 |---|---|---|
+| 外部 Hα 结果页首版 | [halpha-result-2026-12-05.md](halpha-result-2026-12-05.md) | [halpha-result-2026-12-05/](halpha-result-2026-12-05/) |
+| 外部 Hα 离线实拍研究原型（POST-11 / S7） | [halpha-2026-12-05.md](halpha-2026-12-05.md) | 实拍巡天衍生图在仓库外；正式 UI 尚未接入 |
 | Apple Silicon / Metal 加速与 CUDA 保护 | [metal-2026-12-05.md](metal-2026-12-05.md) | [metal-2026-12-05/](metal-2026-12-05/) |
 | macOS / Apple M3 兼容性与 250 RAW 全流程耗时 | [macos-2026-12-04.md](macos-2026-12-04.md) | [macos-2026-12-04/](macos-2026-12-04/) |
 | M3 天地分离与合成（核心处理链） | [M3.md](M3.md) | [M3/](M3/) |
