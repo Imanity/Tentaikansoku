@@ -245,6 +245,7 @@ M0 工程骨架 ─▶ M1 导入与浏览 ─▶ M2 对齐与天空堆栈 ─▶
 
 - [x] 🔬 Spike S7 / POST-11：隔离 Operator + JobManager，离线多视场解算 / 留出验证、FITS 科学层投影、保护式融合、原流星图层贴回及全尺寸导出；[ADR-0020](architecture/adr/0020-external-halpha-prototype.md)、[实拍原型报告](acceptance/halpha-2026-12-05.md)。
 - [x] POST-11 首版：结果页开关 / 强度 / 来源、独立云区排除笔刷、代理草稿与显式应用、无强度缓存、原像素精修一致、增强层 / 来源导出、关闭恢复；[ADR-0021](architecture/adr/0021-optional-halpha-result-layer.md)、[结果页验收](acceptance/halpha-result-2026-12-05.md)。
+- [x] STK-14 / POST-10/11双实拍回归：14mm / 250张与16mm / 200张完整流程，各17个原尺寸数量 / 缩星 / Hα案例，结果页应用 / 预览一致、保护区与关闭恢复；[250张报告](acceptance/dark_250-2026-12-07.md)、[200张报告](acceptance/dark_200-2026-12-07.md)。全量默认分块的动态预算回退与250组角落纹理仍待处理，不视为广泛多场景或Windows实拍完成。
 - [ ] POST-11 扩展：独立多场景 / 多焦段 / 角落与Windows实拍；高分辨率数据和联网 / 商业分发策略。可选组件跨平台CI已配置，运行结果见[Actions](https://github.com/Imanity/Tentaikansoku/actions/workflows/ci.yml)。
 
 ## M6 全景

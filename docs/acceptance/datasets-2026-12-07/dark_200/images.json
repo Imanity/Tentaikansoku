@@ -1,0 +1,72 @@
+[
+  {
+    "file": "dark_200/result_overview.jpg",
+    "width": 1600,
+    "height": 1067,
+    "bytes": 299835,
+    "caption": "全量未缩星、Hα关闭；全图缩至1600px用于概览"
+  },
+  {
+    "file": "dark_200/stack_sky_center_counts.jpg",
+    "width": 1280,
+    "height": 288,
+    "bytes": 44770,
+    "caption": "左到右1/5/10/50/全量；每格256px原像素裁切，固定拉伸，JPEG用于轻量展示"
+  },
+  {
+    "file": "dark_200/stack_sky_left_counts.jpg",
+    "width": 1280,
+    "height": 288,
+    "bytes": 43223,
+    "caption": "左到右1/5/10/50/全量；每格256px原像素裁切，固定拉伸，JPEG用于轻量展示"
+  },
+  {
+    "file": "dark_200/stack_sky_right_counts.jpg",
+    "width": 1280,
+    "height": 288,
+    "bytes": 49496,
+    "caption": "左到右1/5/10/50/全量；每格256px原像素裁切，固定拉伸，JPEG用于轻量展示"
+  },
+  {
+    "file": "dark_200/ground_ground_center_counts.jpg",
+    "width": 1280,
+    "height": 288,
+    "bytes": 34872,
+    "caption": "左到右1/5/10/50/全量；每格256px原像素裁切，固定拉伸，JPEG用于轻量展示"
+  },
+  {
+    "file": "dark_200/ground_ground_detail_counts.jpg",
+    "width": 1280,
+    "height": 288,
+    "bytes": 94869,
+    "caption": "左到右1/5/10/50/全量；每格256px原像素裁切，固定拉伸，JPEG用于轻量展示"
+  },
+  {
+    "file": "dark_200/stars_comparison.jpg",
+    "width": 1536,
+    "height": 544,
+    "bytes": 79297,
+    "caption": "左到右缩星0/0.4/0.7；512px原像素裁切"
+  },
+  {
+    "file": "dark_200/segmentation.jpg",
+    "width": 1600,
+    "height": 1066,
+    "bytes": 147405,
+    "caption": "自动天地蒙版"
+  },
+  {
+    "file": "dark_200/horizon.jpg",
+    "width": 1200,
+    "height": 400,
+    "bytes": 54165,
+    "caption": "天地合成地平线检查"
+  },
+  {
+    "file": "dark_200/sky_coverage.jpg",
+    "width": 1600,
+    "height": 1066,
+    "bytes": 107227,
+    "caption": "全量天空覆盖图"
+  }
+]
