@@ -64,3 +64,7 @@ export type ProjectEvent =
 export type HalphaSettings = Schemas['HalphaSettings'];
 export type HalphaInfo = Schemas['HalphaInfo'];
 export type HalphaPreviewRequest = Schemas['HalphaPreviewRequest'];
+export type PanoramaSettings = Schemas['PanoramaSettings'];
+export type PanoramaView = Schemas['PanoramaView'];
+export type PanoramaJob = Schemas['PanoramaJob'];
+export type PanoramaViewRequest = Schemas['PanoramaViewRequest'];

@@ -72,6 +72,8 @@ class PreviewReadyPayload(BaseModel):
 
 
 UserInputKind = Literal[
+    "panorama",
+    "panorama_view",
     "halpha",
     "sources",
     "selection",

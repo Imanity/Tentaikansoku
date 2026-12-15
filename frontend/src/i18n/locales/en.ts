@@ -1,6 +1,8 @@
 import type { Messages } from './zh-CN';
+import { enPanorama } from './panorama';
 
 const en: Messages = {
+  panorama: enPanorama,
   halpha: {
     back: 'Back to settings',
     close: 'Back to result',
@@ -542,6 +544,11 @@ const en: Messages = {
     invalid_meteor_id: 'Invalid meteor candidate ID: {{id}}',
     too_many_decisions: 'Too many review entries ({{count}}, max {{max}})',
     meteor_not_found: 'Meteor candidate not found',
+    panorama_fixed_only: 'Sky panoramas currently require a fixed camera project',
+    panorama_inputs_not_ready: 'Analyze photos and review the sky mask first',
+    panorama_stale: 'Sky inputs or source settings changed. Rebuild the panorama',
+    panorama_time_range: 'Display time is outside the verified capture range',
+    panorama_ground_frame: 'The terrain source is not part of this panorama',
   },
 };
 

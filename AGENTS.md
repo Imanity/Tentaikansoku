@@ -62,6 +62,7 @@ Tentaikansoku/
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）、地景质量评分
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── sky_model.py   # 天空 U²-Net 的纯数组前后处理（显示拉伸、RGB 归一化、概率校验）
+│   │   │   ├── panorama.py    # 固定机位天空全景：重叠星点约束、天极 / 镜头拟合、球面范围与取景投影
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
 │   │   │   ├── background.py  # 背景梯度：网格取样、剔除亮结构、多项式 / RBF 背景模型
 │   │   │   ├── star_reduce.py # 缩星：白顶帽星点蒙版、灰度腐蚀（不低于背景面）、asinh / 线性工作域
@@ -78,6 +79,7 @@ Tentaikansoku/
 │   │   │   └── display.py  stats.py  errors.py
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers；pool（空闲回收）、resources（可用 RAM 软预算）
 │   │   │   ├── frames.py      # 帧相关产物：SourceList / GroundFramesInput（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis、ScenarioResult
+│   │   │   ├── panorama.py    # 天空全景快照、天球几何、局部覆盖与独立取景产物
 │   │   │   ├── halpha.py     # 外部 Hα 结构化来源 / 区域与无强度增强层
 │   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
 │   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）

@@ -18,6 +18,9 @@
 | 帧 | frame | 序列中的单张照片 |
 | 序列 | sequence | 同一机位连续拍摄的一组帧 |
 | 面板 | panel | 全景中的一个机位；可包含多帧 |
+| 天空全景 | sky panorama | 把全部合格观测统一到天球坐标，保留实际拍摄天区的并集；不代表已拍到完整全天球 |
+| 时间轴取景 | timeline view | 固定天空底图后，按显示时刻重投影恒星方向，可独立选择地景和输出尺寸；不重现云和天光的原始时序 |
+| 局部来源 | local source | 每个天球位置实际选用的原片；默认单源，多帧堆栈与接缝混合分别记录语义 |
 | 基准帧 | reference frame | 对齐的目标坐标系所在帧 |
 | 星点对齐 | star alignment / registration | 估计各帧相对基准帧的几何变换并重采样 |
 | 变换模型 | transform model | `similarity` / `homography` / `rotation3d` 等，序列化为 `TransformSpec` |

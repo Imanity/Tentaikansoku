@@ -1,0 +1,120 @@
+{
+  "width": 482,
+  "height": 295,
+  "time_min": -540.0,
+  "time_max": 540.0,
+  "measurements": [
+    {
+      "step": "pano_geometry",
+      "type": "metric",
+      "payload": {
+        "name": "alignment_rms_px",
+        "value": 0.19491271921297437,
+        "frame_id": null
+      }
+    },
+    {
+      "step": "pano_geometry",
+      "type": "metric",
+      "payload": {
+        "name": "frames_aligned",
+        "value": 7.0,
+        "frame_id": null
+      }
+    },
+    {
+      "step": "pano_geometry",
+      "type": "metric",
+      "payload": {
+        "name": "frames_skipped",
+        "value": 0.0,
+        "frame_id": null
+      }
+    },
+    {
+      "step": "pano_geometry",
+      "type": "step.status",
+      "payload": {
+        "status": "done",
+        "cache_key": "f5caced0dae86ff0dcd75f5dd0fff2e4",
+        "duration_s": 0.1380129000172019,
+        "error": null
+      }
+    },
+    {
+      "step": "pano_atlas",
+      "type": "metric",
+      "payload": {
+        "name": "frames_used",
+        "value": 7.0,
+        "frame_id": null
+      }
+    },
+    {
+      "step": "pano_atlas",
+      "type": "metric",
+      "payload": {
+        "name": "coverage_fraction",
+        "value": 0.7932766017300795,
+        "frame_id": null
+      }
+    },
+    {
+      "step": "pano_atlas",
+      "type": "metric",
+      "payload": {
+        "name": "atlas_pixels",
+        "value": 142190.0,
+        "frame_id": null
+      }
+    },
+    {
+      "step": "pano_atlas",
+      "type": "step.status",
+      "payload": {
+        "status": "done",
+        "cache_key": "4b80eba8e3b78419f7b9da8a73d69795",
+        "duration_s": 0.23638199997367337,
+        "error": null
+      }
+    },
+    {
+      "step": "pano_view",
+      "type": "metric",
+      "payload": {
+        "name": "view_coverage_fraction",
+        "value": 0.8109602864583333,
+        "frame_id": null
+      }
+    },
+    {
+      "step": "pano_view",
+      "type": "step.status",
+      "payload": {
+        "status": "done",
+        "cache_key": "897305e930ff0bc1006513220da3ccbf",
+        "duration_s": 0.16234100004658103,
+        "error": null
+      }
+    },
+    {
+      "step": "pano_view",
+      "type": "metric",
+      "payload": {
+        "name": "view_coverage_fraction",
+        "value": 0.7910470920138889,
+        "frame_id": null
+      }
+    },
+    {
+      "step": "pano_view",
+      "type": "step.status",
+      "payload": {
+        "status": "done",
+        "cache_key": "5a32cce033a7de200764f5b135cc21c6",
+        "duration_s": 0.14055940002435818,
+        "error": null
+      }
+    }
+  ]
+}

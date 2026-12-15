@@ -1,0 +1,147 @@
+"""天空全景：真实算子、局部数量、时间轴、透明导出与缓存隔离。"""
+
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import cv2
+import numpy as np
+from fastapi.testclient import TestClient
+
+from tentaikansoku.testing.files import SyntheticExif, write_synthetic_jpeg
+from tentaikansoku.testing.synthetic import RenderOptions, SkySpec, sky_frame
+
+from .api_helpers import create_project, run_and_wait, wait_job
+
+
+def _sequence(path: Path) -> None:
+    path.mkdir()
+    spec = SkySpec(
+        width=640,
+        height=426,
+        n_stars=2500,
+        interval_s=600,
+        seed=17,
+        render=RenderOptions(background=0.02, gradient=0, read_noise=0.0002, shot_noise=0.0002),
+    )
+    start = datetime(2026, 8, 12, 20)
+    for i in range(7):
+        image, _ = sky_frame(i, spec)
+        write_synthetic_jpeg(
+            path / f"sky_{i:02}.jpg",
+            image,
+            exif=SyntheticExif(
+                datetime_original=(start + timedelta(seconds=i * 600)).strftime("%Y:%m:%d %H:%M:%S")
+            ),
+        )
+
+
+def _job(client: TestClient, pid: str, endpoint: str, payload: dict) -> dict:
+    response = client.post(f"/api/projects/{pid}/panorama/{endpoint}", json=payload)
+    assert response.status_code == 202, response.text
+    result = response.json()
+    finished = wait_job(client, pid, result["job"]["id"], timeout=120)
+    assert finished["status"] == "done", finished.get("error")
+    return result
+
+
+def test_panorama_build_timeline_export_and_invalidation(
+    client: TestClient, workspace: Path
+) -> None:
+    photos = workspace / "photos"
+    _sequence(photos)
+    project = create_project(client, workspace, template="fixed")
+    pid, root = project["id"], Path(project["path"])
+    assert not client.get(f"/api/projects/{pid}/panorama").json()["ready"]
+    client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    assert run_and_wait(client, pid, target="scenario")["status"] == "done"
+    assert run_and_wait(client, pid, target="segment")["status"] == "done"
+    built = _job(client, pid, "build", {})
+    info = client.get(f"/api/projects/{pid}/panorama").json()
+    assert info["atlas_key"] == built["cache_key"]
+    assert len(info["frames"]) >= 6
+    atlas_dir = root / "cache/artifacts" / info["atlas_key"]
+    coverage = np.load(atlas_dir / "coverage.npy")
+    sources = np.load(atlas_dir / "source.npy")
+    assert coverage.max() == 1
+    assert len(np.unique(sources[sources >= 0])) > 1
+    assert (coverage == 0).any()
+    assert not list(atlas_dir.glob("_*.npy"))
+    baseline = {s["id"]: s["cache_key"] for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    view = {"width": 512, "height": 342, "fov_degrees": 100, "time_seconds": info["time_min"]}
+    first = _job(client, pid, "views", {"atlas_key": info["atlas_key"], "view": view})
+    first_pixels = np.load(root / "cache/artifacts" / first["cache_key"] / "view.npy")
+    view["time_seconds"] = info["time_max"]
+    second = _job(client, pid, "views", {"atlas_key": info["atlas_key"], "view": view})
+    second_pixels = np.load(root / "cache/artifacts" / second["cache_key"] / "view.npy")
+    assert np.mean(np.abs(second_pixels - first_pixels)) > 1e-5
+    assert client.get(f"/api/projects/{pid}/panorama").json()["atlas_key"] == info["atlas_key"]
+    assert baseline == {
+        s["id"]: s["cache_key"] for s in client.get(f"/api/projects/{pid}").json()["steps"]
+    }
+    view["ground_frame"] = info["frames"][2]["id"]
+    for fmt in ("png16", "tiff16"):
+        exported = _job(
+            client,
+            pid,
+            "views",
+            {"atlas_key": info["atlas_key"], "view": view, "export": True, "format": fmt},
+        )
+        files = client.get(f"/api/projects/{pid}/panorama/outputs/{exported['cache_key']}").json()[
+            "exports"
+        ]
+        photo = next(f for f in files if f["format"] == fmt)
+        response = client.get(photo["url"])
+        assert response.status_code == 200
+        pixels = cv2.imdecode(np.frombuffer(response.content, np.uint8), cv2.IMREAD_UNCHANGED)
+        assert pixels.shape == (342, 512, 4)
+        assert pixels.dtype == np.uint16
+        assert (pixels[..., 3] > 0).mean() > 0.5
+    bad = {**view, "time_seconds": info["time_max"] + 1}
+    assert (
+        client.post(
+            f"/api/projects/{pid}/panorama/views",
+            json={"atlas_key": info["atlas_key"], "view": bad},
+        ).status_code
+        == 400
+    )
+    multi = _job(client, pid, "build", {"max_frames": 3, "view": view})
+    multi_coverage = np.load(root / "cache/artifacts" / multi["cache_key"] / "coverage.npy")
+    assert multi_coverage.max() == 3
+    assert (multi_coverage == 1).any()
+    assert (
+        client.post(
+            f"/api/projects/{pid}/panorama/views",
+            json={"atlas_key": info["atlas_key"], "view": view},
+        ).status_code
+        == 409
+    )
+    current = client.get(f"/api/projects/{pid}/panorama").json()
+    assert current["settings"]["max_frames"] == 3
+    assert current["settings"]["view"]["ground_frame"] == view["ground_frame"]
+    # 清理不用的缓存不应删除当前天空；重新打开项目也保留选源与取景。
+    cleaned = client.post(f"/api/projects/{pid}/cache/clean", json={"scope": "unused"})
+    assert cleaned.status_code == 200, cleaned.text
+    reopened = client.post("/api/projects/open", json={"path": str(root)})
+    assert reopened.status_code == 200
+    assert client.get(f"/api/projects/{pid}/panorama").json()["atlas_key"] == multi["cache_key"]
+    for projection in ("cylindrical", "equirectangular"):
+        changed = {**view, "projection": projection, "fov_degrees": 150}
+        _job(client, pid, "views", {"atlas_key": multi["cache_key"], "view": changed})
+    full = {**view, "mode": "panorama"}
+    full_job = _job(client, pid, "views", {"atlas_key": multi["cache_key"], "view": full})
+    alpha = np.load(root / "cache/artifacts" / full_job["cache_key"] / "alpha.npy")
+    assert (alpha == 0).any()
+    feather = _job(client, pid, "build", {"max_frames": 1, "fusion": "feather"})
+    feather_coverage = np.load(root / "cache/artifacts" / feather["cache_key"] / "coverage.npy")
+    assert feather_coverage.max() == 2
+    invalid = client.post(
+        f"/api/projects/{pid}/panorama/views",
+        json={
+            "atlas_key": feather["cache_key"],
+            "view": {"projection": "rectilinear", "fov_degrees": 200},
+        },
+    )
+    assert invalid.status_code == 422
+    # 上游结构化输入变化后旧全景不可继续导出。
+    client.put(f"/api/projects/{pid}/sources", json={"paths": []})
+    assert not client.get(f"/api/projects/{pid}/panorama").json()["ready"]

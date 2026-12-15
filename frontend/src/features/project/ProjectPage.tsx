@@ -49,16 +49,18 @@ import { StepPanel } from './StepPanel';
 const FrameViewer = lazy(() => import('@/features/frames/FrameViewer'));
 const QualityChart = lazy(() => import('@/features/frames/QualityChart'));
 const ResultView = lazy(() => import('@/features/results/ResultView'));
+const PanoramaEditor = lazy(() => import('@/features/results/PanoramaEditor'));
 const CheckView = lazy(() => import('@/features/check/CheckView'));
 const MeteorView = lazy(() => import('@/features/meteors/MeteorView'));
 
-type CenterView = 'frame' | 'quality' | 'check' | 'meteors' | 'result' | 'preview';
+type CenterView = 'frame' | 'quality' | 'check' | 'meteors' | 'result' | 'panorama' | 'preview';
 const CENTER_VIEWS: readonly CenterView[] = [
   'frame',
   'quality',
   'check',
   'meteors',
   'result',
+  'panorama',
   'preview',
 ];
 const SHOW_STARS_KEY = 'tks.viewer.showStars';
@@ -281,7 +283,10 @@ export function ProjectPage() {
             }}
             data={CENTER_VIEWS.filter((v) =>
               tabAvailable(v, { hasFrames, hasResult, hasMeteors }),
-            ).map((v) => ({ value: v, label: t(`viewer.tabs.${v}`) }))}
+            ).map((v) => ({
+              value: v,
+              label: v === 'panorama' ? t('panorama.title') : t(`viewer.tabs.${v}`),
+            }))}
           />
         </div>
         <div className={classes.banner}>
@@ -350,6 +355,11 @@ export function ProjectPage() {
               />
             ) : centerView === 'meteors' ? (
               <MeteorView projectId={projectId} onSelectFrame={goToFrame} />
+            ) : centerView === 'panorama' ? (
+              <PanoramaEditor
+                projectId={projectId}
+                onClose={() => setView(hasResult ? 'result' : 'frame')}
+              />
             ) : centerView === 'result' ? (
               <ResultView
                 key={`${projectId}:${viewChoice?.completion ?? ''}`}

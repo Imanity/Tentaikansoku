@@ -8,6 +8,8 @@ import { withToken } from './token';
 import type {
   HalphaSettings,
   HalphaPreviewRequest,
+  PanoramaSettings,
+  PanoramaViewRequest,
   CacheScope,
   ExclusionStroke,
   FrameList,
@@ -157,6 +159,56 @@ export function useResults(projectId: string, enabled = true) {
         }),
       ),
     enabled,
+  });
+}
+
+export function usePanorama(projectId: string) {
+  return useQuery({
+    queryKey: ['panorama', projectId],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/panorama', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    refetchInterval: 1500,
+  });
+}
+
+export function useBuildPanorama(projectId: string) {
+  return useMutation({
+    mutationFn: (body: PanoramaSettings) =>
+      unwrap(
+        api.POST('/api/projects/{project_id}/panorama/build', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+  });
+}
+
+export function useRenderPanorama(projectId: string) {
+  return useMutation({
+    mutationFn: (body: PanoramaViewRequest) =>
+      unwrap(
+        api.POST('/api/projects/{project_id}/panorama/views', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+  });
+}
+
+export function usePanoramaOutput(projectId: string, key: string | null) {
+  return useQuery({
+    queryKey: ['panoramaOutput', projectId, key],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/projects/{project_id}/panorama/outputs/{key}', {
+          params: { path: { project_id: projectId, key: key ?? '' } },
+        }),
+      ),
+    enabled: key !== null,
   });
 }
 

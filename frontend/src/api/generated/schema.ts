@@ -875,6 +875,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/panorama": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Panorama */
+        get: operations["getPanorama"];
+        /** Set Panorama */
+        put: operations["setPanorama"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/panorama/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Build Panorama */
+        post: operations["buildPanorama"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/panorama/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render Panorama */
+        post: operations["renderPanorama"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/panorama/outputs/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Panorama Output */
+        get: operations["getPanoramaOutput"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/cache": {
         parameters: {
             query?: never;
@@ -1837,6 +1906,204 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** PanoramaGroundOption */
+        PanoramaGroundOption: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Time Seconds */
+            time_seconds: number;
+        };
+        /** PanoramaInfo */
+        PanoramaInfo: {
+            settings: components["schemas"]["PanoramaSettings"];
+            /**
+             * Ready
+             * @default false
+             */
+            ready?: boolean;
+            /**
+             * Available
+             * @default true
+             */
+            available?: boolean;
+            /** Atlas Key */
+            atlas_key?: string | null;
+            /**
+             * Width
+             * @default 0
+             */
+            width?: number;
+            /**
+             * Height
+             * @default 0
+             */
+            height?: number;
+            /**
+             * Valid Fraction
+             * @default 0
+             */
+            valid_fraction?: number;
+            /** Rms Px */
+            rms_px?: number | null;
+            /**
+             * Time Min
+             * @default 0
+             */
+            time_min?: number;
+            /**
+             * Time Max
+             * @default 0
+             */
+            time_max?: number;
+            /** Epoch Label */
+            epoch_label?: string | null;
+            /** Frames */
+            frames?: components["schemas"]["PanoramaGroundOption"][];
+            /**
+             * Skipped Frames
+             * @default 0
+             */
+            skipped_frames?: number;
+            /** Preview Url */
+            preview_url?: string | null;
+        };
+        /** PanoramaJob */
+        PanoramaJob: {
+            job: components["schemas"]["JobInfo"];
+            /** Cache Key */
+            cache_key: string;
+            /** Preview Key */
+            preview_key: string;
+        };
+        /** PanoramaOutput */
+        PanoramaOutput: {
+            /** Preview Url */
+            preview_url?: string | null;
+            /** Valid Fraction */
+            valid_fraction?: number | null;
+            /**
+             * Width
+             * @default 0
+             */
+            width?: number;
+            /**
+             * Height
+             * @default 0
+             */
+            height?: number;
+            /** Exports */
+            exports?: components["schemas"]["ExportFileInfo"][];
+        };
+        /** PanoramaSettings */
+        PanoramaSettings: {
+            /**
+             * 35mm等效焦距
+             * @description 0自动读取EXIF；无EXIF时手动填写。
+             * @default 0
+             */
+            focal_35mm?: number;
+            /**
+             * 每处最多帧数
+             * @description 每个天球位置独立选择最多N张有效源片，默认1；覆盖不足时使用实际数量。
+             * @default 1
+             */
+            max_frames?: number;
+            /**
+             * 拼接融合
+             * @description select保留局部单源/最多N帧均值；feather对重叠区羽化，至少混合两个来源并记录实际数量。
+             * @default select
+             * @enum {string}
+             */
+            fusion?: "select" | "feather";
+            /**
+             * 最终取景
+             * @description 独立于天空底图缓存的显示时间、投影、地景与输出尺寸。
+             */
+            view?: components["schemas"]["PanoramaView"];
+        };
+        /** PanoramaView */
+        PanoramaView: {
+            /**
+             * 输出范围
+             * @description 时间轴取景或完整天空全景。
+             * @default view
+             * @enum {string}
+             */
+            mode?: "view" | "panorama";
+            /**
+             * 投影
+             * @description 取景支持直线、柱面、等距柱状；完整全景采用等距柱状。
+             * @default rectilinear
+             * @enum {string}
+             */
+            projection?: "rectilinear" | "cylindrical" | "equirectangular";
+            /**
+             * 输出宽度
+             * @description 正式输出像素宽度；代理预览自动缩小。
+             * @default 4096
+             */
+            width?: number;
+            /**
+             * 输出高度
+             * @description 正式输出像素高度；总像素最多10亿。
+             * @default 2730
+             */
+            height?: number;
+            /**
+             * 水平视场
+             * @description 水平覆盖角度，独立于输出像素数量。
+             * @default 100
+             */
+            fov_degrees?: number;
+            /**
+             * 水平取景
+             * @description 相对原相机方向水平转动的角度。
+             * @default 0
+             */
+            yaw_degrees?: number;
+            /**
+             * 垂直取景
+             * @description 相对原相机方向向上转动的角度。
+             * @default 0
+             */
+            pitch_degrees?: number;
+            /**
+             * 画面旋转
+             * @description 输出取景的旋转角度。
+             * @default 0
+             */
+            roll_degrees?: number;
+            /**
+             * 显示时间
+             * @description 相对天空全景内部时间锚点的秒数，不改变原片选源。
+             * @default 0
+             */
+            time_seconds?: number;
+            /**
+             * 基准地景
+             * @description 可选源帧ID；不选时输出纯天空，缺失区透明。完整全景不叠加单张地景。
+             */
+            ground_frame?: string | null;
+        };
+        /** PanoramaViewRequest */
+        PanoramaViewRequest: {
+            /** Atlas Key */
+            atlas_key: string;
+            view: components["schemas"]["PanoramaView"];
+            /**
+             * Export
+             * @default false
+             */
+            export?: boolean;
+            /**
+             * Format
+             * @default png16
+             * @enum {string}
+             */
+            format?: "png16" | "tiff16";
+        };
         /**
          * PresetExport
          * @description 导出文件的格式（JSON）。
@@ -2549,7 +2816,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "halpha" | "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "meteor_refinement" | "calibration" | "ground_frames" | "template";
+            kind: "panorama" | "panorama_view" | "halpha" | "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "meteor_refinement" | "calibration" | "ground_frames" | "template";
             /** Summary */
             summary?: {
                 [key: string]: unknown;
@@ -5646,6 +5913,309 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HalphaPreviewInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getPanorama: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setPanorama: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanoramaSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    buildPanorama: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanoramaSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaJob"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    renderPanorama: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanoramaViewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaJob"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getPanoramaOutput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaOutput"];
                 };
             };
             /** @description 请求不合法 */

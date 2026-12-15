@@ -1,4 +1,7 @@
+import { zhPanorama } from './panorama';
+
 const zhCN = {
+  panorama: zhPanorama,
   halpha: {
     back: '返回设置',
     close: '返回成片',
@@ -532,6 +535,11 @@ const zhCN = {
     invalid_meteor_id: '流星候选 ID 不合法：{{id}}',
     too_many_decisions: '审核记录太多（{{count}} 条，上限 {{max}}）',
     meteor_not_found: '流星候选不存在',
+    panorama_fixed_only: '首版天空全景仅支持固定机位项目',
+    panorama_inputs_not_ready: '请先完成照片分析并审核天空蒙版',
+    panorama_stale: '天空输入或选源设置已经变化，请重新生成全景',
+    panorama_time_range: '显示时间超出已验证的拍摄范围',
+    panorama_ground_frame: '所选地景不在本次全景的有效源片中',
   },
 };
 

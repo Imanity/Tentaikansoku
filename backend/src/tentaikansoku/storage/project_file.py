@@ -10,6 +10,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from tentaikansoku.storage.panorama import PanoramaSettings
+
 FORMAT_VERSION = 1
 
 
@@ -176,6 +178,7 @@ class ProjectFile(BaseModel):
     )
 
     halpha: HalphaSettings = Field(default_factory=HalphaSettings)
+    panorama: PanoramaSettings = Field(default_factory=PanoramaSettings)
 
     def save(self, path: Path) -> None:
         """原子写入：先写临时文件再替换。"""

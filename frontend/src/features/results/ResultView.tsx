@@ -29,6 +29,7 @@ import { useEventStore } from '@/stores/eventStore';
 import { CompareLayer } from './CompareLayer';
 import { MeteorRefinementEditor } from './MeteorRefinementEditor';
 import { HalphaEditor } from './HalphaEditor';
+import { PanoramaEditor } from './PanoramaEditor';
 
 interface ResultViewProps {
   projectId: string;
@@ -44,6 +45,7 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
   const apiRef = useRef<ViewerApi | null>(null);
   const [layerName, setLayerName] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
+  const [panorama, setPanorama] = useState(false);
   const [editing, setEditing] = useState<'meteors' | 'halpha' | null>(null);
   const layers = results.data?.layers ?? [];
   const exportsFresh = results.data?.exports_fresh ?? false;
@@ -68,6 +70,8 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
     progress !== undefined &&
     progress.seq > (activeJob.startSeq ?? 0) &&
     (live === 'running' || live === 'done');
+
+  if (panorama) return <PanoramaEditor projectId={projectId} onClose={() => setPanorama(false)} />;
 
   if (progressive) {
     return (
@@ -99,6 +103,9 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
           <Text c="dimmed" size="sm">
             {t('result.empty')}
           </Text>
+          <Button variant="light" onClick={() => setPanorama(true)}>
+            {t('panorama.title')}
+          </Button>
         </Stack>
       </Center>
     );
@@ -146,6 +153,9 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
           )}
         </Group>
         <Group gap={4} wrap="nowrap">
+          <Button size="compact-xs" variant="light" onClick={() => setPanorama(true)}>
+            {t('panorama.title')}
+          </Button>
           {image.layer === 'compose' && !editing && results.data?.meteors_fresh && (
             <Button size="compact-xs" variant="light" onClick={() => setEditing('meteors')}>
               {t('refine.title')}

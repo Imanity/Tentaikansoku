@@ -27,6 +27,12 @@ from tentaikansoku.pipeline.operators.ingest import IngestOperator
 from tentaikansoku.pipeline.operators.meteor_detect import MeteorDetectOperator
 from tentaikansoku.pipeline.operators.meteor_extract import MeteorExtractOperator
 from tentaikansoku.pipeline.operators.meteor_paste import MeteorPasteOperator
+from tentaikansoku.pipeline.operators.panorama import (
+    PanoramaExportOperator,
+    PanoramaGeometryOperator,
+    PanoramaRenderOperator,
+    SkyPanoramaOperator,
+)
 from tentaikansoku.pipeline.operators.result_preview import (
     ResultPreviewOperator,
     ResultStatsOperator,
@@ -37,6 +43,10 @@ from tentaikansoku.pipeline.operators.stack import StackSkyOperator
 from tentaikansoku.pipeline.operators.star_reduce import StarReduceOperator
 
 BUILTIN_OPERATORS: list[type[Operator[Any]]] = [
+    PanoramaGeometryOperator,
+    SkyPanoramaOperator,
+    PanoramaRenderOperator,
+    PanoramaExportOperator,
     HalphaSolve,
     HalphaProject,
     HalphaLayer,

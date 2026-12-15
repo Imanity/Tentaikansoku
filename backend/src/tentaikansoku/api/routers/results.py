@@ -16,6 +16,13 @@ from tentaikansoku.services.halpha_service import (
     HalphaPreviewRequest,
 )
 from tentaikansoku.services.models import ResultPreviewInfo, ResultPreviewJob, ResultsInfo
+from tentaikansoku.services.panorama_service import (
+    PanoramaInfo,
+    PanoramaJob,
+    PanoramaOutput,
+    PanoramaViewRequest,
+)
+from tentaikansoku.storage.panorama import PanoramaSettings
 from tentaikansoku.storage.project_file import HalphaSettings
 
 router = APIRouter(prefix="/projects", tags=["results"], responses=ERROR_RESPONSES)
@@ -106,3 +113,28 @@ def create_halpha_preview(
 @router.get("/{project_id}/halpha-previews/{key}", operation_id="getHalphaPreview")
 def get_halpha_preview(project_id: str, key: CacheKey, state: State) -> HalphaPreviewInfo:
     return state.halpha.preview_info(state.projects.get(project_id), key)
+
+
+@router.get("/{project_id}/panorama", operation_id="getPanorama")
+def get_panorama(project_id: str, state: State) -> PanoramaInfo:
+    return state.panorama.info(state.projects.get(project_id))
+
+
+@router.put("/{project_id}/panorama", operation_id="setPanorama")
+def set_panorama(project_id: str, body: PanoramaSettings, state: State) -> PanoramaInfo:
+    return state.panorama.save(state.projects.get(project_id), body)
+
+
+@router.post("/{project_id}/panorama/build", status_code=202, operation_id="buildPanorama")
+def build_panorama(project_id: str, body: PanoramaSettings, state: State) -> PanoramaJob:
+    return state.panorama.build(state.projects.get(project_id), body)
+
+
+@router.post("/{project_id}/panorama/views", status_code=202, operation_id="renderPanorama")
+def render_panorama(project_id: str, body: PanoramaViewRequest, state: State) -> PanoramaJob:
+    return state.panorama.render(state.projects.get(project_id), body)
+
+
+@router.get("/{project_id}/panorama/outputs/{key}", operation_id="getPanoramaOutput")
+def get_panorama_output(project_id: str, key: CacheKey, state: State) -> PanoramaOutput:
+    return state.panorama.output(state.projects.get(project_id), key)

@@ -36,6 +36,7 @@ from tentaikansoku.services.frame_service import FrameService
 from tentaikansoku.services.halpha_service import HalphaService
 from tentaikansoku.services.job_manager import JobManager
 from tentaikansoku.services.meteor_service import MeteorService
+from tentaikansoku.services.panorama_service import PanoramaService
 from tentaikansoku.services.preset_service import PresetService
 from tentaikansoku.services.project_service import ProjectService
 from tentaikansoku.services.result_service import ResultService
@@ -87,6 +88,7 @@ def create_app(
         frames=FrameService(reader, bus, project_service),
         results=ResultService(reader, job_manager),
         halpha=HalphaService(project_service, job_manager, reader, bus),
+        panorama=PanoramaService(project_service, job_manager, reader, bus),
         meteors=MeteorService(reader, bus, project_service),
         presets=PresetService(project_service),
         cache=CacheService(project_service, job_manager),

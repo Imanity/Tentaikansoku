@@ -73,6 +73,57 @@ def _events(client: httpx.Client, pid: str) -> list[dict[str, Any]]:
         since = batch[-1]["seq"]
 
 
+def _capture_panorama(client: httpx.Client, pid: str, out: Path, timeout: float) -> None:
+    """采集天空全景及时间轴两端的正式后端代理产物。"""
+    response = client.post(f"/api/projects/{pid}/panorama/build", json={})
+    response.raise_for_status()
+    build = response.json()
+    job = _wait(client, pid, build["job"]["id"], timeout)
+    if job["status"] != "done":
+        raise RuntimeError(f"全景生成失败：{job.get('error')}")
+    info = client.get(f"/api/projects/{pid}/panorama").json()
+    _to_jpeg(client.get(info["preview_url"]).content, out / "17_panorama_atlas.jpg")
+    for name, seconds in (
+        ("18_panorama_start", info["time_min"]),
+        ("19_panorama_end", info["time_max"]),
+    ):
+        response = client.post(
+            f"/api/projects/{pid}/panorama/views",
+            json={
+                "atlas_key": info["atlas_key"],
+                "view": {"width": 1600, "height": 900, "fov_degrees": 100, "time_seconds": seconds},
+            },
+        )
+        response.raise_for_status()
+        submitted = response.json()
+        job = _wait(client, pid, submitted["job"]["id"], timeout)
+        if job["status"] != "done":
+            raise RuntimeError(f"全景取景失败：{job.get('error')}")
+        rendered = client.get(
+            f"/api/projects/{pid}/panorama/outputs/{submitted['cache_key']}"
+        ).json()
+        _to_jpeg(client.get(rendered["preview_url"]).content, out / f"{name}.jpg")
+    measurements = [
+        {"step": event["step"], "type": event["type"], "payload": event["payload"]}
+        for event in _events(client, pid)
+        if (event.get("step") or "").startswith("pano_")
+        and (
+            event["type"] == "metric"
+            or (event["type"] == "step.status" and event["payload"]["status"] == "done")
+        )
+    ]
+    report = {
+        "width": info["width"],
+        "height": info["height"],
+        "time_min": info["time_min"],
+        "time_max": info["time_max"],
+        "measurements": measurements,
+    }
+    (out / "panorama-summary.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -83,6 +134,9 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=int(os.environ.get("TKS_PORT", "8765")))
     parser.add_argument("--token", default=os.environ.get("TKS_TOKEN", ""))
     parser.add_argument("--timeout", type=float, default=1800.0, help="等待任务的秒数")
+    parser.add_argument(
+        "--panorama", action="store_true", help="另采集固定机位天空全景与时间轴两端"
+    )
     args = parser.parse_args()
     if not args.token:
         parser.error("需要会话令牌：--token 或环境变量 TKS_TOKEN")
@@ -99,6 +153,8 @@ def main() -> int:
         "/api/projects", json={"parent_dir": parent, "name": f"{args.name}-{int(time.time())}"}
     ).json()
     pid = project["id"]
+    # 验收脚本无人值守；明确关闭人工暂停，报告不据此认定已有人审真值。
+    client.put(f"/api/projects/{pid}/review-policy", json={"policy": "never"}).raise_for_status()
     sources = client.put(f"/api/projects/{pid}/sources", json={"paths": args.sources}).json()
     print(f"项目 {pid}：{len(sources['files'])} 个源文件")
 
@@ -144,6 +200,8 @@ def main() -> int:
     (out / "summary.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
+    if args.panorama and job["status"] == "done":
+        _capture_panorama(client, pid, out, args.timeout)
     print(f"界面截图请在浏览器中打开项目 {pid}（见 docs/acceptance/README.md）")
     return 0 if job["status"] == "done" else 1
 

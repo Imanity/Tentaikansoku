@@ -4143,6 +4143,404 @@
         }
       }
     },
+    "/api/projects/{project_id}/panorama": {
+      "get": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Get Panorama",
+        "operationId": "getPanorama",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Set Panorama",
+        "operationId": "setPanorama",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanoramaSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/panorama/build": {
+      "post": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Build Panorama",
+        "operationId": "buildPanorama",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanoramaSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/panorama/views": {
+      "post": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Render Panorama",
+        "operationId": "renderPanorama",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanoramaViewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/panorama/outputs/{key}": {
+      "get": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Get Panorama Output",
+        "operationId": "getPanoramaOutput",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaOutput"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/cache": {
       "get": {
         "tags": [
@@ -6763,6 +7161,362 @@
         ],
         "title": "OperatorInfo"
       },
+      "PanoramaGroundOption": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "time_seconds": {
+            "type": "number",
+            "title": "Time Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "time_seconds"
+        ],
+        "title": "PanoramaGroundOption"
+      },
+      "PanoramaInfo": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/PanoramaSettings"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready",
+            "default": false
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "default": true
+          },
+          "atlas_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atlas Key"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width",
+            "default": 0
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height",
+            "default": 0
+          },
+          "valid_fraction": {
+            "type": "number",
+            "title": "Valid Fraction",
+            "default": 0
+          },
+          "rms_px": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rms Px"
+          },
+          "time_min": {
+            "type": "number",
+            "title": "Time Min",
+            "default": 0
+          },
+          "time_max": {
+            "type": "number",
+            "title": "Time Max",
+            "default": 0
+          },
+          "epoch_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epoch Label"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/PanoramaGroundOption"
+            },
+            "type": "array",
+            "title": "Frames"
+          },
+          "skipped_frames": {
+            "type": "integer",
+            "title": "Skipped Frames",
+            "default": 0
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings"
+        ],
+        "title": "PanoramaInfo"
+      },
+      "PanoramaJob": {
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobInfo"
+          },
+          "cache_key": {
+            "type": "string",
+            "title": "Cache Key"
+          },
+          "preview_key": {
+            "type": "string",
+            "title": "Preview Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job",
+          "cache_key",
+          "preview_key"
+        ],
+        "title": "PanoramaJob"
+      },
+      "PanoramaOutput": {
+        "properties": {
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          },
+          "valid_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Fraction"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width",
+            "default": 0
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height",
+            "default": 0
+          },
+          "exports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportFileInfo"
+            },
+            "type": "array",
+            "title": "Exports"
+          }
+        },
+        "type": "object",
+        "title": "PanoramaOutput"
+      },
+      "PanoramaSettings": {
+        "properties": {
+          "focal_35mm": {
+            "type": "number",
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "35mm等效焦距",
+            "description": "0自动读取EXIF；无EXIF时手动填写。",
+            "default": 0
+          },
+          "max_frames": {
+            "type": "integer",
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "每处最多帧数",
+            "description": "每个天球位置独立选择最多N张有效源片，默认1；覆盖不足时使用实际数量。",
+            "default": 1
+          },
+          "fusion": {
+            "type": "string",
+            "enum": [
+              "select",
+              "feather"
+            ],
+            "title": "拼接融合",
+            "description": "select保留局部单源/最多N帧均值；feather对重叠区羽化，至少混合两个来源并记录实际数量。",
+            "default": "select"
+          },
+          "view": {
+            "$ref": "#/components/schemas/PanoramaView",
+            "title": "最终取景",
+            "description": "独立于天空底图缓存的显示时间、投影、地景与输出尺寸。"
+          }
+        },
+        "type": "object",
+        "title": "PanoramaSettings"
+      },
+      "PanoramaView": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "view",
+              "panorama"
+            ],
+            "title": "输出范围",
+            "description": "时间轴取景或完整天空全景。",
+            "default": "view"
+          },
+          "projection": {
+            "type": "string",
+            "enum": [
+              "rectilinear",
+              "cylindrical",
+              "equirectangular"
+            ],
+            "title": "投影",
+            "description": "取景支持直线、柱面、等距柱状；完整全景采用等距柱状。",
+            "default": "rectilinear"
+          },
+          "width": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 128.0,
+            "title": "输出宽度",
+            "description": "正式输出像素宽度；代理预览自动缩小。",
+            "default": 4096
+          },
+          "height": {
+            "type": "integer",
+            "maximum": 65536.0,
+            "minimum": 128.0,
+            "title": "输出高度",
+            "description": "正式输出像素高度；总像素最多10亿。",
+            "default": 2730
+          },
+          "fov_degrees": {
+            "type": "number",
+            "maximum": 360.0,
+            "minimum": 5.0,
+            "title": "水平视场",
+            "description": "水平覆盖角度，独立于输出像素数量。",
+            "default": 100
+          },
+          "yaw_degrees": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "水平取景",
+            "description": "相对原相机方向水平转动的角度。",
+            "default": 0
+          },
+          "pitch_degrees": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "垂直取景",
+            "description": "相对原相机方向向上转动的角度。",
+            "default": 0
+          },
+          "roll_degrees": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "画面旋转",
+            "description": "输出取景的旋转角度。",
+            "default": 0
+          },
+          "time_seconds": {
+            "type": "number",
+            "title": "显示时间",
+            "description": "相对天空全景内部时间锚点的秒数，不改变原片选源。",
+            "default": 0
+          },
+          "ground_frame": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "基准地景",
+            "description": "可选源帧ID；不选时输出纯天空，缺失区透明。完整全景不叠加单张地景。"
+          }
+        },
+        "type": "object",
+        "title": "PanoramaView"
+      },
+      "PanoramaViewRequest": {
+        "properties": {
+          "atlas_key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Atlas Key"
+          },
+          "view": {
+            "$ref": "#/components/schemas/PanoramaView"
+          },
+          "export": {
+            "type": "boolean",
+            "title": "Export",
+            "default": false
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png16",
+              "tiff16"
+            ],
+            "title": "Format",
+            "default": "png16"
+          }
+        },
+        "type": "object",
+        "required": [
+          "atlas_key",
+          "view"
+        ],
+        "title": "PanoramaViewRequest"
+      },
       "PresetExport": {
         "properties": {
           "format": {
@@ -8293,6 +9047,8 @@
           "kind": {
             "type": "string",
             "enum": [
+              "panorama",
+              "panorama_view",
               "halpha",
               "sources",
               "selection",

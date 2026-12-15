@@ -5,6 +5,7 @@
 | [requirements.md](requirements.md) | 需求规格：场景、功能需求（带 ID 与优先级）、非功能需求、非目标 | 需求增删改时；登记变更记录 |
 | [design/product.md](design/product.md) | 产品与交互设计：原则、主流程、界面布局、可视化与日志、审核机制 | 交互或界面行为变化时 |
 | [design/algorithms.md](design/algorithms.md) | 处理管线与各步骤算法：方案、参数、指标、风险、待验证项 | 算法或处理行为变化时 |
+| [design/sky-panorama-evaluation.md](design/sky-panorama-evaluation.md) | 时间序列天空全景、逐天区选帧与时间轴取景的可行性提案（未实现） | 评估结论或提案范围变化时 |
 | [architecture/overview.md](architecture/overview.md) | 系统架构：分层、管线引擎、任务与事件、存储、API、前端、AI 集成 | 架构变化时（同时新增 ADR） |
 | [architecture/adr/](architecture/adr/) | 架构决策记录：为什么这么选 | 每个重要技术决策一篇 |
 | [roadmap.md](roadmap.md) | 里程碑、任务清单、验收标准 | 完成任务时勾选；计划调整时 |
