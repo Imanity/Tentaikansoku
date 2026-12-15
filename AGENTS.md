@@ -57,7 +57,7 @@ Tentaikansoku/
 │   ├── src/tentaikansoku/
 │   │   ├── core/              # 纯算法：numpy 进 numpy 出
 │   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像 / FITS、EXIF、方向、帧指纹、JPEG 编码
-│   │   │   ├── stars/         # 星点检测（sep）
+│   │   │   ├── stars/         # 星点检测（sep）；photometry：局部背景面与相关噪声的孔径误差传播
 │   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换与相对变换；天极模型与按时间预测配对（pole）；地景平移估计（translation）；留出验证的局部残差网格（residual）
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）、地景质量评分
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
@@ -87,7 +87,7 @@ Tentaikansoku/
 │   │   │   ├── panorama_sampling.py # 全景与接缝共用的相机采样、有效天空和几何质量
 │   │   │   ├── panorama_gain.py # 独立恒星通量诊断产物，不接入天空合成依赖
 │   │   │   ├── halpha.py     # 外部 Hα 结构化来源 / 区域与无强度增强层
-│   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
+│   │   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
 │   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
@@ -105,7 +105,7 @@ Tentaikansoku/
 │   │   ├── testing/           # 合成星场生成器（含流星 / 飞机 / 卫星等瞬态目标）、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
 │   │   ├── config.py  logs.py  cli.py
-│   ├── scripts/               # 开发 / 验收脚本（prototype_halpha.py：独立 Hα 研究原型；capture_acceptance.py：采集步骤 / 全景预览与指标，--panorama-mode 选择背景、--panorama-fusion 选择融合，--panorama-compare 采集背景 / 接缝对照；make_synthetic_photos.py：含流星的合成照片）
+│   ├── scripts/               # 开发 / 验收脚本（prototype_halpha.py：独立 Hα 研究原型；capture_acceptance.py：步骤 / 全景背景 / 接缝验收；capture_panorama_gain.py：独立测光和同表对照；summarize_photometry_validation.py：提取合成噪声指标；make_synthetic_photos.py：含流星的合成照片）
 │   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
 ├── frontend/                  # React + TypeScript Web UI（pnpm 项目）
 │   ├── scripts/gen-api.mjs    # 导出后端 OpenAPI 并生成 TS 类型

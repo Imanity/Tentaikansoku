@@ -268,6 +268,14 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
                       test: diagnostic.fit.validation_stars ?? 0,
                     })}
                   </Text>
+                  {diagnostic.growth_filter === 'noise_chi2' && (
+                    <Text size="xs">
+                      {t('panorama.diagnoseNoise', {
+                        count: diagnostic.fit.noise_consistent_stars ?? 0,
+                        unstable: diagnostic.fit.unstable_stars ?? 0,
+                      })}
+                    </Text>
+                  )}
                   {diagnostic.fit.fitted && (
                     <Text size="xs">
                       {t('panorama.diagnoseError', {

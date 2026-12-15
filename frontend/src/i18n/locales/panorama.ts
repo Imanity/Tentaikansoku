@@ -5,6 +5,8 @@ export const zhPanorama = {
   diagnoseImage: '恒星通量测量位置',
   diagnoseImageHint: '绿圈为最后一帧通过单帧测光筛选的星；不代表跨帧验证通过。',
   diagnoseStats: '训练 {{train}} 星 / 留出 {{test}} 星。',
+  diagnoseNoise:
+    '{{count}} 颗星超过旧固定跨度但与测量噪声相容；{{unstable}} 颗星显著不稳定。仅为测光诊断。',
   diagnoseError: '留出对数通量误差 {{before}}% → {{after}}%；候选增益 {{min}}–{{max}} 倍。',
   gainReason_passed: '恒星检验通过；仍需检验背景、颜色及噪声，尚未应用增益。',
   gainReason_insufficient_stars: '合格的共同恒星不足，无法可靠诊断。',
@@ -79,6 +81,8 @@ export const enPanorama: Record<keyof typeof zhPanorama, string> = {
   diagnoseImageHint:
     'Green circles mark stars passing single-frame filters in the last frame, before cross-frame validation.',
   diagnoseStats: '{{train}} training / {{test}} held-out stars.',
+  diagnoseNoise:
+    '{{count}} stars exceed the old fixed span but are consistent with measurement noise; {{unstable}} are significantly unstable. Photometry diagnostic only.',
   diagnoseError:
     'Held-out log-flux error {{before}}% → {{after}}%; candidate gain {{min}}–{{max}}.',
   gainReason_passed:

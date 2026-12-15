@@ -38,7 +38,7 @@ class GainDiagnosticParams(BaseModel):
         ge=600,
         le=60000,
         title="测光观测上限",
-        description="全序列仅保留有界的小型恒星测光表，每帧均匀抽样；不保存原生解码图。",
+        description="限制全序列候选观测总数；共同天球候选按确定性哈希抽样，逐张测光，不保存原生解码图。",
     )
 
 
@@ -58,7 +58,7 @@ def _measure_frame(
     index: int,
     world: np.ndarray[tuple[int, int], np.dtype[np.float64]],
 ) -> FramePhotometry:
-    """一次只读一张原片；质心来自星表，通量来自同解码设置的原生ROI。"""
+    """一次只读一张原片；位置来自共同天球候选，通量来自同解码设置的原生ROI。"""
     frame = geometry.frames[index].frame
     x, y = source_pixels(geometry.camera.to_core(), world, geometry.frames[index].rotation)
     valid = (
@@ -129,7 +129,7 @@ def _measure_frame(
 
 class PanoramaGainDiagnosticOperator(Operator[GainDiagnosticParams]):
     id: ClassVar[str] = "panorama_gain_diagnostic"
-    version: ClassVar[int] = 6
+    version: ClassVar[int] = 8
     title: ClassVar[str] = "恒星通量诊断"
     description: ClassVar[str] = "独立留出恒星检验相对径向响应，仅诊断，不应用增益或改变天空。"
     params_model = GainDiagnosticParams
@@ -154,6 +154,7 @@ class PanoramaGainDiagnosticOperator(Operator[GainDiagnosticParams]):
         rejections = []
         groups, frames, radii, fluxes, snrs, growths = [], [], [], [], [], []
         coordinates = []
+        growth_errors = []
         camera = geometry.camera.to_core()
         if count <= 300:
             analysis, mask = sources.resolve("analysis"), sources.resolve("mask")
@@ -213,6 +214,7 @@ class PanoramaGainDiagnosticOperator(Operator[GainDiagnosticParams]):
                 fluxes.append(aperture.flux)
                 snrs.append(aperture.snr)
                 growths.append(aperture.growth)
+                growth_errors.append(aperture.growth_error)
                 ctx.progress(i + 1, count, "测量未饱和孤立星", fraction=0.85 * (i + 1) / count)
             data = GainObservations(
                 np.concatenate(frames),
@@ -221,6 +223,7 @@ class PanoramaGainDiagnosticOperator(Operator[GainDiagnosticParams]):
                 np.concatenate(fluxes),
                 np.concatenate(snrs),
                 np.concatenate(growths),
+                np.concatenate(growth_errors),
             )
             ctx.progress(9, 10, "独立恒星留出验证")
             fit = fit_star_response(
@@ -231,6 +234,7 @@ class PanoramaGainDiagnosticOperator(Operator[GainDiagnosticParams]):
                 ),
                 check=ctx.check_cancelled,
             )
+            assert data.growth_error is not None
             np.savez_compressed(
                 ctx.workdir / "measurements.npz",
                 frame=data.frame,
@@ -240,12 +244,15 @@ class PanoramaGainDiagnosticOperator(Operator[GainDiagnosticParams]):
                 snr=data.snr,
                 growth=data.growth,
                 xy=np.concatenate(coordinates),
+                growth_error=data.growth_error,
             )
         else:
             fit = GainFit(reason="budget_or_frames")
         report = PanoramaGainReport(
             fit=fit,
             anchor=geometry.anchor,
+            photometry_method="background_plane_correlated_noise",
+            growth_filter="noise_chi2",
             frame_ids=[f.frame.id for f in geometry.frames],
             candidates=candidates,
             measured=measured,
@@ -260,6 +267,8 @@ class PanoramaGainDiagnosticOperator(Operator[GainDiagnosticParams]):
         ctx.metric("gain_validation_after", fit.after)
         ctx.metric("gain_validation_stars", fit.validation_stars)
         ctx.metric("gain_measured", sum(measured))
+        ctx.metric("gain_noise_consistent_stars", fit.noise_consistent_stars)
+        ctx.metric("gain_unstable_stars", fit.unstable_stars)
         ctx.log.info(
             "恒星通量诊断完成，未应用增益",
             reason=fit.reason,

@@ -137,6 +137,7 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
   };
   if (capture) {
     await page.getByText('恒星通量诊断（未应用）', { exact: true }).scrollIntoViewIfNeeded();
+    await page.getByText(/颗星超过旧固定跨度但与测量噪声相容/).scrollIntoViewIfNeeded();
     await screenshot('00-stellar-gain-diagnostic.jpg');
     await page
       .getByText('在质量允许的重叠区移动接缝并避开亮星；每处选用1张原片，不混合颜色。')

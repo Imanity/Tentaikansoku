@@ -5286,6 +5286,11 @@
             "type": "integer",
             "title": "Growth",
             "default": 0
+          },
+          "background": {
+            "type": "integer",
+            "title": "Background",
+            "default": 0
           }
         },
         "type": "object",
@@ -6134,6 +6139,16 @@
           "observations": {
             "type": "integer",
             "title": "Observations",
+            "default": 0
+          },
+          "noise_consistent_stars": {
+            "type": "integer",
+            "title": "Noise Consistent Stars",
+            "default": 0
+          },
+          "unstable_stars": {
+            "type": "integer",
+            "title": "Unstable Stars",
             "default": 0
           },
           "fitted": {
@@ -7428,6 +7443,16 @@
             "type": "number",
             "title": "Isolation Pixels",
             "default": 22
+          },
+          "photometry_method": {
+            "type": "string",
+            "title": "Photometry Method",
+            "default": "ring_median"
+          },
+          "growth_filter": {
+            "type": "string",
+            "title": "Growth Filter",
+            "default": "fixed_span"
           },
           "frame_ids": {
             "items": {

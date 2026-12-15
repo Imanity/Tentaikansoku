@@ -1,0 +1,150 @@
+{
+  "warning": "Research ablation only: bypassing the cross-frame aperture-growth filter. Never applied to images.",
+  "tracks": 537,
+  "shared_three_frames": 198,
+  "rejected_variable_growth": 144,
+  "growth_log_span_quantiles": [
+    0.018548781147390035,
+    0.04217432625168879,
+    0.07725526838482606
+  ],
+  "ablation": {
+    "accepted": false,
+    "reason": "gain_limit",
+    "train_stars": 157,
+    "validation_stars": 41,
+    "observations": 1357,
+    "noise_consistent_stars": 0,
+    "unstable_stars": 0,
+    "fitted": true,
+    "train_support": [
+      87,
+      107,
+      108,
+      107,
+      119,
+      99,
+      66
+    ],
+    "validation_support": [
+      26,
+      31,
+      33,
+      28,
+      33,
+      24,
+      13
+    ],
+    "before": 0.10975965130916582,
+    "after": 0.10584832354198967,
+    "p95_before": 0.33210440982354295,
+    "p95_after": 0.29969504680231485,
+    "excitation": 0.022471212706868332,
+    "condition": 4.87121467174498,
+    "gain_min": 0.35575229796597646,
+    "gain_max": 1.0583523134211623,
+    "coefficients": [
+      2.036304157874262,
+      -1.1067891491766777
+    ],
+    "frame_zeropoints": [
+      0.09690708518210761,
+      0.07906376151227038,
+      0.018929179704612796,
+      0.0,
+      0.01960533446500185,
+      -0.04119308148396989,
+      -0.05671327745698981
+    ]
+  },
+  "fixed_span_fit_same_measurements": {
+    "accepted": false,
+    "reason": "insufficient_stars",
+    "train_stars": 47,
+    "validation_stars": 7,
+    "observations": 1357,
+    "noise_consistent_stars": 0,
+    "unstable_stars": 144,
+    "fitted": false,
+    "train_support": [
+      19,
+      25,
+      27,
+      26,
+      33,
+      32,
+      21
+    ],
+    "validation_support": [
+      2,
+      4,
+      5,
+      4,
+      6,
+      5,
+      3
+    ],
+    "before": 0,
+    "after": 0,
+    "p95_before": 0,
+    "p95_after": 0,
+    "excitation": 0,
+    "condition": 0,
+    "gain_min": 1,
+    "gain_max": 1,
+    "coefficients": [
+      0,
+      0
+    ],
+    "frame_zeropoints": []
+  },
+  "noise_aware_fit_same_measurements": {
+    "accepted": false,
+    "reason": "gain_limit",
+    "train_stars": 155,
+    "validation_stars": 39,
+    "observations": 1357,
+    "noise_consistent_stars": 140,
+    "unstable_stars": 4,
+    "fitted": true,
+    "train_support": [
+      86,
+      106,
+      106,
+      106,
+      117,
+      98,
+      64
+    ],
+    "validation_support": [
+      26,
+      31,
+      32,
+      27,
+      31,
+      22,
+      12
+    ],
+    "before": 0.11726443382889262,
+    "after": 0.10732038558305328,
+    "p95_before": 0.3393352024005218,
+    "p95_after": 0.2971912612129548,
+    "excitation": 0.022651312174891133,
+    "condition": 4.767328987083571,
+    "gain_min": 0.37036910665637,
+    "gain_max": 1.0586639892564762,
+    "coefficients": [
+      2.09063888851124,
+      -1.2186616134476094
+    ],
+    "frame_zeropoints": [
+      0.09662175663252172,
+      0.07853157859500641,
+      0.010934172674673743,
+      0.0,
+      0.021488813804585945,
+      -0.04015704931369533,
+      -0.05700772567372921
+    ]
+  }
+}

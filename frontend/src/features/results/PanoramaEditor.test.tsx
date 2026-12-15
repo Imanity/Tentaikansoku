@@ -128,6 +128,32 @@ it('renders a pure-sky view from the existing atlas without rebuilding it', asyn
   );
 });
 
+it('explains noise-consistent measurements while preserving rejection and no-application status', () => {
+  diagnostic = {
+    fit: {
+      reason: 'gain_limit',
+      train_stars: 221,
+      validation_stars: 51,
+      noise_consistent_stars: 205,
+      unstable_stars: 5,
+      fitted: true,
+      gain_min: 0.383,
+      gain_max: 1.069,
+    },
+    growth_filter: 'noise_chi2',
+    frame_ids: [],
+    candidates: [],
+    measured: [],
+    applied: false,
+  };
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  expect(
+    screen.getByText('205 颗星超过旧固定跨度但与测量噪声相容；5 颗星显著不稳定。仅为测光诊断。'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('候选增益超出0.8–1.25倍限制，未采用。')).toBeInTheDocument();
+  expect(screen.getByText('恒星通量诊断（未应用）')).toBeInTheDocument();
+});
+
 it('requires rebuilding after source count changes and preserves the requested count', async () => {
   renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
   const count = screen.getByRole('textbox', { name: '每处最多帧数' });

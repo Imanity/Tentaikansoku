@@ -13,6 +13,8 @@ class PanoramaGainReport(BaseModel):
     anchor: str = ""
     aperture_radii: tuple[float, float, float, float] = (6, 10, 14, 20)
     isolation_pixels: float = 22
+    photometry_method: str = "ring_median"
+    growth_filter: str = "fixed_span"
     frame_ids: list[str]
     candidates: list[int]
     measured: list[int]

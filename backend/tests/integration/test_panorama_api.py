@@ -1,6 +1,7 @@
 """天空全景：真实算子、局部数量、时间轴、透明导出与缓存隔离。"""
 
 from datetime import datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 
 import cv2
@@ -82,6 +83,15 @@ def test_panorama_build_timeline_export_and_invalidation(
         f"/api/projects/{pid}/panorama/outputs/{diagnostic['cache_key']}"
     ).json()
     assert diagnostic_output["gain_diagnostic"]["applied"] is False
+    assert diagnostic_output["gain_diagnostic"]["growth_filter"] == "noise_chi2"
+    assert (
+        diagnostic_output["gain_diagnostic"]["photometry_method"]
+        == "background_plane_correlated_noise"
+    )
+    measurements = next(f for f in diagnostic_output["exports"] if f["name"] == "measurements.npz")
+    with np.load(BytesIO(client.get(measurements["url"]).content), allow_pickle=False) as data:
+        assert data["growth_error"].dtype == np.float64
+        assert data["growth_error"].shape == data["growth"].shape
     assert diagnostic_output["gain_diagnostic"]["fit"]["reason"] != "passed"
     report_file = next(
         f for f in diagnostic_output["exports"] if f["name"] == "gain-diagnostic.json"

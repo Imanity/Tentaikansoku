@@ -4,6 +4,7 @@
 
 | 里程碑 | 报告 | 截图目录 |
 |---|---|---|
+| 天空测光相关噪声与重复性修正 | [sky-panorama-photometry-noise-2026-12-15.md](sky-panorama-photometry-noise-2026-12-15.md) | [sky-panorama-photometry-noise-2026-12-15/](sky-panorama-photometry-noise-2026-12-15/) |
 | 独立恒星通量诊断与增益证据 | [sky-panorama-gain-2026-12-15.md](sky-panorama-gain-2026-12-15.md) | [sky-panorama-gain-2026-12-15/](sky-panorama-gain-2026-12-15/) |
 | 单源图割接缝实验模式 | [sky-panorama-seam-2026-12-15.md](sky-panorama-seam-2026-12-15.md) | [sky-panorama-seam-2026-12-15/](sky-panorama-seam-2026-12-15/) |
 | 二维天空背景实验模式与自动回退 | [sky-panorama-spatial-2026-12-15.md](sky-panorama-spatial-2026-12-15.md) | [sky-panorama-spatial-2026-12-15/](sky-panorama-spatial-2026-12-15/) |

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import numpy.typing as npt
 from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import lsmr
 from scipy.spatial import cKDTree
+from scipy.stats import chi2
+
+from tentaikansoku.core.stars.photometry import aperture_errors, local_background
 
 F64 = npt.NDArray[np.float64]
 
@@ -22,6 +25,7 @@ class ApertureRejections:
     ground: int = 0
     low_signal: int = 0
     growth: int = 0
+    background: int = 0
 
 
 @dataclass(frozen=True)
@@ -33,6 +37,7 @@ class ApertureCatalog:
     snr: F64
     growth: F64
     rejected: ApertureRejections = ApertureRejections()
+    growth_error: F64 = field(default_factory=lambda: np.empty(0))
 
 
 def aperture_photometry(
@@ -45,7 +50,7 @@ def aperture_photometry(
     isolation: float = 12,
     check: Callable[[], None] = lambda: None,
 ) -> ApertureCatalog:
-    """逐个小区域测量RGB恒星通量，局部环中值扣背景。
+    """逐个小区域测量RGB通量，扣局部背景面并传播相关背景噪声。
 
     Args:
         image: (H, W, 3) float32 linear 或uint16线性RGB，后者仅小区域归一化。
@@ -60,8 +65,9 @@ def aperture_photometry(
         通过天空、孤立性、信噪比与双孔径稳定性筛选的小表。
     """
     kept: list[int] = []
-    rejected = np.zeros(6, dtype=int)
+    rejected = np.zeros(7, dtype=int)
     fluxes, snrs, growths = [], [], []
+    growth_errors = []
     if len(xy) == 0:
         return ApertureCatalog(np.empty(0, np.int64), np.empty((0, 3)), np.empty(0), np.empty(0))
     distance = cKDTree(xy).query(xy, k=2)[0][:, 1]
@@ -103,37 +109,41 @@ def aperture_photometry(
         )
         if image.dtype == np.uint16:
             patch /= 65535
-        background = np.median(patch[annulus], axis=0)
+        background = local_background(patch, dx, dy, annulus)
+        if background is None:
+            rejected[6] += 1
+            continue
         weights = np.zeros((2, 2 * margin + 1, 2 * margin + 1), dtype=np.float64)
         for ox in offsets:
             for oy in offsets:
                 rr = (dx + ox) ** 2 + (dy + oy) ** 2
                 weights += rr[None] < np.array(radii[:2])[:, None, None] ** 2
         weights /= 16
-        flux = np.einsum("khw,hwc->kc", weights, patch - background)
-        luma = np.mean(patch, axis=2)
-        noise = max(
-            1e-7, float(np.median(np.abs(luma[annulus] - np.median(luma[annulus])))) * 1.4826
-        )
-        error = noise * np.sqrt(np.sum(weights[1] ** 2) + np.sum(weights[1]) ** 2 / np.sum(annulus))
-        snr = float(np.mean(flux[1]) / error)
+        flux = np.einsum("khw,hwc->kc", weights, patch - background.image)
         growth = float(np.mean(flux[0]) / max(1e-12, np.mean(flux[1])))
-        if snr < 20 or np.any(flux[1] <= 0):
+        if np.any(flux[1] <= 0):
             rejected[4] += 1
             continue
         if not 0.90 <= growth <= 1.04:
             rejected[5] += 1
             continue
+        error, growth_error = aperture_errors(weights, background, growth, float(np.mean(flux[1])))
+        snr = float(np.mean(flux[1]) / error)
+        if snr < 20 or not np.isfinite(growth_error) or growth_error / growth > 0.05:
+            rejected[4] += 1
+            continue
         kept.append(i)
         fluxes.append(flux[1])
         snrs.append(snr)
         growths.append(growth)
+        growth_errors.append(growth_error)
     return ApertureCatalog(
         np.asarray(kept, dtype=np.int64),
         np.asarray(fluxes).reshape(-1, 3),
         np.asarray(snrs),
         np.asarray(growths),
         ApertureRejections(*rejected.tolist()),
+        np.asarray(growth_errors),
     )
 
 
@@ -198,6 +208,7 @@ class GainObservations:
     flux: F64
     snr: F64
     growth: F64
+    growth_error: F64 | None = None
 
 
 @dataclass(frozen=True)
@@ -209,6 +220,8 @@ class GainFit:
     train_stars: int = 0
     validation_stars: int = 0
     observations: int = 0
+    noise_consistent_stars: int = 0
+    unstable_stars: int = 0
     fitted: bool = False
     train_support: tuple[int, ...] = ()
     validation_support: tuple[int, ...] = ()
@@ -224,20 +237,20 @@ class GainFit:
     frame_zeropoints: tuple[float, ...] = ()
 
 
-def _solve(matrix: csr_matrix, value: F64, check: Callable[[], None]) -> F64:
+def _solve(matrix: csr_matrix, value: F64, check: Callable[[], None], sigma: F64) -> F64:
     weights = np.ones(len(value))
     result = np.zeros(matrix.shape[1])
     for _ in range(8):
         check()
         result = lsmr(
-            matrix.multiply(np.sqrt(weights)[:, None]),
-            value * np.sqrt(weights),
+            matrix.multiply((np.sqrt(weights) / sigma)[:, None]),
+            value * np.sqrt(weights) / sigma,
             atol=1e-10,
             btol=1e-10,
             maxiter=600,
         )[0]
-        residual = matrix @ result - value
-        scale = max(0.003, float(np.median(np.abs(residual))) * 1.4826)
+        residual = (matrix @ result - value) / sigma
+        scale = max(1.0, float(np.median(np.abs(residual))) * 1.4826)
         weights = np.minimum(1, 1.5 * scale / np.maximum(np.abs(residual), 1e-12))
     return np.asarray(result)
 
@@ -262,10 +275,15 @@ def fit_star_response(
     targets: list[float] = []
     validation: list[bool] = []
     row_stars: list[int] = []
+    pair_sigma: list[float] = []
+    noise_consistent, unstable = 0, 0
     stable = np.isfinite(data.flux).all(axis=1) & (data.flux.min(axis=1) > 0)
     stable &= np.isfinite(data.radius_squared) & (data.snr >= 20)
     stable &= np.isfinite(data.growth) & (data.growth > 0)
     stable &= (data.frame >= 0) & (data.frame < frame_count)
+    if data.growth_error is not None:
+        stable &= np.isfinite(data.growth_error) & (data.growth_error > 0)
+        stable &= data.growth_error / np.maximum(data.growth, 1e-12) <= 0.05
     frame_columns = {f: i for i, f in enumerate(f for f in range(frame_count) if f != anchor)}
     order = np.flatnonzero(stable)
     order = order[np.argsort(data.star[order], kind="stable")]
@@ -277,8 +295,20 @@ def fit_star_response(
             check()
         if len(ids) < 3 or len(np.unique(data.frame[ids])) != len(ids):
             continue
-        if np.ptp(np.log(data.growth[ids])) > 0.03:
+        log_growth = np.log(data.growth[ids])
+        legacy_variable = np.ptp(log_growth) > 0.03
+        if data.growth_error is None:
+            variable = legacy_variable
+        else:
+            # 1%额外对数RMS与已测噪声合并；p<1%才拒绝孔径一致性。
+            variance = (data.growth_error[ids] / data.growth[ids]) ** 2 + 0.01**2
+            mean = float(np.average(log_growth, weights=1 / variance))
+            statistic = float(np.sum((log_growth - mean) ** 2 / variance))
+            variable = float(chi2.sf(statistic, len(ids) - 1)) < 0.01
+        if variable:
+            unstable += 1
             continue
+        noise_consistent += int(legacy_variable)
         star = int(data.star[ids[0]])
         held = (star * 2654435761 % 2**32) % 5 == 0
         support[int(held), data.frame[ids]] += 1
@@ -302,6 +332,9 @@ def fit_star_response(
                     float(data.radius_squared[other] ** power - data.radius_squared[first] ** power)
                 )
             targets.append(float(np.log(np.mean(data.flux[other]) / np.mean(data.flux[first]))))
+            pair_sigma.append(
+                float(np.clip(np.hypot(1 / data.snr[other], 1 / data.snr[first]), 0.005, 0.1))
+            )
             validation.append(held)
             row_stars.append(int(star))
     heldout = np.asarray(validation, dtype=bool)
@@ -312,6 +345,8 @@ def fit_star_response(
         train_stars=train_stars,
         validation_stars=validation_stars,
         observations=int(np.sum(stable)),
+        noise_consistent_stars=noise_consistent,
+        unstable_stars=unstable,
         train_support=tuple(support[0].tolist()),
         validation_support=tuple(support[1].tolist()),
     )
@@ -328,23 +363,28 @@ def fit_star_response(
     matrix = csr_matrix((values, (rows, columns)), shape=(len(targets), frame_count + 1))
     train, test = matrix[~heldout], matrix[heldout]
     target = np.asarray(targets)
+    sigma = np.asarray(pair_sigma)[~heldout]
     frame_matrix = train[:, : frame_count - 1]
     # 帧零点移除后仍必须有两种独立径向运动，避免把时间变化误认为暗角。
     radial = train[:, -2:].toarray()
     remainder = radial.copy()
+    weighted_frames = frame_matrix.multiply((1 / sigma)[:, None])
     for column in range(2):
         remainder[:, column] -= (
-            frame_matrix @ lsmr(frame_matrix, radial[:, column], atol=1e-10, btol=1e-10)[0]
+            frame_matrix
+            @ lsmr(weighted_frames, radial[:, column] / sigma, atol=1e-10, btol=1e-10)[0]
         )
-    singular = np.linalg.svd(remainder, compute_uv=False) / np.sqrt(len(remainder))
+    singular = np.linalg.svd(remainder / sigma[:, None], compute_uv=False) / np.linalg.norm(
+        1 / sigma
+    )
     excitation = float(singular[-1])
     condition = float(singular[0] / max(singular[-1], 1e-12))
     if excitation < 0.005 or condition > 50:
         return replace(
             result, reason="radial_degenerate", excitation=excitation, condition=condition
         )
-    baseline = _solve(frame_matrix, target[~heldout], check)
-    candidate = _solve(train, target[~heldout], check)
+    baseline = _solve(frame_matrix, target[~heldout], check, sigma)
+    candidate = _solve(train, target[~heldout], check, sigma)
     before = np.abs(test[:, : frame_count - 1] @ baseline - target[heldout])
     after = np.abs(test @ candidate - target[heldout])
     median_before, median_after = float(np.median(before)), float(np.median(after))

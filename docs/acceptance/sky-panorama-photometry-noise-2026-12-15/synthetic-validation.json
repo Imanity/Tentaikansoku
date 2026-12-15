@@ -1,0 +1,46 @@
+[
+  {
+    "test": "noise_validation",
+    "correlation_sigma": 0.0,
+    "trials": 200,
+    "flux_z_std": 0.9814534186629947,
+    "growth_z_std": 0.901796695458278,
+    "flux_coverage_2sigma": 0.945,
+    "growth_coverage_2sigma": 0.96,
+    "flux_relative_bias": 0.000236374770066593,
+    "error_ratio_to_independent_median": 1.0332709714507962
+  },
+  {
+    "test": "noise_validation",
+    "correlation_sigma": 0.8,
+    "trials": 200,
+    "flux_z_std": 1.0604183682105668,
+    "growth_z_std": 0.9715798350037401,
+    "flux_coverage_2sigma": 0.925,
+    "growth_coverage_2sigma": 0.955,
+    "flux_relative_bias": 0.0010864082881279031,
+    "error_ratio_to_independent_median": 2.7692303803278753
+  },
+  {
+    "test": "noise_validation",
+    "correlation_sigma": 1.4,
+    "trials": 200,
+    "flux_z_std": 1.0128162354304695,
+    "growth_z_std": 0.9497854023212865,
+    "flux_coverage_2sigma": 0.93,
+    "growth_coverage_2sigma": 0.95,
+    "flux_relative_bias": 0.0016079926889877433,
+    "error_ratio_to_independent_median": 4.808364739870689
+  },
+  {
+    "test": "growth_validation",
+    "true_constant_stars": 550,
+    "log_growth_error": 0.02,
+    "legacy_train": 28,
+    "legacy_validation": 8,
+    "noise_train": 437,
+    "noise_validation": 109,
+    "noise_consistent_stars": 510,
+    "unstable_stars": 4
+  }
+]

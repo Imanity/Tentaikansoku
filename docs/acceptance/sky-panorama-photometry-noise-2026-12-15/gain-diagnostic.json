@@ -1,0 +1,155 @@
+{
+  "fit": {
+    "accepted": false,
+    "reason": "gain_limit",
+    "train_stars": 155,
+    "validation_stars": 39,
+    "observations": 1357,
+    "noise_consistent_stars": 140,
+    "unstable_stars": 4,
+    "fitted": true,
+    "train_support": [
+      86,
+      106,
+      106,
+      106,
+      117,
+      98,
+      64
+    ],
+    "validation_support": [
+      26,
+      31,
+      32,
+      27,
+      31,
+      22,
+      12
+    ],
+    "before": 0.11726443382889262,
+    "after": 0.10732038558305328,
+    "p95_before": 0.3393352024005218,
+    "p95_after": 0.2971912612129548,
+    "excitation": 0.022651312174891133,
+    "condition": 4.767328987083571,
+    "gain_min": 0.37036910665637,
+    "gain_max": 1.0586639892564762,
+    "coefficients": [
+      2.09063888851124,
+      -1.2186616134476094
+    ],
+    "frame_zeropoints": [
+      0.09662175663252172,
+      0.07853157859500641,
+      0.010934172674673743,
+      0.0,
+      0.021488813804585945,
+      -0.04015704931369533,
+      -0.05700772567372921
+    ]
+  },
+  "anchor": "65dd6ffb0df195da",
+  "aperture_radii": [
+    6.0,
+    10.0,
+    14.0,
+    20.0
+  ],
+  "isolation_pixels": 22.0,
+  "photometry_method": "background_plane_correlated_noise",
+  "growth_filter": "noise_chi2",
+  "frame_ids": [
+    "f1624985ccde4aa4",
+    "edb9974cc8c93fbb",
+    "c4d46b9ca21eb94d",
+    "65dd6ffb0df195da",
+    "22818f628ba3235d",
+    "d2b083f5f6b796b4",
+    "8330227aa27093e6"
+  ],
+  "candidates": [
+    2016,
+    2247,
+    2432,
+    2558,
+    2694,
+    2817,
+    2825
+  ],
+  "measured": [
+    198,
+    214,
+    206,
+    187,
+    216,
+    202,
+    134
+  ],
+  "rejections": [
+    {
+      "saturated": 229,
+      "crowded": 646,
+      "edge": 0,
+      "ground": 0,
+      "low_signal": 510,
+      "growth": 433,
+      "background": 0
+    },
+    {
+      "saturated": 233,
+      "crowded": 781,
+      "edge": 0,
+      "ground": 1,
+      "low_signal": 495,
+      "growth": 523,
+      "background": 0
+    },
+    {
+      "saturated": 221,
+      "crowded": 902,
+      "edge": 0,
+      "ground": 15,
+      "low_signal": 531,
+      "growth": 557,
+      "background": 0
+    },
+    {
+      "saturated": 230,
+      "crowded": 943,
+      "edge": 0,
+      "ground": 25,
+      "low_signal": 593,
+      "growth": 580,
+      "background": 0
+    },
+    {
+      "saturated": 215,
+      "crowded": 1015,
+      "edge": 0,
+      "ground": 47,
+      "low_signal": 594,
+      "growth": 607,
+      "background": 0
+    },
+    {
+      "saturated": 224,
+      "crowded": 1057,
+      "edge": 0,
+      "ground": 78,
+      "low_signal": 604,
+      "growth": 652,
+      "background": 0
+    },
+    {
+      "saturated": 213,
+      "crowded": 1065,
+      "edge": 0,
+      "ground": 103,
+      "low_signal": 582,
+      "growth": 728,
+      "background": 0
+    }
+  ],
+  "skipped": [],
+  "applied": false
+}

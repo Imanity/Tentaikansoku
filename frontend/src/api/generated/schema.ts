@@ -1112,6 +1112,11 @@ export interface components {
              * @default 0
              */
             growth?: number;
+            /**
+             * Background
+             * @default 0
+             */
+            background?: number;
         };
         /**
          * CacheUsage
@@ -1460,6 +1465,16 @@ export interface components {
              * @default 0
              */
             observations?: number;
+            /**
+             * Noise Consistent Stars
+             * @default 0
+             */
+            noise_consistent_stars?: number;
+            /**
+             * Unstable Stars
+             * @default 0
+             */
+            unstable_stars?: number;
             /**
              * Fitted
              * @default false
@@ -2086,6 +2101,16 @@ export interface components {
              * @default 22
              */
             isolation_pixels?: number;
+            /**
+             * Photometry Method
+             * @default ring_median
+             */
+            photometry_method?: string;
+            /**
+             * Growth Filter
+             * @default fixed_span
+             */
+            growth_filter?: string;
             /** Frame Ids */
             frame_ids: string[];
             /** Candidates */

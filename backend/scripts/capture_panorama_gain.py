@@ -117,13 +117,14 @@ def main() -> None:
                     **{
                         k: table[k]
                         for k in ("frame", "star", "radius_squared", "flux", "snr", "growth")
-                    }
+                    },
+                    growth_error=table.get("growth_error", None),
                 )
             tracks = [np.flatnonzero(data.star == star) for star in np.unique(data.star)]
             shared = [ids for ids in tracks if len(ids) >= 3]
             spans = np.array([np.ptp(np.log(data.growth[ids])) for ids in shared])
             ablation = fit_star_response(
-                replace(data, growth=np.full(len(data.star), 0.98)),
+                replace(data, growth=np.full(len(data.star), 0.98), growth_error=None),
                 len(report["frame_ids"]),
                 anchor=report["frame_ids"].index(report["anchor"]),
             )
@@ -139,6 +140,20 @@ def main() -> None:
                 if len(spans)
                 else [],
                 "ablation": asdict(ablation),
+                "fixed_span_fit_same_measurements": asdict(
+                    fit_star_response(
+                        replace(data, growth_error=None),
+                        len(report["frame_ids"]),
+                        anchor=report["frame_ids"].index(report["anchor"]),
+                    )
+                ),
+                "noise_aware_fit_same_measurements": asdict(
+                    fit_star_response(
+                        data,
+                        len(report["frame_ids"]),
+                        anchor=report["frame_ids"].index(report["anchor"]),
+                    )
+                ),
             }
             (args.out / "measurement-repeatability.json").write_text(
                 json.dumps(repeatability, indent=2) + "\n", encoding="utf-8"

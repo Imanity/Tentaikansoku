@@ -1,5 +1,7 @@
 """PANO-06：测光精度、整颗恒星留出和增益退化拒绝。"""
 
+import json
+from collections.abc import Callable
 from dataclasses import replace
 
 import numpy as np
@@ -109,6 +111,56 @@ def test_response_ignores_variable_growth_and_checks_cancellation() -> None:
 
     with pytest.raises(RuntimeError, match="cancelled"):
         fit_star_response(data, 7, check=cancel)
+
+
+def test_noisy_constant_aperture_ratios_are_not_mistaken_for_variable_psf(
+    record_property: Callable[[str, object], None],
+) -> None:
+    data = _observations()
+    rng = np.random.default_rng(943)
+    sigma = 0.02
+    noisy = replace(data, growth=np.exp(np.log(0.97) + rng.normal(0, sigma, len(data.star))))
+    # 真实形状不变，但每颗星的多次噪声测量大多会超过旧3%跨度。
+    legacy = fit_star_response(noisy, 7)
+    assert legacy.train_stars < 80
+    supported = replace(noisy, growth_error=noisy.growth * sigma)
+    fit = fit_star_response(supported, 7, anchor=3)
+    assert fit.accepted
+    assert fit.train_stars > 400
+    assert fit.validation_stars > 90
+    assert fit.noise_consistent_stars > 350
+    record_property(
+        "growth_validation",
+        json.dumps(
+            {
+                "true_constant_stars": 550,
+                "log_growth_error": sigma,
+                "legacy_train": legacy.train_stars,
+                "legacy_validation": legacy.validation_stars,
+                "noise_train": fit.train_stars,
+                "noise_validation": fit.validation_stars,
+                "noise_consistent_stars": fit.noise_consistent_stars,
+                "unstable_stars": fit.unstable_stars,
+            }
+        ),
+    )
+    variable = supported.growth.copy()
+    variable[::7] *= np.exp(-0.18)
+    assert not fit_star_response(replace(supported, growth=variable), 7).accepted
+    assert (
+        fit_star_response(replace(supported, growth_error=np.full(len(data.star), 0.2)), 7).reason
+        == "insufficient_stars"
+    )
+
+
+def test_response_recovers_radial_coefficients_with_heteroscedastic_flux_noise() -> None:
+    rng = np.random.default_rng(493)
+    data = _observations()
+    snr = np.where(data.star < 300, 100.0, 20.0)
+    noisy_flux = data.flux * np.exp(rng.normal(0, 1 / snr))[:, None]
+    fit = fit_star_response(replace(data, flux=noisy_flux, snr=snr), 7, anchor=3)
+    assert fit.accepted, fit
+    assert np.max(np.abs(np.array(fit.coefficients) - [-0.14, -0.025])) < 0.012
 
 
 def test_spherical_association_is_unique_and_tolerates_empty_frames() -> None:

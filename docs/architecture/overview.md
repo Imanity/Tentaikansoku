@@ -327,6 +327,8 @@ CI（GitHub Actions，Windows + Linux）：ruff、mypy、import-linter、pytest�
 
 恒星通量诊断通过独立`pano_geometry → pano_gain`任务图复用几何和冻结快照；`PanoramaGainDiagnostic`保存测光表、独立验证与拒绝原因，缓存不参与天空或取景的依赖，不修改项目设置。主流程仍可复用，见[ADR-0026](adr/0026-stellar-panorama-gain-diagnostic.md)。
 
+诊断的局部背景面、相关噪声传播与嵌套孔径影响核位于纯数组`core/stars/photometry.py`，由独立诊断算子读取原生ROI并接入；噪声一致性与精度权重见[ADR-0027](adr/0027-noise-aware-stellar-photometry.md)，不进入天空缓存依赖。
+
 | 想做的事 | 怎么扩展 |
 |---|---|
 | 新处理步骤 | `core/` 写纯函数 → `pipeline/operators/` 写算子并注册 → 加入模板 → 前端表单自动出现 |
