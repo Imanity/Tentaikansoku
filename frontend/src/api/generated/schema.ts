@@ -1968,6 +1968,20 @@ export interface components {
             skipped_frames?: number;
             /** Preview Url */
             preview_url?: string | null;
+            /**
+             * Photometry Applied
+             * @default false
+             */
+            photometry_applied?: boolean;
+            /** Photometry Before */
+            photometry_before?: number | null;
+            /** Photometry After */
+            photometry_after?: number | null;
+            /**
+             * Photometry Shadow Limited
+             * @default 0
+             */
+            photometry_shadow_limited?: number;
         };
         /** PanoramaJob */
         PanoramaJob: {
@@ -1998,6 +2012,13 @@ export interface components {
         };
         /** PanoramaSettings */
         PanoramaSettings: {
+            /**
+             * 天空背景匹配
+             * @description 默认按重叠天区匹配各源片的RGB背景，留出验证通过才应用；none保留原始背景。
+             * @default offset
+             * @enum {string}
+             */
+            photometric?: "none" | "offset";
             /**
              * 35mm等效焦距
              * @description 0自动读取EXIF；无EXIF时手动填写。

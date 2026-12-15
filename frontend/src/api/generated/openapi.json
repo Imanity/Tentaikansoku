@@ -7279,6 +7279,38 @@
               }
             ],
             "title": "Preview Url"
+          },
+          "photometry_applied": {
+            "type": "boolean",
+            "title": "Photometry Applied",
+            "default": false
+          },
+          "photometry_before": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photometry Before"
+          },
+          "photometry_after": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photometry After"
+          },
+          "photometry_shadow_limited": {
+            "type": "integer",
+            "title": "Photometry Shadow Limited",
+            "default": 0
           }
         },
         "type": "object",
@@ -7356,6 +7388,16 @@
       },
       "PanoramaSettings": {
         "properties": {
+          "photometric": {
+            "type": "string",
+            "enum": [
+              "none",
+              "offset"
+            ],
+            "title": "天空背景匹配",
+            "description": "默认按重叠天区匹配各源片的RGB背景，留出验证通过才应用；none保留原始背景。",
+            "default": "offset"
+          },
           "focal_35mm": {
             "type": "number",
             "maximum": 2000.0,

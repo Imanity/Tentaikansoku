@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { E2E } from './env';
@@ -30,8 +30,14 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
   expect(response.status()).toBe(201);
   const project = (await response.json()) as { id: string };
   const pid = project.id;
+  const sourceFile = process.env.TKS_PANORAMA_SOURCES_JSON;
+  const sourcePaths: string[] = sourceFile
+    ? (JSON.parse(await readFile(sourceFile, 'utf8')) as string[])
+    : [E2E.photos];
+  if (!Array.isArray(sourcePaths) || !sourcePaths.every((value) => typeof value === 'string'))
+    throw new Error('Invalid panorama source list');
   await request.put(`/api/projects/${pid}/review-policy`, { headers, data: { policy: 'never' } });
-  await request.put(`/api/projects/${pid}/sources`, { headers, data: { paths: [E2E.photos] } });
+  await request.put(`/api/projects/${pid}/sources`, { headers, data: { paths: sourcePaths } });
   await run(request, pid, 'scenario');
   await run(request, pid, 'segment');
   await page.goto(`/project/${pid}?token=${E2E.token}`);
@@ -47,8 +53,29 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
     atlas_key: string;
     frames: { id: string; name: string }[];
   };
-  await page.getByLabel('输出宽度').fill('1600');
-  await page.getByLabel('输出高度').fill('900');
+  const background = page.getByRole('combobox', { name: '天空背景匹配' });
+  await expect(background).toHaveValue('按重叠天区匹配RGB背景');
+  await background.click();
+  await page.getByRole('option', { name: '保留原始背景', exact: true }).click();
+  await expect(page.getByRole('button', { name: '更新代理预览' })).toBeDisabled();
+  await page.getByRole('button', { name: '生成天空全景', exact: true }).click();
+  await expect(page.getByRole('button', { name: '重新生成天空全景' })).toBeEnabled({
+    timeout: 120_000,
+  });
+  const unmatched = (await (
+    await request.get(`/api/projects/${pid}/panorama`, { headers })
+  ).json()) as { atlas_key: string };
+  expect(unmatched.atlas_key).not.toBe(atlas.atlas_key);
+  await background.click();
+  await page.getByRole('option', { name: '按重叠天区匹配RGB背景', exact: true }).click();
+  await page.getByRole('button', { name: '生成天空全景', exact: true }).click();
+  await expect(page.getByRole('button', { name: '重新生成天空全景' })).toBeEnabled({
+    timeout: 120_000,
+  });
+  const restored = (await (
+    await request.get(`/api/projects/${pid}/panorama`, { headers })
+  ).json()) as { atlas_key: string };
+  expect(restored.atlas_key).toBe(atlas.atlas_key);
   const capture = process.env.TKS_CAPTURE_ACCEPTANCE;
   const screenshot = async (name: string) => {
     if (capture) {
@@ -56,6 +83,14 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
       await page.screenshot({ path: join(capture, name), type: 'jpeg', quality: 85 });
     }
   };
+  if (capture) {
+    await page
+      .getByText(/已通过留出验证并匹配背景|背景无需修正或验证不足/)
+      .scrollIntoViewIfNeeded();
+    await screenshot('00-background-matching.jpg');
+  }
+  await page.getByLabel('输出宽度').fill('1600');
+  await page.getByLabel('输出高度').fill('900');
   await screenshot('01-sky-panorama.jpg');
   const slider = page.getByRole('slider', { name: '星空运动时间轴' });
   await slider.focus();
@@ -102,7 +137,13 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
       join(capture, 'metrics.json'),
       JSON.stringify(
         {
-          input: { frames: E2E.frames, width: 640, height: 420, interval_seconds: 180 },
+          input: {
+            frames: sourceFile ? sourcePaths.length : E2E.frames,
+            width: sourceFile ? null : 640,
+            height: sourceFile ? null : 420,
+            interval_seconds: sourceFile ? null : 180,
+            real_sample: Boolean(sourceFile),
+          },
           measurements,
         },
         null,

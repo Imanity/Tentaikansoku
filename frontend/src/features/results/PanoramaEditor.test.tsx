@@ -104,3 +104,15 @@ it('cancels only the editor job when leaving a running view', async () => {
   expect(cancel).toHaveBeenCalledWith('panorama-job');
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('invalidates the old atlas when background matching is changed', async () => {
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  await userEvent.click(screen.getByRole('combobox', { name: '天空背景匹配' }));
+  await userEvent.click(screen.getByRole('option', { name: '保留原始背景' }));
+  expect(screen.getByRole('button', { name: '更新代理预览' })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: '生成天空全景' }));
+  expect(build).toHaveBeenCalledWith(
+    expect.objectContaining({ photometric: 'none', max_frames: 1 }),
+    expect.anything(),
+  );
+});

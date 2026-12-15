@@ -63,6 +63,7 @@ Tentaikansoku/
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── sky_model.py   # 天空 U²-Net 的纯数组前后处理（显示拉伸、RGB 归一化、概率校验）
 │   │   │   ├── panorama.py    # 固定机位天空全景：重叠星点约束、天极 / 镜头拟合、球面范围与取景投影
+│   │   │   ├── panorama_photometry.py # 共同天区的稳健RGB背景匹配、留出验证与暗部约束
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
 │   │   │   ├── background.py  # 背景梯度：网格取样、剔除亮结构、多项式 / RBF 背景模型
 │   │   │   ├── star_reduce.py # 缩星：白顶帽星点蒙版、灰度腐蚀（不低于背景面）、asinh / 线性工作域
@@ -99,7 +100,7 @@ Tentaikansoku/
 │   │   ├── testing/           # 合成星场生成器（含流星 / 飞机 / 卫星等瞬态目标）、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
 │   │   ├── config.py  logs.py  cli.py
-│   ├── scripts/               # 开发 / 验收脚本（prototype_halpha.py：独立 Hα 研究原型；capture_acceptance.py：采集步骤预览与指标；make_synthetic_photos.py：端到端测试用的合成照片，含一颗流星）
+│   ├── scripts/               # 开发 / 验收脚本（prototype_halpha.py：独立 Hα 研究原型；capture_acceptance.py：采集步骤 / 全景预览与指标，可用 --panorama-compare 调用 panorama_background_capture.py 对照背景；make_synthetic_photos.py：含流星的合成照片）
 │   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
 ├── frontend/                  # React + TypeScript Web UI（pnpm 项目）
 │   ├── scripts/gen-api.mjs    # 导出后端 OpenAPI 并生成 TS 类型

@@ -71,6 +71,19 @@ class PanoramaGeometry(Artifact):
 
 
 @register_artifact
+class PanoramaPhotometry(Artifact):
+    kind: ClassVar[str] = "panorama_photometry"
+    frame_ids: list[str]
+    offsets: list[list[float]]
+    connected: list[str] = Field(default_factory=list)
+    applied: bool = False
+    validation_before: float = 0
+    validation_after: float = 0
+    samples: int = 0
+    shadow_limited_frames: int = 0
+
+
+@register_artifact
 class SkyPanorama(Artifact):
     kind: ClassVar[str] = "sky_panorama"
     file: str = "sky.npy"
@@ -86,6 +99,7 @@ class SkyPanorama(Artifact):
     fusion: str
     used_frames: list[str]
     valid_fraction: float
+    photometry: PanoramaPhotometry | None = None
 
 
 @register_artifact

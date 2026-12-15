@@ -1,4 +1,10 @@
 export const zhPanorama = {
+  shadowProtected: '{{count}} 个来源受到暗部保护，负向背景修正已受限。',
+  photometric: '天空背景匹配',
+  matchBackground: '按重叠天区匹配RGB背景',
+  originalBackground: '保留原始背景',
+  photometricApplied: '已通过留出验证并匹配背景。',
+  photometricSkipped: '背景无需修正或验证不足，本次保留原始背景。',
   title: '天空全景',
   close: '返回成片',
   hint: '合并整段拍摄实际覆盖的天空。每个位置默认选一张原片；时间轴与地景不改变天空选源。',
@@ -44,6 +50,14 @@ export const zhPanorama = {
 };
 
 export const enPanorama: Record<keyof typeof zhPanorama, string> = {
+  shadowProtected:
+    'Negative background correction was limited to protect shadows in {{count}} sources.',
+  photometric: 'Sky background matching',
+  matchBackground: 'Match RGB background in shared sky',
+  originalBackground: 'Keep original background',
+  photometricApplied: 'Background matching passed held-out validation.',
+  photometricSkipped:
+    'No correction needed or insufficient validation; original background retained.',
   title: 'Sky panorama',
   close: 'Back to result',
   hint: 'Combine observed sky coverage. Use one source per location by default; time and terrain are independent of source selection.',

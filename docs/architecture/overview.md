@@ -319,6 +319,8 @@ CI（GitHub Actions，Windows + Linux）：ruff、mypy、import-linter、pytest�
 
 固定机位天空全景通过独立任务图接入，复用主流程的不可变输入快照；天空缓存与时间轴 / 地景 / 导出取景分别寻址，见[ADR-0022](adr/0022-time-sequence-sky-panorama.md)。全部计算仍经Operator与JobManager，前端请求代理视图；`project.json.panorama`保存选源与取景输入。
 
+共同天区背景匹配作为几何与天空拼接之间的独立算子，保存每源RGB常量偏移、留出诊断与暗部限制；可关闭且复用几何，见[ADR-0023](adr/0023-panorama-background-matching.md)。
+
 | 想做的事 | 怎么扩展 |
 |---|---|
 | 新处理步骤 | `core/` 写纯函数 → `pipeline/operators/` 写算子并注册 → 加入模板 → 前端表单自动出现 |

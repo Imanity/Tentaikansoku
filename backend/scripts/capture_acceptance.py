@@ -28,6 +28,7 @@ from typing import Any
 import cv2
 import httpx
 import numpy as np
+from panorama_background_capture import capture_background_comparison
 
 _MAX_EDGE = 1600
 _JPEG_QUALITY = 88
@@ -137,6 +138,11 @@ def main() -> int:
     parser.add_argument(
         "--panorama", action="store_true", help="另采集固定机位天空全景与时间轴两端"
     )
+    parser.add_argument(
+        "--panorama-compare",
+        action="store_true",
+        help="采集全景及原始 / 匹配背景的共同拉伸对照（包含 --panorama）",
+    )
     args = parser.parse_args()
     if not args.token:
         parser.error("需要会话令牌：--token 或环境变量 TKS_TOKEN")
@@ -200,8 +206,12 @@ def main() -> int:
     (out / "summary.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
-    if args.panorama and job["status"] == "done":
+    if (args.panorama or args.panorama_compare) and job["status"] == "done":
         _capture_panorama(client, pid, out, args.timeout)
+        if args.panorama_compare:
+            capture_background_comparison(
+                client, pid, out, Path(project["path"]), _wait, args.timeout
+            )
     print(f"界面截图请在浏览器中打开项目 {pid}（见 docs/acceptance/README.md）")
     return 0 if job["status"] == "done" else 1
 

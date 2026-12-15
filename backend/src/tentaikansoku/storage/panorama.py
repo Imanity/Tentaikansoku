@@ -64,6 +64,11 @@ class PanoramaView(BaseModel):
 
 
 class PanoramaSettings(BaseModel):
+    photometric: Literal["none", "offset"] = Field(
+        "offset",
+        title="天空背景匹配",
+        description="默认按重叠天区匹配各源片的RGB背景，留出验证通过才应用；none保留原始背景。",
+    )
     focal_35mm: float = Field(
         0, ge=0, le=2000, title="35mm等效焦距", description="0自动读取EXIF；无EXIF时手动填写。"
     )

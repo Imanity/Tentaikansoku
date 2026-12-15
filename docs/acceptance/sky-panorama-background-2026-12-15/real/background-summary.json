@@ -1,0 +1,14 @@
+{
+  "sample_stride": 5,
+  "seam_background_before": 0.003906309604644775,
+  "seam_background_after": 0.003556245006620884,
+  "changed_source_pixels": 0,
+  "changed_coverage_pixels": 0,
+  "maximum_count": 1,
+  "photometry_applied": true,
+  "shadow_limited_frames": 2,
+  "negative_valid_pixels": 26223,
+  "negative_valid_fraction": 0.0016663426926555038,
+  "validation_before": 0.0030620147784550986,
+  "validation_after": 0.0025473666509962336
+}

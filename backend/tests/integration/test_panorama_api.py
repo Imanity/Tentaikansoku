@@ -13,7 +13,7 @@ from tentaikansoku.testing.synthetic import RenderOptions, SkySpec, sky_frame
 from .api_helpers import create_project, run_and_wait, wait_job
 
 
-def _sequence(path: Path) -> None:
+def _sequence(path: Path, *, background_drift: bool = False) -> None:
     path.mkdir()
     spec = SkySpec(
         width=640,
@@ -26,6 +26,9 @@ def _sequence(path: Path) -> None:
     start = datetime(2026, 8, 12, 20)
     for i in range(7):
         image, _ = sky_frame(i, spec)
+        if background_drift:
+            image = np.repeat(image[..., None], 3, axis=2)
+            image += np.array([0.0015, 0.0008, 0.002], np.float32) * (i - 3)
         write_synthetic_jpeg(
             path / f"sky_{i:02}.jpg",
             image,
@@ -52,6 +55,7 @@ def test_panorama_build_timeline_export_and_invalidation(
     project = create_project(client, workspace, template="fixed")
     pid, root = project["id"], Path(project["path"])
     assert not client.get(f"/api/projects/{pid}/panorama").json()["ready"]
+
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
     assert run_and_wait(client, pid, target="scenario")["status"] == "done"
     assert run_and_wait(client, pid, target="segment")["status"] == "done"
@@ -145,3 +149,46 @@ def test_panorama_build_timeline_export_and_invalidation(
     # 上游结构化输入变化后旧全景不可继续导出。
     client.put(f"/api/projects/{pid}/sources", json={"paths": []})
     assert not client.get(f"/api/projects/{pid}/panorama").json()["ready"]
+
+
+def test_panorama_background_matching_reduces_real_operator_seams(
+    client: TestClient, workspace: Path
+) -> None:
+    photos = workspace / "photos"
+    _sequence(photos, background_drift=True)
+    project = create_project(client, workspace, template="fixed")
+    pid, root = project["id"], Path(project["path"])
+    client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    assert run_and_wait(client, pid, target="scenario")["status"] == "done"
+    assert run_and_wait(client, pid, target="segment")["status"] == "done"
+    original = _job(client, pid, "build", {"photometric": "none"})
+    before_dir = root / "cache/artifacts" / original["cache_key"]
+    before = np.load(before_dir / "sky.npy")
+    labels = np.load(before_dir / "source.npy")
+    corrected = _job(client, pid, "build", {"photometric": "offset"})
+    after_dir = root / "cache/artifacts" / corrected["cache_key"]
+    after = np.load(after_dir / "sky.npy")
+    info = client.get(f"/api/projects/{pid}/panorama").json()
+    assert info["photometry_applied"]
+    assert info["photometry_after"] < info["photometry_before"] * 0.4
+    # 只匹配颜色，不改变覆盖或单源来源；比较来源接缝的背景连续性。
+    assert np.array_equal(labels, np.load(after_dir / "source.npy"))
+    assert np.load(after_dir / "coverage.npy").max() == 1
+    for source_id in np.unique(labels[labels >= 0]):
+        difference = (after - before)[labels == source_id]
+        # 同一来源内部只有常量偏移，星点 / 银河相对局部背景的对比度不被缩放。
+        assert float(np.std(difference.astype(np.float64), axis=0).max()) < 1e-6
+    seams = (labels[:, 1:] != labels[:, :-1]) & (labels[:, 1:] >= 0) & (labels[:, :-1] >= 0)
+    faint = (before[:, 1:].max(axis=2) < 0.05) & (before[:, :-1].max(axis=2) < 0.05)
+    before_error = float(np.median(np.abs(np.diff(before, axis=1))[seams & faint]))
+    after_error = float(np.median(np.abs(np.diff(after, axis=1))[seams & faint]))
+    assert after_error < before_error * 0.5, (before_error, after_error)
+    events = client.get(
+        f"/api/projects/{pid}/events", params={"job_id": corrected["job"]["id"]}
+    ).json()
+    assert any(
+        e["step"] == "pano_geometry"
+        and e["type"] == "step.status"
+        and e["payload"]["status"] == "cached"
+        for e in events
+    )

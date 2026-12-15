@@ -23,6 +23,19 @@ def test_sample_vector_keeps_input_shape() -> None:
     assert sampled.tolist() == [22, 83]
 
 
+def test_transparent_edge_preserves_valid_sky_brightness() -> None:
+    sky = np.full((8, 8, 3), 0.03, np.float32)
+    count = np.full((8, 8), 3, np.uint16)
+    sky[:, :4] = 0
+    count[:, :4] = 0
+    x, y = np.array([3.25, 3.5, 3.75], np.float32), np.full(3, 4, np.float32)
+    opacity = sample_region(count, x, y, binary=True)
+    color = sample_region(sky, x, y) / opacity[:, None]
+    assert np.max(np.abs(color - 0.03)) < 1e-6
+    assert (opacity > 0).all()
+    assert (opacity < 1).all()
+
+
 def test_long_sequence_matches_without_common_reference_sky() -> None:
     rng = np.random.default_rng(41)
     camera = CameraModel.from_focal_35mm(640, 426, 50, k1=-0.02, k2=0.003)

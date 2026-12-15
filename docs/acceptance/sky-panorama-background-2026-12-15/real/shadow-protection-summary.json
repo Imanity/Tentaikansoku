@@ -1,0 +1,12 @@
+{
+  "unprotected_trial": {
+    "negative_valid_pixels": 799997,
+    "valid_pixels": 15736859,
+    "negative_fraction": 0.05083587518957881
+  },
+  "protected": {
+    "negative_valid_pixels": 26223,
+    "valid_pixels": 15736859,
+    "negative_fraction": 0.0016663426926555038
+  }
+}

@@ -70,6 +70,7 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
     info.data?.settings ?? { max_frames: 1, fusion: 'select', view: DEFAULT_VIEW };
   const view = { ...DEFAULT_VIEW, ...current.view };
   const atlasDirty =
+    (current.photometric ?? 'offset') !== (info.data?.settings.photometric ?? 'offset') ||
     (current.max_frames ?? 1) !== (info.data?.settings.max_frames ?? 1) ||
     (current.fusion ?? 'select') !== (info.data?.settings.fusion ?? 'select') ||
     (current.focal_35mm ?? 0) !== (info.data?.settings.focal_35mm ?? 0);
@@ -167,6 +168,16 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
               ]}
               onChange={(v) => (v === 'select' || v === 'feather') && change({ fusion: v })}
             />
+            <Select
+              label={t('panorama.photometric')}
+              value={current.photometric ?? 'offset'}
+              disabled={busy}
+              data={[
+                { value: 'offset', label: t('panorama.matchBackground') },
+                { value: 'none', label: t('panorama.originalBackground') },
+              ]}
+              onChange={(v) => (v === 'offset' || v === 'none') && change({ photometric: v })}
+            />
             <Button
               disabled={!info.data?.ready || busy}
               loading={build.isPending || (ownRunning && currentJob?.target === 'pano_atlas')}
@@ -185,6 +196,20 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
                   rms: info.data?.rms_px?.toFixed(2),
                   skipped: info.data?.skipped_frames ?? 0,
                 })}
+              </Text>
+            )}
+            {key && (current.photometric ?? 'offset') === 'offset' && (
+              <Text size="xs" c="dimmed">
+                {t(
+                  info.data?.photometry_applied
+                    ? 'panorama.photometricApplied'
+                    : 'panorama.photometricSkipped',
+                )}
+              </Text>
+            )}
+            {key && (info.data?.photometry_shadow_limited ?? 0) > 0 && (
+              <Text size="xs" c="dimmed">
+                {t('panorama.shadowProtected', { count: info.data?.photometry_shadow_limited })}
               </Text>
             )}
             <Select

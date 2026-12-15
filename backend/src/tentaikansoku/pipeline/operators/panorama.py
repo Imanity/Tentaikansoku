@@ -37,6 +37,7 @@ from tentaikansoku.pipeline.operators.export import ExportedFile, ExportFiles
 from tentaikansoku.pipeline.panorama import (
     PanoramaFrame,
     PanoramaGeometry,
+    PanoramaPhotometry,
     PanoramaRender,
     PanoramaRenderInput,
     PanoramaSources,
@@ -228,7 +229,7 @@ def _preview(ctx: OpContext, image: F32, alpha: F32, display: StretchParams | No
 
 class SkyPanoramaOperator(Operator[PanoramaParams]):
     id: ClassVar[str] = "sky_panorama"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     title: ClassVar[str] = "拼接完整天空"
     description: ClassVar[str] = (
         "全序列观测并集、局部选源与堆栈；缺失区保持透明，缓存独立于最终取景。"
@@ -237,6 +238,7 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
         "sources": PanoramaSources,
         "geometry": PanoramaGeometry,
+        "photometry": PanoramaPhotometry,
     }
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"atlas": SkyPanorama}
 
@@ -245,6 +247,11 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
     ) -> Mapping[str, Artifact]:
         sources = get_input(inputs, "sources", PanoramaSources)
         geometry = get_input(inputs, "geometry", PanoramaGeometry)
+        photometry = get_input(inputs, "photometry", PanoramaPhotometry)
+        correction_index = dict(zip(photometry.frame_ids, photometry.offsets, strict=True))
+        corrections = np.asarray(
+            [correction_index.get(f.frame.id, [0, 0, 0]) for f in geometry.frames], dtype=np.float32
+        )
         proxies, mask_art = sources.resolve("proxies"), sources.resolve("mask")
         assert isinstance(proxies, ProxyFrames)
         assert isinstance(mask_art, SkyMask)
@@ -419,11 +426,11 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                                 else 1.0,
                                 0,
                             ).astype(np.float32)
+                            source_ids = np.maximum(labels[k, py, px], 0)
                             total += (
-                                np.asarray(samples[k, ys, xs], dtype=np.float32)
-                                * w[..., None]
-                                / 65535
-                            )
+                                np.asarray(samples[k, ys, xs], dtype=np.float32) / 65535
+                                + corrections[source_ids]
+                            ) * w[..., None]
                             weight += w
                             count += valid.astype(np.uint16)
                         output[ys, xs] = total / np.maximum(weight[..., None], 1e-10)
@@ -473,6 +480,7 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                 fusion=params.fusion,
                 used_frames=sorted(used),
                 valid_fraction=covered / (width * height),
+                photometry=photometry,
             )
         }
 
@@ -489,7 +497,7 @@ class RenderParams(BaseModel):
 
 class PanoramaRenderOperator(Operator[RenderParams]):
     id: ClassVar[str] = "panorama_render"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     title: ClassVar[str] = "时间轴取景"
     description: ClassVar[str] = (
         "复用完整天空缓存，按时刻、投影与可选地景生成当前取景；缺失区透明。"
@@ -563,8 +571,8 @@ class PanoramaRenderOperator(Operator[RenderParams]):
                         )
                     )
                     ax, ay = extent.pixels(rays @ rotation.T, atlas.width, atlas.height)
-                    opacity = (sample_region(coverage, ax, ay, nearest=True) > 0).astype(np.float32)
-                    block = sample_region(sky, ax, ay)
+                    opacity = sample_region(coverage, ax, ay, binary=True)
+                    block = sample_region(sky, ax, ay) / np.maximum(opacity[..., None], 1e-10)
                     if ground is not None:
                         gx, gy = camera.ray_to_pixel(rays.reshape(-1, 3))
                         gx, gy = (
@@ -629,7 +637,7 @@ class PanoramaExportParams(BaseModel):
 
 class PanoramaExportOperator(Operator[PanoramaExportParams]):
     id: ClassVar[str] = "panorama_export"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 2
     title: ClassVar[str] = "导出全景取景"
     description: ClassVar[str] = "逐条带导出全尺寸线性RGBA和取景来源记录，支持超大透明图像。"
     params_model = PanoramaExportParams
@@ -669,6 +677,7 @@ class PanoramaExportOperator(Operator[PanoramaExportParams]):
             "extent": atlas.extent.model_dump(),
             "max_frames": atlas.max_frames,
             "used_frames": atlas.used_frames,
+            "photometry": atlas.photometry.model_dump() if atlas.photometry else None,
             "fusion": atlas.fusion,
             "valid_fraction": render.valid_fraction,
             "sources": [

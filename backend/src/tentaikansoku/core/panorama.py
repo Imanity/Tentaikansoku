@@ -257,8 +257,10 @@ def view_rays(
     return np.asarray(rays @ rotation.T, dtype=np.float64)
 
 
-def sample_region(image: npt.NDArray[np.generic], x: F32, y: F32, *, nearest: bool = False) -> F32:
-    """只读取映射包围区域，支持 memmap 大图；返回 float32，越界为0。"""
+def sample_region(
+    image: npt.NDArray[np.generic], x: F32, y: F32, *, nearest: bool = False, binary: bool = False
+) -> F32:
+    """有界采样memmap，返回float32；binary在插值前将覆盖次数转为0/1。"""
     h, w = image.shape[:2]
     valid = np.isfinite(x) & np.isfinite(y) & (x >= 0) & (y >= 0) & (x <= w - 1) & (y <= h - 1)
     shape = (*x.shape, *image.shape[2:])
@@ -274,23 +276,31 @@ def sample_region(image: npt.NDArray[np.generic], x: F32, y: F32, *, nearest: bo
             result = np.asarray(
                 image[np.rint(safe_y).astype(int), np.rint(safe_x).astype(int)], dtype=np.float32
             )
+            if binary:
+                result = (result > 0).astype(np.float32)
         else:
             ix, iy = np.floor(safe_x).astype(int), np.floor(safe_y).astype(int)
             jx, jy = np.minimum(ix + 1, w - 1), np.minimum(iy + 1, h - 1)
             dx, dy = safe_x - ix, safe_y - iy
             if image.ndim == 3:
                 dx, dy = dx[..., None], dy[..., None]
+            a, b, c, d = (
+                np.asarray(image[v, u], dtype=np.float32)
+                for v, u in ((iy, ix), (iy, jx), (jy, ix), (jy, jx))
+            )
+            if binary:
+                a, b, c, d = ((value > 0).astype(np.float32) for value in (a, b, c, d))
             result = np.asarray(
-                np.asarray(image[iy, ix], dtype=np.float32) * (1 - dx) * (1 - dy)
-                + np.asarray(image[iy, jx], dtype=np.float32) * dx * (1 - dy)
-                + np.asarray(image[jy, ix], dtype=np.float32) * (1 - dx) * dy
-                + np.asarray(image[jy, jx], dtype=np.float32) * dx * dy,
+                a * (1 - dx) * (1 - dy) + b * dx * (1 - dy) + c * (1 - dx) * dy + d * dx * dy,
                 dtype=np.float32,
             )
     else:
+        region = np.asarray(image[ya:yb, xa:xb], dtype=np.float32)
+        if binary:
+            region = (region > 0).astype(np.float32)
         result = np.asarray(
             cv2.remap(
-                np.asarray(image[ya:yb, xa:xb], dtype=np.float32),
+                region,
                 np.where(valid, x - xa, -10).astype(np.float32),
                 np.where(valid, y - ya, -10).astype(np.float32),
                 cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR,

@@ -48,6 +48,10 @@ class PanoramaInfo(BaseModel):
     frames: list[PanoramaGroundOption] = Field(default_factory=list)
     skipped_frames: int = 0
     preview_url: str | None = None
+    photometry_applied: bool = False
+    photometry_before: float | None = None
+    photometry_after: float | None = None
+    photometry_shadow_limited: int = 0
 
 
 class PanoramaViewRequest(BaseModel):
@@ -117,17 +121,27 @@ class PanoramaService:
                         inputs={"sources": "project.panorama_sources"},
                     ),
                     StepSpec(
+                        id="pano_photometry",
+                        operator="panorama_photometry",
+                        inputs={
+                            "sources": "project.panorama_sources",
+                            "geometry": "pano_geometry.geometry",
+                        },
+                    ),
+                    StepSpec(
                         id="pano_atlas",
                         operator="sky_panorama",
                         inputs={
                             "sources": "project.panorama_sources",
                             "geometry": "pano_geometry.geometry",
+                            "photometry": "pano_photometry.photometry",
                         },
                     ),
                 ],
             ),
             {
                 "pano_geometry": {"focal_35mm": project.file.panorama.focal_35mm},
+                "pano_photometry": {"mode": project.file.panorama.photometric},
                 "pano_atlas": {
                     "max_frames": project.file.panorama.max_frames,
                     "fusion": project.file.panorama.fusion,
@@ -156,6 +170,11 @@ class PanoramaService:
             return result
         result.atlas_key, result.width, result.height = key, atlas.width, atlas.height
         result.valid_fraction, result.rms_px = atlas.valid_fraction, atlas.geometry.rms_px
+        if atlas.photometry is not None:
+            result.photometry_applied = atlas.photometry.applied
+            result.photometry_before = atlas.photometry.validation_before
+            result.photometry_after = atlas.photometry.validation_after
+            result.photometry_shadow_limited = atlas.photometry.shadow_limited_frames
         result.frames = [
             PanoramaGroundOption(
                 id=f.frame.id,
@@ -187,7 +206,11 @@ class PanoramaService:
             project.id,
             UserInputPayload(
                 kind="panorama",
-                summary={"max_frames": settings.max_frames, "mode": settings.view.mode},
+                summary={
+                    "max_frames": settings.max_frames,
+                    "mode": settings.view.mode,
+                    "photometric": settings.photometric,
+                },
             ),
             actor="user",
         )
