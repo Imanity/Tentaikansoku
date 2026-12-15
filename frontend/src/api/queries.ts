@@ -187,6 +187,17 @@ export function useBuildPanorama(projectId: string) {
   });
 }
 
+export function useDiagnosePanoramaGain(projectId: string) {
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/projects/{project_id}/panorama/gain-diagnostics', {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+  });
+}
+
 export function useRenderPanorama(projectId: string) {
   return useMutation({
     mutationFn: (body: PanoramaViewRequest) =>

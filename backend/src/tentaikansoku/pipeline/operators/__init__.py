@@ -33,6 +33,7 @@ from tentaikansoku.pipeline.operators.panorama import (
     PanoramaRenderOperator,
     SkyPanoramaOperator,
 )
+from tentaikansoku.pipeline.operators.panorama_gain import PanoramaGainDiagnosticOperator
 from tentaikansoku.pipeline.operators.panorama_photometry import PanoramaPhotometryOperator
 from tentaikansoku.pipeline.operators.result_preview import (
     ResultPreviewOperator,
@@ -44,6 +45,7 @@ from tentaikansoku.pipeline.operators.stack import StackSkyOperator
 from tentaikansoku.pipeline.operators.star_reduce import StarReduceOperator
 
 BUILTIN_OPERATORS: list[type[Operator[Any]]] = [
+    PanoramaGainDiagnosticOperator,
     PanoramaGeometryOperator,
     PanoramaPhotometryOperator,
     SkyPanoramaOperator,

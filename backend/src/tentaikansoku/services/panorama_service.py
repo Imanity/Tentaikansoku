@@ -17,6 +17,7 @@ from tentaikansoku.pipeline.panorama import (
     PanoramaSources,
     SkyPanorama,
 )
+from tentaikansoku.pipeline.panorama_gain import PanoramaGainDiagnostic, PanoramaGainReport
 from tentaikansoku.services.artifact_reader import ArtifactReader
 from tentaikansoku.services.errors import ConflictError, InvalidRequestError, NotFoundError
 from tentaikansoku.services.event_bus import EventBus
@@ -56,6 +57,9 @@ class PanoramaInfo(BaseModel):
     photometry_spatial_fallback: bool = False
     seam_changed_fraction: float | None = None
     seam_partial: bool = False
+    gain_diagnostic_key: str | None = None
+    gain_diagnostic: PanoramaGainReport | None = None
+    gain_preview_url: str | None = None
 
 
 class PanoramaViewRequest(BaseModel):
@@ -77,6 +81,7 @@ class PanoramaOutput(BaseModel):
     width: int = 0
     height: int = 0
     exports: list[ExportFileInfo] = Field(default_factory=list)
+    gain_diagnostic: PanoramaGainReport | None = None
 
 
 class PanoramaService:
@@ -155,6 +160,40 @@ class PanoramaService:
             {"panorama_sources": self._sources(project)},
         )
 
+    def _diagnostic_graph(self, project: OpenProject) -> Graph:
+        return Graph.build(
+            PipelineTemplate(
+                id="panorama_gain_diagnostic",
+                title="恒星通量诊断",
+                steps=[
+                    StepSpec(
+                        id="pano_geometry",
+                        operator="panorama_geometry",
+                        inputs={"sources": "project.panorama_sources"},
+                    ),
+                    StepSpec(
+                        id="pano_gain",
+                        operator="panorama_gain_diagnostic",
+                        inputs={
+                            "sources": "project.panorama_sources",
+                            "geometry": "pano_geometry.geometry",
+                        },
+                    ),
+                ],
+            ),
+            {"pano_geometry": {"focal_35mm": project.file.panorama.focal_35mm}},
+            self._projects.registry,
+            {"panorama_sources": self._sources(project)},
+        )
+
+    def diagnose_gain(self, project: OpenProject) -> PanoramaJob:
+        with project.lock:
+            self._idle(project)
+            graph = self._diagnostic_graph(project)
+            job = self._jobs.submit_graph(project.id, graph, target="pano_gain", scale="full")
+        key = graph.cache_keys("full")["pano_gain"]
+        return PanoramaJob(job=job.info(), cache_key=key, preview_key=key)
+
     def info(self, project: OpenProject) -> PanoramaInfo:
         result = PanoramaInfo(
             settings=project.file.panorama, available=project.file.template == "fixed"
@@ -166,6 +205,13 @@ class PanoramaService:
         except ConflictError:
             return result
         result.ready = True
+        diagnostic_key = self._diagnostic_graph(project).cache_keys("full")["pano_gain"]
+        if project.cache.has(diagnostic_key):
+            diagnostic = self._reader.load(project, diagnostic_key).get("diagnostic")
+            if isinstance(diagnostic, PanoramaGainDiagnostic):
+                result.gain_diagnostic_key = diagnostic_key
+                result.gain_diagnostic = diagnostic.report
+                result.gain_preview_url = preview_url(project.id, diagnostic_key, "measurements")
         key = graph.cache_keys("full")["pano_atlas"]
         if not project.cache.has(key):
             return result
@@ -312,6 +358,9 @@ class PanoramaService:
             raise NotFoundError("全景产物不存在", message_key="errors.not_found")
         outputs = self._reader.load(project, key)
         result = PanoramaOutput()
+        diagnostic = outputs.get("diagnostic")
+        if isinstance(diagnostic, PanoramaGainDiagnostic):
+            result.gain_diagnostic = diagnostic.report
         render = outputs.get("render")
         atlas = outputs.get("atlas")
         image = (

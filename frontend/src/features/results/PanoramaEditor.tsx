@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import {
   useBuildPanorama,
   useCancelJob,
+  useDiagnosePanoramaGain,
   usePanorama,
   usePanoramaOutput,
   usePreviewJob,
@@ -48,6 +49,7 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
   const { t } = useTranslation();
   const info = usePanorama(projectId);
   const build = useBuildPanorama(projectId);
+  const diagnose = useDiagnosePanoramaGain(projectId);
   const render = useRenderPanorama(projectId);
   const cancel = useCancelJob(projectId);
   const [draft, setDraft] = useState<PanoramaSettings | null>(null);
@@ -59,13 +61,16 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
   const active = useEventStore((s) => s.activeJob);
   const currentJob = job.data ?? submission?.job;
   const ownRunning = Boolean(currentJob && !currentJob.finished_at);
-  const busy = build.isPending || render.isPending || ownRunning || active !== null;
+  const busy =
+    build.isPending || render.isPending || diagnose.isPending || ownRunning || active !== null;
   const done = currentJob?.status === 'done';
   const output = usePanoramaOutput(projectId, done ? (submission?.preview_key ?? null) : null);
   const exported = usePanoramaOutput(
     projectId,
     done && exportSignature ? (submission?.cache_key ?? null) : null,
   );
+  const diagnostic = info.data?.gain_diagnostic;
+  const diagnosticFiles = usePanoramaOutput(projectId, info.data?.gain_diagnostic_key ?? null);
   const current = draft ??
     info.data?.settings ?? { max_frames: 1, fusion: 'select', view: DEFAULT_VIEW };
   const view = { ...DEFAULT_VIEW, ...current.view };
@@ -109,11 +114,11 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
     return () => window.clearInterval(timer);
   }, [playing]);
   const close = () => {
-    if (build.isPending || render.isPending) return;
+    if (build.isPending || render.isPending || diagnose.isPending) return;
     if (ownRunning && currentJob) cancel.mutate(currentJob.id);
     onClose();
   };
-  const failure = build.error ?? render.error ?? job.error ?? info.error;
+  const failure = build.error ?? render.error ?? diagnose.error ?? job.error ?? info.error;
   return (
     <Stack h="100%" gap={0}>
       <Group px="sm" py="xs" justify="space-between">
@@ -128,7 +133,7 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
         <Button
           size="xs"
           variant="default"
-          disabled={build.isPending || render.isPending}
+          disabled={build.isPending || render.isPending || diagnose.isPending}
           onClick={close}
         >
           {t('panorama.close')}
@@ -232,6 +237,69 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
               <Text size="xs" c="dimmed">
                 {t('panorama.shadowProtected', { count: info.data?.photometry_shadow_limited })}
               </Text>
+            )}
+            <Button
+              variant="default"
+              disabled={!info.data?.ready || busy || atlasDirty}
+              loading={diagnose.isPending || (ownRunning && currentJob?.target === 'pano_gain')}
+              onClick={() => {
+                setPlaying(false);
+                setExportSignature(null);
+                diagnose.mutate(undefined, { onSuccess: setSubmission });
+              }}
+            >
+              {t('panorama.diagnoseGain')}
+            </Button>
+            <Text size="xs" c="dimmed">
+              {t('panorama.diagnoseHint')}
+            </Text>
+            {diagnostic && (
+              <Alert
+                color={diagnostic.fit.accepted ? 'blue' : 'yellow'}
+                title={t('panorama.diagnoseResult')}
+              >
+                <Stack gap="xs">
+                  <Text size="xs">
+                    {t(`panorama.gainReason_${diagnostic.fit.reason ?? 'insufficient_stars'}`)}
+                  </Text>
+                  <Text size="xs">
+                    {t('panorama.diagnoseStats', {
+                      train: diagnostic.fit.train_stars ?? 0,
+                      test: diagnostic.fit.validation_stars ?? 0,
+                    })}
+                  </Text>
+                  {diagnostic.fit.fitted && (
+                    <Text size="xs">
+                      {t('panorama.diagnoseError', {
+                        before: ((diagnostic.fit.before ?? 0) * 100).toFixed(2),
+                        after: ((diagnostic.fit.after ?? 0) * 100).toFixed(2),
+                        min: (diagnostic.fit.gain_min ?? 1).toFixed(3),
+                        max: (diagnostic.fit.gain_max ?? 1).toFixed(3),
+                      })}
+                    </Text>
+                  )}
+                  {info.data?.gain_preview_url && (
+                    <img
+                      src={withToken(info.data.gain_preview_url)}
+                      alt={t('panorama.diagnoseImage')}
+                      style={{ width: '100%' }}
+                    />
+                  )}
+                  <Text size="xs">{t('panorama.diagnoseImageHint')}</Text>
+                  {diagnosticFiles.data?.exports?.map((file) => (
+                    <Button
+                      key={file.name}
+                      component="a"
+                      href={withToken(file.url)}
+                      download
+                      size="compact-xs"
+                      variant="subtle"
+                    >
+                      {t('panorama.download', { name: file.name })}
+                    </Button>
+                  ))}
+                </Stack>
+              </Alert>
             )}
             <Select
               label={t('panorama.mode')}

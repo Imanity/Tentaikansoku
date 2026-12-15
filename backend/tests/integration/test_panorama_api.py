@@ -77,6 +77,24 @@ def test_panorama_build_timeline_export_and_invalidation(
     assert (coverage == 0).any()
     assert not list(atlas_dir.glob("_*.npy"))
     baseline = {s["id"]: s["cache_key"] for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    diagnostic = _job(client, pid, "gain-diagnostics", {})
+    diagnostic_output = client.get(
+        f"/api/projects/{pid}/panorama/outputs/{diagnostic['cache_key']}"
+    ).json()
+    assert diagnostic_output["gain_diagnostic"]["applied"] is False
+    assert diagnostic_output["gain_diagnostic"]["fit"]["reason"] != "passed"
+    report_file = next(
+        f for f in diagnostic_output["exports"] if f["name"] == "gain-diagnostic.json"
+    )
+    report = client.get(report_file["url"])
+    assert report.status_code == 200
+    assert "source" not in report.text
+    assert str(workspace) not in report.text
+    latest_info = client.get(f"/api/projects/{pid}/panorama").json()
+    assert latest_info["gain_diagnostic_key"] == diagnostic["cache_key"]
+    assert latest_info["atlas_key"] == built["cache_key"]
+    assert _job(client, pid, "gain-diagnostics", {})["cache_key"] == diagnostic["cache_key"]
+    assert np.array_equal(sources, np.load(atlas_dir / "source.npy"))
     view = {"width": 512, "height": 342, "fov_degrees": 100, "time_seconds": info["time_min"]}
     first = _job(client, pid, "views", {"atlas_key": info["atlas_key"], "view": view})
     first_pixels = np.load(root / "cache/artifacts" / first["cache_key"] / "view.npy")
@@ -134,6 +152,10 @@ def test_panorama_build_timeline_export_and_invalidation(
     reopened = client.post("/api/projects/open", json={"path": str(root)})
     assert reopened.status_code == 200
     assert client.get(f"/api/projects/{pid}/panorama").json()["atlas_key"] == multi["cache_key"]
+    assert (
+        client.get(f"/api/projects/{pid}/panorama").json()["gain_diagnostic_key"]
+        == diagnostic["cache_key"]
+    )
     for projection in ("cylindrical", "equirectangular"):
         changed = {**view, "projection": projection, "fov_degrees": 150}
         _job(client, pid, "views", {"atlas_key": multi["cache_key"], "view": changed})
@@ -154,7 +176,9 @@ def test_panorama_build_timeline_export_and_invalidation(
     assert invalid.status_code == 422
     # 上游结构化输入变化后旧全景不可继续导出。
     client.put(f"/api/projects/{pid}/sources", json={"paths": []})
-    assert not client.get(f"/api/projects/{pid}/panorama").json()["ready"]
+    invalidated = client.get(f"/api/projects/{pid}/panorama").json()
+    assert not invalidated["ready"]
+    assert invalidated["gain_diagnostic_key"] is None
 
 
 def test_panorama_background_matching_reduces_real_operator_seams(

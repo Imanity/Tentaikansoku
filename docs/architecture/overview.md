@@ -325,6 +325,8 @@ CI（GitHub Actions，Windows + Linux）：ruff、mypy、import-linter、pytest�
 
 可选单源图割在`sky_panorama`内部优化有界代理来源计划，保留质量 / 覆盖和单帧语义，再按原流程读RAW；处理预算和未优化接缝显式记录。共享几何采样位于`pipeline/panorama_sampling.py`，见[ADR-0025](adr/0025-single-source-panorama-seams.md)。
 
+恒星通量诊断通过独立`pano_geometry → pano_gain`任务图复用几何和冻结快照；`PanoramaGainDiagnostic`保存测光表、独立验证与拒绝原因，缓存不参与天空或取景的依赖，不修改项目设置。主流程仍可复用，见[ADR-0026](adr/0026-stellar-panorama-gain-diagnostic.md)。
+
 | 想做的事 | 怎么扩展 |
 |---|---|
 | 新处理步骤 | `core/` 写纯函数 → `pipeline/operators/` 写算子并注册 → 加入模板 → 前端表单自动出现 |

@@ -115,6 +115,19 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
   expect(graph.settings.max_frames).toBe(1);
   expect(graph.seam_changed_fraction).toBeGreaterThanOrEqual(0);
   expect(graph.atlas_key).not.toBe(atlas.atlas_key);
+  await page.getByRole('button', { name: '诊断恒星通量', exact: true }).click();
+  await expect(page.getByText('恒星通量诊断（未应用）', { exact: true })).toBeVisible({
+    timeout: 120_000,
+  });
+  await expect(page.getByRole('button', { name: '诊断恒星通量', exact: true })).toBeEnabled();
+  const diagnosed = (await (
+    await request.get(`/api/projects/${pid}/panorama`, { headers })
+  ).json()) as {
+    atlas_key: string;
+    gain_diagnostic: { applied: boolean };
+  };
+  expect(diagnosed.atlas_key).toBe(graph.atlas_key);
+  expect(diagnosed.gain_diagnostic.applied).toBe(false);
   const capture = process.env.TKS_CAPTURE_ACCEPTANCE;
   const screenshot = async (name: string) => {
     if (capture) {
@@ -123,6 +136,8 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
     }
   };
   if (capture) {
+    await page.getByText('恒星通量诊断（未应用）', { exact: true }).scrollIntoViewIfNeeded();
+    await screenshot('00-stellar-gain-diagnostic.jpg');
     await page
       .getByText('在质量允许的重叠区移动接缝并避开亮星；每处选用1张原片，不混合颜色。')
       .scrollIntoViewIfNeeded();

@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { components } from '@/api/generated/schema';
 
 import type { PanoramaJob } from '@/api/types';
 import { useEventStore } from '@/stores/eventStore';
@@ -12,7 +13,9 @@ const ground = '0123456789abcdef';
 const render = vi.fn();
 const build = vi.fn();
 const cancel = vi.fn();
+const diagnose = vi.fn();
 let running = false;
+let diagnostic: components['schemas']['PanoramaGainReport'] | null = null;
 
 const info = {
   available: true,
@@ -50,8 +53,15 @@ function job(): PanoramaJob {
   };
 }
 vi.mock('@/api/queries', () => ({
-  usePanorama: () => ({ data: info }),
+  usePanorama: () => ({
+    data: {
+      ...info,
+      gain_diagnostic: diagnostic,
+      gain_preview_url: diagnostic ? '/measured.jpg' : null,
+    },
+  }),
   useBuildPanorama: () => ({ mutate: build, isPending: false }),
+  useDiagnosePanoramaGain: () => ({ mutate: diagnose, isPending: false }),
   useRenderPanorama: () => ({ mutate: render, isPending: false }),
   useCancelJob: () => ({ mutate: cancel }),
   usePreviewJob: (_pid: string, id: string | null) => ({ data: id ? job().job : undefined }),
@@ -63,9 +73,40 @@ vi.mock('@/api/queries', () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   running = false;
+  diagnostic = null;
   info.photometry_spatial_fallback = false;
   useEventStore.getState().reset('p');
   render.mockImplementation((_body, options) => options.onSuccess(job()));
+  diagnose.mockImplementation((_body, options) => options.onSuccess(job()));
+});
+
+it('starts an independent diagnostic without rebuilding or rendering the sky', async () => {
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  await userEvent.click(screen.getByRole('button', { name: '诊断恒星通量' }));
+  expect(diagnose).toHaveBeenCalledWith(undefined, expect.anything());
+  expect(build).not.toHaveBeenCalled();
+  expect(render).not.toHaveBeenCalled();
+  expect(
+    screen.getByText('测量共同恒星并独立留出验证，仅诊断；不应用增益，不改变天空或导出。'),
+  ).toBeInTheDocument();
+});
+
+it('shows insufficient samples without presenting zero errors as an improvement', () => {
+  diagnostic = {
+    fit: { reason: 'insufficient_stars', train_stars: 73, validation_stars: 13, fitted: false },
+    frame_ids: [],
+    candidates: [],
+    measured: [],
+    applied: false,
+  };
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  expect(screen.getByText('合格的共同恒星不足，无法可靠诊断。')).toBeInTheDocument();
+  expect(screen.getByText('训练 73 星 / 留出 13 星。')).toBeInTheDocument();
+  expect(screen.queryByText(/留出对数通量误差/)).not.toBeInTheDocument();
+  expect(screen.getByRole('img', { name: '恒星通量测量位置' })).toHaveAttribute(
+    'src',
+    '/measured.jpg?token=',
+  );
 });
 
 it('renders a pure-sky view from the existing atlas without rebuilding it', async () => {

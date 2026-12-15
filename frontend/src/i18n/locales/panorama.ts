@@ -1,4 +1,19 @@
 export const zhPanorama = {
+  diagnoseGain: '诊断恒星通量',
+  diagnoseHint: '测量共同恒星并独立留出验证，仅诊断；不应用增益，不改变天空或导出。',
+  diagnoseResult: '恒星通量诊断（未应用）',
+  diagnoseImage: '恒星通量测量位置',
+  diagnoseImageHint: '绿圈为最后一帧通过单帧测光筛选的星；不代表跨帧验证通过。',
+  diagnoseStats: '训练 {{train}} 星 / 留出 {{test}} 星。',
+  diagnoseError: '留出对数通量误差 {{before}}% → {{after}}%；候选增益 {{min}}–{{max}} 倍。',
+  gainReason_passed: '恒星检验通过；仍需检验背景、颜色及噪声，尚未应用增益。',
+  gainReason_insufficient_stars: '合格的共同恒星不足，无法可靠诊断。',
+  gainReason_budget_or_frames: '需要3–300帧，测量总数须在预算内。',
+  gainReason_radial_degenerate: '恒星的径向运动不足，无法区分镜头响应与逐帧变化。',
+  gainReason_frame_support: '部分帧缺少独立恒星支持或测光图不连通。',
+  gainReason_frame_regression: '部分帧的独立恒星误差增大，候选被拒绝。',
+  gainReason_validation_failed: '独立恒星验证未达到改善门槛，候选被拒绝。',
+  gainReason_gain_limit: '候选增益超出0.8–1.25倍限制，未采用。',
   graphCut: '图割接缝（实验·单源）',
   graphCutHint: '在质量允许的重叠区移动接缝并避开亮星；每处选用1张原片，不混合颜色。',
   graphCutPartial: '部分接缝超出本轮处理预算，已保留原来的来源。',
@@ -56,6 +71,28 @@ export const zhPanorama = {
 };
 
 export const enPanorama: Record<keyof typeof zhPanorama, string> = {
+  diagnoseGain: 'Diagnose stellar flux',
+  diagnoseHint:
+    'Measure shared stars with whole-star holdouts. Diagnostic only; sky and exports are unchanged.',
+  diagnoseResult: 'Stellar flux diagnostic (not applied)',
+  diagnoseImage: 'Stellar aperture positions',
+  diagnoseImageHint:
+    'Green circles mark stars passing single-frame filters in the last frame, before cross-frame validation.',
+  diagnoseStats: '{{train}} training / {{test}} held-out stars.',
+  diagnoseError:
+    'Held-out log-flux error {{before}}% → {{after}}%; candidate gain {{min}}–{{max}}.',
+  gainReason_passed:
+    'Stellar validation passed; background, color and noise still require checks. No gain applied.',
+  gainReason_insufficient_stars: 'Insufficient eligible shared stars for a reliable diagnostic.',
+  gainReason_budget_or_frames: 'Requires 3–300 frames within the measurement budget.',
+  gainReason_radial_degenerate:
+    'Insufficient radial star motion to separate response from frame variation.',
+  gainReason_frame_support:
+    'Some frames lack independent stellar support or connected measurements.',
+  gainReason_frame_regression:
+    'Held-out stellar errors increased in some frames; candidate rejected.',
+  gainReason_validation_failed: 'Whole-star validation did not meet the improvement threshold.',
+  gainReason_gain_limit: 'Candidate gain exceeds the 0.8–1.25 limit and was rejected.',
   graphCut: 'Graph-cut seams (experimental, single source)',
   graphCutHint:
     'Move seams in quality-approved overlaps and avoid bright stars. Use one source per location without blending colors.',

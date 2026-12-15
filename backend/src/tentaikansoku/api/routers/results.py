@@ -135,6 +135,13 @@ def render_panorama(project_id: str, body: PanoramaViewRequest, state: State) ->
     return state.panorama.render(state.projects.get(project_id), body)
 
 
+@router.post(
+    "/{project_id}/panorama/gain-diagnostics", status_code=202, operation_id="diagnosePanoramaGain"
+)
+def diagnose_panorama_gain(project_id: str, state: State) -> PanoramaJob:
+    return state.panorama.diagnose_gain(state.projects.get(project_id))
+
+
 @router.get("/{project_id}/panorama/outputs/{key}", operation_id="getPanoramaOutput")
 def get_panorama_output(project_id: str, key: CacheKey, state: State) -> PanoramaOutput:
     return state.panorama.output(state.projects.get(project_id), key)

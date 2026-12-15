@@ -927,6 +927,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/panorama/gain-diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Diagnose Panorama Gain */
+        post: operations["diagnosePanoramaGain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/panorama/outputs/{key}": {
         parameters: {
             query?: never;
@@ -1063,6 +1080,39 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ApertureRejections */
+        ApertureRejections: {
+            /**
+             * Saturated
+             * @default 0
+             */
+            saturated?: number;
+            /**
+             * Crowded
+             * @default 0
+             */
+            crowded?: number;
+            /**
+             * Edge
+             * @default 0
+             */
+            edge?: number;
+            /**
+             * Ground
+             * @default 0
+             */
+            ground?: number;
+            /**
+             * Low Signal
+             * @default 0
+             */
+            low_signal?: number;
+            /**
+             * Growth
+             * @default 0
+             */
+            growth?: number;
+        };
         /**
          * CacheUsage
          * @description 项目缓存占用（字节）。源文件与导出目录不计入。
@@ -1379,6 +1429,108 @@ export interface components {
             name: string;
             /** Path */
             path: string;
+        };
+        /**
+         * GainFit
+         * @description 诊断候选，accepted仅表示通过恒星检验，不代表可应用于天空背景。
+         */
+        GainFit: {
+            /**
+             * Accepted
+             * @default false
+             */
+            accepted?: boolean;
+            /**
+             * Reason
+             * @default insufficient_stars
+             */
+            reason?: string;
+            /**
+             * Train Stars
+             * @default 0
+             */
+            train_stars?: number;
+            /**
+             * Validation Stars
+             * @default 0
+             */
+            validation_stars?: number;
+            /**
+             * Observations
+             * @default 0
+             */
+            observations?: number;
+            /**
+             * Fitted
+             * @default false
+             */
+            fitted?: boolean;
+            /**
+             * Train Support
+             * @default []
+             */
+            train_support?: number[];
+            /**
+             * Validation Support
+             * @default []
+             */
+            validation_support?: number[];
+            /**
+             * Before
+             * @default 0
+             */
+            before?: number;
+            /**
+             * After
+             * @default 0
+             */
+            after?: number;
+            /**
+             * P95 Before
+             * @default 0
+             */
+            p95_before?: number;
+            /**
+             * P95 After
+             * @default 0
+             */
+            p95_after?: number;
+            /**
+             * Excitation
+             * @default 0
+             */
+            excitation?: number;
+            /**
+             * Condition
+             * @default 0
+             */
+            condition?: number;
+            /**
+             * Gain Min
+             * @default 1
+             */
+            gain_min?: number;
+            /**
+             * Gain Max
+             * @default 1
+             */
+            gain_max?: number;
+            /**
+             * Coefficients
+             * @default [
+             *       0,
+             *       0
+             *     ]
+             */
+            coefficients?: [
+                number,
+                number
+            ];
+            /**
+             * Frame Zeropoints
+             * @default []
+             */
+            frame_zeropoints?: number[];
         };
         /** GradientExclusionsInfo */
         GradientExclusionsInfo: {
@@ -1906,6 +2058,50 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** PanoramaGainReport */
+        PanoramaGainReport: {
+            fit: components["schemas"]["GainFit"];
+            /**
+             * Anchor
+             * @default
+             */
+            anchor?: string;
+            /**
+             * Aperture Radii
+             * @default [
+             *       6,
+             *       10,
+             *       14,
+             *       20
+             *     ]
+             */
+            aperture_radii?: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /**
+             * Isolation Pixels
+             * @default 22
+             */
+            isolation_pixels?: number;
+            /** Frame Ids */
+            frame_ids: string[];
+            /** Candidates */
+            candidates: number[];
+            /** Measured */
+            measured: number[];
+            /** Rejections */
+            rejections?: components["schemas"]["ApertureRejections"][];
+            /** Skipped */
+            skipped?: string[];
+            /**
+             * Applied
+             * @default false
+             */
+            applied?: boolean;
+        };
         /** PanoramaGroundOption */
         PanoramaGroundOption: {
             /** Id */
@@ -1999,6 +2195,11 @@ export interface components {
              * @default false
              */
             seam_partial?: boolean;
+            /** Gain Diagnostic Key */
+            gain_diagnostic_key?: string | null;
+            gain_diagnostic?: components["schemas"]["PanoramaGainReport"] | null;
+            /** Gain Preview Url */
+            gain_preview_url?: string | null;
         };
         /** PanoramaJob */
         PanoramaJob: {
@@ -2026,6 +2227,7 @@ export interface components {
             height?: number;
             /** Exports */
             exports?: components["schemas"]["ExportFileInfo"][];
+            gain_diagnostic?: components["schemas"]["PanoramaGainReport"] | null;
         };
         /** PanoramaSettings */
         PanoramaSettings: {
@@ -6187,6 +6389,64 @@ export interface operations {
                 "application/json": components["schemas"]["PanoramaViewRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaJob"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diagnosePanoramaGain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             202: {

@@ -4459,6 +4459,78 @@
         }
       }
     },
+    "/api/projects/{project_id}/panorama/gain-diagnostics": {
+      "post": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Diagnose Panorama Gain",
+        "operationId": "diagnosePanoramaGain",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/panorama/outputs/{key}": {
       "get": {
         "tags": [
@@ -5183,6 +5255,42 @@
   },
   "components": {
     "schemas": {
+      "ApertureRejections": {
+        "properties": {
+          "saturated": {
+            "type": "integer",
+            "title": "Saturated",
+            "default": 0
+          },
+          "crowded": {
+            "type": "integer",
+            "title": "Crowded",
+            "default": 0
+          },
+          "edge": {
+            "type": "integer",
+            "title": "Edge",
+            "default": 0
+          },
+          "ground": {
+            "type": "integer",
+            "title": "Ground",
+            "default": 0
+          },
+          "low_signal": {
+            "type": "integer",
+            "title": "Low Signal",
+            "default": 0
+          },
+          "growth": {
+            "type": "integer",
+            "title": "Growth",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ApertureRejections"
+      },
       "CacheUsage": {
         "properties": {
           "total_bytes": {
@@ -6000,6 +6108,125 @@
           "path"
         ],
         "title": "FsRoot"
+      },
+      "GainFit": {
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted",
+            "default": false
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": "insufficient_stars"
+          },
+          "train_stars": {
+            "type": "integer",
+            "title": "Train Stars",
+            "default": 0
+          },
+          "validation_stars": {
+            "type": "integer",
+            "title": "Validation Stars",
+            "default": 0
+          },
+          "observations": {
+            "type": "integer",
+            "title": "Observations",
+            "default": 0
+          },
+          "fitted": {
+            "type": "boolean",
+            "title": "Fitted",
+            "default": false
+          },
+          "train_support": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Train Support",
+            "default": []
+          },
+          "validation_support": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Validation Support",
+            "default": []
+          },
+          "before": {
+            "type": "number",
+            "title": "Before",
+            "default": 0
+          },
+          "after": {
+            "type": "number",
+            "title": "After",
+            "default": 0
+          },
+          "p95_before": {
+            "type": "number",
+            "title": "P95 Before",
+            "default": 0
+          },
+          "p95_after": {
+            "type": "number",
+            "title": "P95 After",
+            "default": 0
+          },
+          "excitation": {
+            "type": "number",
+            "title": "Excitation",
+            "default": 0
+          },
+          "condition": {
+            "type": "number",
+            "title": "Condition",
+            "default": 0
+          },
+          "gain_min": {
+            "type": "number",
+            "title": "Gain Min",
+            "default": 1
+          },
+          "gain_max": {
+            "type": "number",
+            "title": "Gain Max",
+            "default": 1
+          },
+          "coefficients": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Coefficients",
+            "default": [
+              0,
+              0
+            ]
+          },
+          "frame_zeropoints": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Frame Zeropoints",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "GainFit",
+        "description": "诊断候选，accepted仅表示通过恒星检验，不代表可应用于天空背景。"
       },
       "GradientExclusionsInfo": {
         "properties": {
@@ -7161,6 +7388,97 @@
         ],
         "title": "OperatorInfo"
       },
+      "PanoramaGainReport": {
+        "properties": {
+          "fit": {
+            "$ref": "#/components/schemas/GainFit"
+          },
+          "anchor": {
+            "type": "string",
+            "title": "Anchor",
+            "default": ""
+          },
+          "aperture_radii": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Aperture Radii",
+            "default": [
+              6,
+              10,
+              14,
+              20
+            ]
+          },
+          "isolation_pixels": {
+            "type": "number",
+            "title": "Isolation Pixels",
+            "default": 22
+          },
+          "frame_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frame Ids"
+          },
+          "candidates": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "measured": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Measured"
+          },
+          "rejections": {
+            "items": {
+              "$ref": "#/components/schemas/ApertureRejections"
+            },
+            "type": "array",
+            "title": "Rejections"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "applied": {
+            "type": "boolean",
+            "title": "Applied",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "fit",
+          "frame_ids",
+          "candidates",
+          "measured"
+        ],
+        "title": "PanoramaGainReport"
+      },
       "PanoramaGroundOption": {
         "properties": {
           "id": {
@@ -7337,6 +7655,38 @@
             "type": "boolean",
             "title": "Seam Partial",
             "default": false
+          },
+          "gain_diagnostic_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Diagnostic Key"
+          },
+          "gain_diagnostic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PanoramaGainReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gain_preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Preview Url"
           }
         },
         "type": "object",
@@ -7407,6 +7757,16 @@
             },
             "type": "array",
             "title": "Exports"
+          },
+          "gain_diagnostic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PanoramaGainReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

@@ -63,6 +63,7 @@ Tentaikansoku/
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── sky_model.py   # 天空 U²-Net 的纯数组前后处理（显示拉伸、RGB 归一化、概率校验）
 │   │   │   ├── panorama.py    # 固定机位天空全景：重叠星点约束、天极 / 镜头拟合、球面范围与取景投影
+│   │   │   ├── panorama_gain.py # 共同恒星ROI测光、独立留出与径向响应诊断
 │   │   │   ├── panorama_photometry.py # 共同天区的稳健RGB背景匹配、留出验证与暗部约束
 │   │   │   ├── panorama_background.py # 可选二维背景差分：稀疏稳健拟合、天球宏块留出与区域退化拒绝
 │   │   │   ├── panorama_seam.py # 单源图割接缝：质量约束、亮星代价、八邻域最小割与节点预算
@@ -84,6 +85,7 @@ Tentaikansoku/
 │   │   │   ├── frames.py      # 帧相关产物：SourceList / GroundFramesInput（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis、ScenarioResult
 │   │   │   ├── panorama.py    # 天空全景快照、天球几何、局部覆盖与独立取景产物
 │   │   │   ├── panorama_sampling.py # 全景与接缝共用的相机采样、有效天空和几何质量
+│   │   │   ├── panorama_gain.py # 独立恒星通量诊断产物，不接入天空合成依赖
 │   │   │   ├── halpha.py     # 外部 Hα 结构化来源 / 区域与无强度增强层
 │   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
 │   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）

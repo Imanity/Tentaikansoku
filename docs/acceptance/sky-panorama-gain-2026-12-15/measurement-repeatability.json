@@ -1,0 +1,58 @@
+{
+  "warning": "Research ablation only: bypassing the cross-frame aperture-growth filter. Never applied to images.",
+  "tracks": 1238,
+  "shared_three_frames": 695,
+  "rejected_variable_growth": 609,
+  "growth_log_span_quantiles": [
+    0.026318492296273248,
+    0.0631410579717899,
+    0.10337196821027998
+  ],
+  "ablation": {
+    "accepted": false,
+    "reason": "gain_limit",
+    "train_stars": 561,
+    "validation_stars": 134,
+    "observations": 4069,
+    "fitted": true,
+    "train_support": [
+      344,
+      377,
+      410,
+      420,
+      419,
+      376,
+      259
+    ],
+    "validation_support": [
+      92,
+      103,
+      104,
+      102,
+      97,
+      83,
+      54
+    ],
+    "before": 0.12341529064584134,
+    "after": 0.11341440933994498,
+    "p95_before": 0.40876381648872107,
+    "p95_after": 0.4016817850283199,
+    "excitation": 0.02143443746428832,
+    "condition": 3.827418268580069,
+    "gain_min": 0.3960047519818801,
+    "gain_max": 1.0911182399417778,
+    "coefficients": [
+      1.7953958397452,
+      -1.0100967495336417
+    ],
+    "frame_zeropoints": [
+      0.12852276293882167,
+      0.07425333196511738,
+      0.0020002008754001262,
+      0.0,
+      -0.007806871674232266,
+      -0.04684625679965543,
+      -0.08720307856033907
+    ]
+  }
+}

@@ -25,6 +25,11 @@
 | [0019](0019-optional-apple-metal.md) | Apple Silicon 的可选 Metal 统计后端与 CUDA 隔离 | 已采纳 | 2026-12-05 |
 | [0020](0020-external-halpha-prototype.md) | 外部 Hα 的离线天球投影与隔离原型 | 已采纳（研究原型） | 2026-12-05 |
 | [0021](0021-optional-halpha-result-layer.md) | 按需启用的 Hα 结果图层与共享增强缓存 | 已采纳 | 2026-12-05 |
+| [0022](0022-time-sequence-sky-panorama.md) | 固定机位时间序列天空全景与独立取景 | 已采纳 | 2026-12-15 |
+| [0023](0023-panorama-background-matching.md) | 共同天区RGB常量背景匹配与暗部保护 | 已采纳 | 2026-12-15 |
+| [0024](0024-spatial-panorama-background.md) | 二维背景实验、空间留出与回退 | 已采纳 | 2026-12-15 |
+| [0025](0025-single-source-panorama-seams.md) | 质量约束的单源图割接缝 | 已采纳 | 2026-12-15 |
+| [0026](0026-stellar-panorama-gain-diagnostic.md) | 独立恒星通量诊断先于增益应用 | 已采纳 | 2026-12-15 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 
