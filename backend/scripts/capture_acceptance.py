@@ -74,11 +74,22 @@ def _events(client: httpx.Client, pid: str) -> list[dict[str, Any]]:
         since = batch[-1]["seq"]
 
 
-def _capture_panorama(client: httpx.Client, pid: str, out: Path, timeout: float) -> None:
+def _capture_panorama(
+    client: httpx.Client,
+    pid: str,
+    out: Path,
+    timeout: float,
+    mode: str = "offset",
+    fusion: str = "select",
+) -> None:
     """采集天空全景及时间轴两端的正式后端代理产物。"""
-    response = client.post(f"/api/projects/{pid}/panorama/build", json={})
+    response = client.post(
+        f"/api/projects/{pid}/panorama/build",
+        json={"photometric": mode, "fusion": fusion, "max_frames": 1},
+    )
     response.raise_for_status()
     build = response.json()
+    job_ids = {build["job"]["id"]}
     job = _wait(client, pid, build["job"]["id"], timeout)
     if job["status"] != "done":
         raise RuntimeError(f"全景生成失败：{job.get('error')}")
@@ -97,6 +108,7 @@ def _capture_panorama(client: httpx.Client, pid: str, out: Path, timeout: float)
         )
         response.raise_for_status()
         submitted = response.json()
+        job_ids.add(submitted["job"]["id"])
         job = _wait(client, pid, submitted["job"]["id"], timeout)
         if job["status"] != "done":
             raise RuntimeError(f"全景取景失败：{job.get('error')}")
@@ -108,6 +120,7 @@ def _capture_panorama(client: httpx.Client, pid: str, out: Path, timeout: float)
         {"step": event["step"], "type": event["type"], "payload": event["payload"]}
         for event in _events(client, pid)
         if (event.get("step") or "").startswith("pano_")
+        and event.get("job_id") in job_ids
         and (
             event["type"] == "metric"
             or (event["type"] == "step.status" and event["payload"]["status"] == "done")
@@ -142,6 +155,18 @@ def main() -> int:
         "--panorama-compare",
         action="store_true",
         help="采集全景及原始 / 匹配背景的共同拉伸对照（包含 --panorama）",
+    )
+    parser.add_argument(
+        "--panorama-mode",
+        choices=["none", "offset", "quadratic"],
+        default="offset",
+        help="天空背景模式；二维模式对照时另生成常量基线",
+    )
+    parser.add_argument(
+        "--panorama-fusion",
+        choices=["select", "feather", "graph_cut"],
+        default="select",
+        help="天空选源 / 融合；graph_cut对照几何择优，均保持每处1张设置",
     )
     args = parser.parse_args()
     if not args.token:
@@ -207,11 +232,27 @@ def main() -> int:
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
     if (args.panorama or args.panorama_compare) and job["status"] == "done":
-        _capture_panorama(client, pid, out, args.timeout)
+        _capture_panorama(client, pid, out, args.timeout, args.panorama_mode, args.panorama_fusion)
         if args.panorama_compare:
             capture_background_comparison(
-                client, pid, out, Path(project["path"]), _wait, args.timeout
+                client,
+                pid,
+                out,
+                Path(project["path"]),
+                _wait,
+                args.timeout,
+                reference_fusion="select" if args.panorama_fusion == "graph_cut" else None,
             )
+            if args.panorama_mode == "quadratic" and args.panorama_fusion != "graph_cut":
+                capture_background_comparison(
+                    client,
+                    pid,
+                    out,
+                    Path(project["path"]),
+                    _wait,
+                    args.timeout,
+                    reference_mode="offset",
+                )
     print(f"界面截图请在浏览器中打开项目 {pid}（见 docs/acceptance/README.md）")
     return 0 if job["status"] == "done" else 1
 

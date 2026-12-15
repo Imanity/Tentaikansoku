@@ -1,0 +1,156 @@
+"""二维天空背景的有界代理采样；大图计算仍在天空合并的瓦片中执行。"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from tentaikansoku.core.panorama import sample_region
+from tentaikansoku.core.panorama_background import (
+    F32,
+    BackgroundSupport,
+    SpatialBackgroundFit,
+    SpatialOverlap,
+    fit_spatial_background,
+)
+from tentaikansoku.pipeline.frames import ProxyFrames
+from tentaikansoku.pipeline.operator import OpContext
+from tentaikansoku.pipeline.panorama import PanoramaGeometry
+from tentaikansoku.pipeline.panorama_sampling import (
+    close_mapping as _close,
+)
+from tentaikansoku.pipeline.panorama_sampling import (
+    source_pixels as _source_pixels,
+)
+from tentaikansoku.pipeline.panorama_sampling import (
+    valid_sky as _valid_sky,
+)
+
+
+def sample_spatial_background(
+    ctx: OpContext,
+    geometry: PanoramaGeometry,
+    proxies: ProxyFrames,
+    sky: F32,
+    baseline: F32,
+    lower_bounds: F32,
+    *,
+    shadow_fraction: float,
+    max_correction: float,
+) -> SpatialBackgroundFit:
+    """从最多两个同时打开的代理图采样共同天空，返回每源低阶RGB修正。"""
+    if len(geometry.frames) > 300:
+        return SpatialBackgroundFit(np.zeros((len(geometry.frames), 6, 3), np.float32), False)
+    camera = geometry.camera.to_core()
+    proxy_index = {f.id: f for f in proxies.frames}
+    gx, gy = (
+        a.astype(np.float32)
+        for a in np.meshgrid(
+            np.linspace(4, camera.width - 5, 36), np.linspace(4, camera.height - 5, 28)
+        )
+    )
+    own_sky = _valid_sky(sky, camera, gx, gy) > 0.95
+    rays = camera.pixel_to_ray(gx, gy)
+    overlaps: list[SpatialOverlap] = []
+    support: list[BackgroundSupport] = []
+    for i, frame in enumerate(geometry.frames):
+        ctx.check_cancelled()
+        image = np.load(proxies.path(proxy_index[frame.frame.id].file), mmap_mode="r")
+        try:
+            # 中值先抑制局部星点，防止亮星提高暗部保护所允许的负修正。
+            smooth = cv2.medianBlur(image, 5)
+            sx, sy = np.meshgrid(
+                np.linspace(0, camera.width - 1, 65, dtype=np.float32),
+                np.linspace(0, camera.height - 1, 49, dtype=np.float32),
+            )
+            sx, sy = sx.astype(np.float32), sy.astype(np.float32)
+            valid_support = _valid_sky(sky, camera, sx, sy) > 0.95
+            px, py = (
+                (sx + 0.5) * image.shape[1] / camera.width - 0.5,
+                (sy + 0.5) * image.shape[0] / camera.height - 0.5,
+            )
+            floor = np.asarray(
+                -sample_region(smooth, px, py)[valid_support] / 65535 * shadow_fraction,
+                dtype=np.float32,
+            )
+            support.append(
+                BackgroundSupport(
+                    np.column_stack(
+                        [
+                            2 * (sx[valid_support] + 0.5) / camera.width - 1,
+                            2 * (sy[valid_support] + 0.5) / camera.height - 1,
+                        ]
+                    ).astype(np.float32),
+                    floor,
+                )
+            )
+            px, py = (
+                (gx + 0.5) * image.shape[1] / camera.width - 0.5,
+                (gy + 0.5) * image.shape[0] / camera.height - 0.5,
+            )
+            left = sample_region(smooth, px, py) / 65535
+            del smooth
+            world = (rays @ np.asarray(frame.rotation.matrix).T).reshape(*gx.shape, 3)
+            # 所有边按同一天球宏块留出，避免同一位置从别的配对泄漏到训练集。
+            longitude = np.arctan2(world[..., 0], world[..., 2])
+            latitude = np.arctan2(-world[..., 1], np.hypot(world[..., 0], world[..., 2]))
+            held_out = (np.floor(longitude / 0.18) + 2 * np.floor(latitude / 0.18)) % 5 == 0
+            for gap in (1, 4, 16):
+                j = i - gap
+                if j < 0:
+                    continue
+                ctx.check_cancelled()
+                other = geometry.frames[j]
+                target = np.load(proxies.path(proxy_index[other.frame.id].file), mmap_mode="r")
+                try:
+                    tx, ty = _source_pixels(camera, world, other.rotation)
+                    valid = own_sky & (_valid_sky(sky, camera, tx, ty) > 0.95)
+                    px, py = (
+                        (tx + 0.5) * target.shape[1] / camera.width - 0.5,
+                        (ty + 0.5) * target.shape[0] / camera.height - 0.5,
+                    )
+                    right = sample_region(cv2.medianBlur(target, 5), px, py) / 65535
+                    valid &= (left.min(axis=2) > 1e-5) & (right.min(axis=2) > 1e-5)
+                    valid &= (left.max(axis=2) < 0.95) & (right.max(axis=2) < 0.95)
+                    if valid.sum() >= 48:
+                        take = np.linspace(
+                            0, int(valid.sum()) - 1, min(256, int(valid.sum()))
+                        ).astype(int)
+                        source_xy = np.stack(
+                            [2 * (gx + 0.5) / camera.width - 1, 2 * (gy + 0.5) / camera.height - 1],
+                            axis=-1,
+                        )[valid][take]
+                        target_xy = np.stack(
+                            [2 * (tx + 0.5) / camera.width - 1, 2 * (ty + 0.5) / camera.height - 1],
+                            axis=-1,
+                        )[valid][take]
+                        overlaps.append(
+                            SpatialOverlap(
+                                i,
+                                j,
+                                source_xy,
+                                target_xy,
+                                (right - left)[valid][take],
+                                held_out[valid][take],
+                            )
+                        )
+                finally:
+                    _close(target)
+        finally:
+            _close(image)
+        ctx.progress(
+            i + 1,
+            len(geometry.frames),
+            "取样二维背景与暗部",
+            fraction=0.8 + 0.15 * (i + 1) / len(geometry.frames),
+        )
+    return fit_spatial_background(
+        len(geometry.frames),
+        overlaps,
+        support,
+        anchor=next(i for i, f in enumerate(geometry.frames) if f.frame.id == geometry.anchor),
+        baseline=baseline,
+        check=ctx.check_cancelled,
+        max_correction=max_correction,
+        lower_bounds=lower_bounds,
+    )

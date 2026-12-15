@@ -4,6 +4,8 @@
 
 | 里程碑 | 报告 | 截图目录 |
 |---|---|---|
+| 单源图割接缝实验模式 | [sky-panorama-seam-2026-12-15.md](sky-panorama-seam-2026-12-15.md) | [sky-panorama-seam-2026-12-15/](sky-panorama-seam-2026-12-15/) |
+| 二维天空背景实验模式与自动回退 | [sky-panorama-spatial-2026-12-15.md](sky-panorama-spatial-2026-12-15.md) | [sky-panorama-spatial-2026-12-15/](sky-panorama-spatial-2026-12-15/) |
 | 全景背景匹配、暗部保护与7张RAW实拍 | [sky-panorama-background-2026-12-15.md](sky-panorama-background-2026-12-15.md) | [sky-panorama-background-2026-12-15/](sky-panorama-background-2026-12-15/) |
 | 固定机位天空全景与时间轴取景首版 | [sky-panorama-2026-12-15.md](sky-panorama-2026-12-15.md) | [sky-panorama-2026-12-15/](sky-panorama-2026-12-15/) |
 | 双实拍原尺寸数量 / 缩星 / Hα验证：250张 | [dark_250-2026-12-07.md](dark_250-2026-12-07.md) | [轻量对照图与说明](datasets-2026-12-07/README.md)；按用户要求原尺寸结果只保留本地 |

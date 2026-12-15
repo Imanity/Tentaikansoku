@@ -13,8 +13,17 @@ from tentaikansoku.core.panorama_photometry import BackgroundOverlap, fit_backgr
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import ProxyFrames
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
-from tentaikansoku.pipeline.operators.panorama import _close, _source_pixels, _valid_sky
+from tentaikansoku.pipeline.operators.panorama_spatial import sample_spatial_background
 from tentaikansoku.pipeline.panorama import PanoramaGeometry, PanoramaPhotometry, PanoramaSources
+from tentaikansoku.pipeline.panorama_sampling import (
+    close_mapping as _close,
+)
+from tentaikansoku.pipeline.panorama_sampling import (
+    source_pixels as _source_pixels,
+)
+from tentaikansoku.pipeline.panorama_sampling import (
+    valid_sky as _valid_sky,
+)
 from tentaikansoku.pipeline.segmentation import SkyMask
 
 
@@ -26,10 +35,10 @@ class PanoramaPhotometryParams(BaseModel):
         title="暗部保护比例",
         description="负修正最多使用源片天空0.1%低分位亮度的此比例，保护暗角与暗星；0禁止负修正。",
     )
-    mode: Literal["none", "offset"] = Field(
+    mode: Literal["none", "offset", "quadratic"] = Field(
         "offset",
         title="天空背景匹配",
-        description="用重叠天区的RGB差校正各源片背景；只加常量，不缩放星点通量。留出验证不通过时不应用。",
+        description="offset匹配RGB常量；quadratic拟合低频二维差异，空间留出不优于常量时回退。均不缩放星点通量。",
         json_schema_extra={"x-ui": {"basic": True}},
     )
     max_correction: float = Field(
@@ -43,7 +52,7 @@ class PanoramaPhotometryParams(BaseModel):
 
 class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
     id: ClassVar[str] = "panorama_photometry"
-    version: ClassVar[int] = 1
+    version: ClassVar[int] = 3
     title: ClassVar[str] = "匹配天空背景"
     description: ClassVar[str] = (
         "在共同天区做稳健RGB差分，锚点颜色不变；减少不同时刻源片的背景接缝。"
@@ -64,7 +73,9 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
         if params.mode == "none":
             return {
                 "photometry": PanoramaPhotometry(
-                    frame_ids=identities, offsets=np.zeros((len(identities), 3)).tolist()
+                    frame_ids=identities,
+                    offsets=np.zeros((len(identities), 3)).tolist(),
+                    model="none",
                 )
             }
         proxies, mask_art = sources.resolve("proxies"), sources.resolve("mask")
@@ -139,6 +150,49 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
             max_correction=params.max_correction,
             lower_bounds=lower_bounds,
         )
+        if params.mode == "quadratic":
+            spatial = sample_spatial_background(
+                ctx,
+                geometry,
+                proxies,
+                sky,
+                fit.offsets,
+                lower_bounds,
+                shadow_fraction=params.shadow_fraction,
+                max_correction=params.max_correction,
+            )
+            ctx.metric("photometry_spatial_applied", float(spatial.accepted))
+            ctx.metric("photometry_spatial_baseline", spatial.baseline)
+            ctx.metric("photometry_spatial_validation", spatial.after)
+            ctx.metric("photometry_spatial_worsened_pairs", spatial.worsened_pairs)
+            ctx.log.info(
+                "二维天空背景验证完成",
+                applied=spatial.accepted,
+                constant_error=spatial.baseline,
+                spatial_error=spatial.after,
+            )
+            if spatial.accepted:
+                ctx.metric("photometry_applied", 1)
+                ctx.metric("photometry_samples", spatial.samples)
+                ctx.metric("photometry_validation_before", spatial.before)
+                ctx.metric("photometry_validation_after", spatial.after)
+                ctx.metric("photometry_shadow_limited_frames", spatial.limited_frames)
+                ctx.progress(1, 1, "二维背景验证完成")
+                return {
+                    "photometry": PanoramaPhotometry(
+                        frame_ids=identities,
+                        offsets=np.zeros_like(fit.offsets).tolist(),
+                        coefficients=spatial.coefficients.tolist(),
+                        floors=lower_bounds.tolist(),
+                        model="quadratic",
+                        applied=True,
+                        connected=[identities[i] for i in spatial.connected],
+                        samples=spatial.samples,
+                        validation_before=spatial.before,
+                        validation_after=spatial.after,
+                        shadow_limited_frames=spatial.limited_frames,
+                    )
+                }
         ctx.metric("photometry_applied", float(fit.accepted))
         ctx.metric("photometry_samples", fit.samples)
         ctx.metric("photometry_validation_before", fit.validation_before)
@@ -163,5 +217,7 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
                 validation_after=fit.validation_after,
                 samples=fit.samples,
                 shadow_limited_frames=fit.limited_frames,
+                model="offset" if fit.accepted else "none",
+                spatial_fallback=params.mode == "quadratic",
             )
         }

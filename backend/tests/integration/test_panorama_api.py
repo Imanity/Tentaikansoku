@@ -13,7 +13,7 @@ from tentaikansoku.testing.synthetic import RenderOptions, SkySpec, sky_frame
 from .api_helpers import create_project, run_and_wait, wait_job
 
 
-def _sequence(path: Path, *, background_drift: bool = False) -> None:
+def _sequence(path: Path, *, background_drift: bool = False, spatial_drift: bool = False) -> None:
     path.mkdir()
     spec = SkySpec(
         width=640,
@@ -29,6 +29,12 @@ def _sequence(path: Path, *, background_drift: bool = False) -> None:
         if background_drift:
             image = np.repeat(image[..., None], 3, axis=2)
             image += np.array([0.0015, 0.0008, 0.002], np.float32) * (i - 3)
+        if spatial_drift:
+            if image.ndim == 2:
+                image = np.repeat(image[..., None], 3, axis=2)
+            y, x = np.mgrid[-1 : 1 : complex(426), -1 : 1 : complex(640)].astype(np.float32)
+            field = (x * 0.002 + y * 0.001 + x * y * 0.001) * (i - 3)
+            image += field[..., None] * np.array([1, 0.7, 1.2], np.float32)
         write_synthetic_jpeg(
             path / f"sky_{i:02}.jpg",
             image,
@@ -192,3 +198,104 @@ def test_panorama_background_matching_reduces_real_operator_seams(
         and e["payload"]["status"] == "cached"
         for e in events
     )
+
+
+def test_spatial_background_keeps_single_source_detail_and_improves_over_constant(
+    client: TestClient,
+    workspace: Path,
+) -> None:
+    photos = workspace / "photos"
+    _sequence(photos, spatial_drift=True)
+    project = create_project(client, workspace, template="fixed")
+    pid, root = project["id"], Path(project["path"])
+    client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    assert run_and_wait(client, pid, target="scenario")["status"] == "done"
+    assert run_and_wait(client, pid, target="segment")["status"] == "done"
+    constant = _job(client, pid, "build", {"photometric": "offset"})
+    original = root / "cache/artifacts" / constant["cache_key"]
+    spatial = _job(client, pid, "build", {"photometric": "quadratic"})
+    corrected = root / "cache/artifacts" / spatial["cache_key"]
+    info = client.get(f"/api/projects/{pid}/panorama").json()
+    assert info["settings"]["photometric"] == "quadratic"
+    assert info["photometry_model"] == "quadratic"
+    assert not info["photometry_spatial_fallback"]
+    labels = np.load(original / "source.npy")
+    assert np.array_equal(labels, np.load(corrected / "source.npy"))
+    assert np.array_equal(np.load(original / "coverage.npy"), np.load(corrected / "coverage.npy"))
+    assert np.load(corrected / "coverage.npy").max() == 1
+    before, after = np.load(original / "sky.npy"), np.load(corrected / "sky.npy")
+    valid = (labels >= 0) & (
+        cv2.erode(labels.astype(np.float32), np.ones((5, 5), np.uint8)) == labels
+    )
+    valid &= cv2.dilate(labels.astype(np.float32), np.ones((5, 5), np.uint8)) == labels
+    # 跨来源边界以外只增加低频场，单源星点的高频结构不被平滑或混入别帧。
+    high_frequency_change = cv2.Laplacian(after - before, cv2.CV_32F)
+    assert np.quantile(np.abs(high_frequency_change[valid]), 0.95) < 1e-5
+    events = client.get(
+        f"/api/projects/{pid}/events", params={"job_id": spatial["job"]["id"]}
+    ).json()
+    metrics = {e["payload"]["name"]: e["payload"]["value"] for e in events if e["type"] == "metric"}
+    assert metrics["photometry_spatial_validation"] < metrics["photometry_spatial_baseline"] * 0.9
+    assert metrics["photometry_spatial_worsened_pairs"] == 0
+
+
+def test_spatial_background_falls_back_when_only_two_sources_are_available(
+    client: TestClient,
+    workspace: Path,
+) -> None:
+    photos = workspace / "photos"
+    _sequence(photos)
+    project = create_project(client, workspace, template="fixed")
+    pid = project["id"]
+    paths = [str(p) for p in sorted(photos.glob("*.jpg"))[:2]]
+    client.put(f"/api/projects/{pid}/sources", json={"paths": paths})
+    assert run_and_wait(client, pid, target="scenario")["status"] == "done"
+    assert run_and_wait(client, pid, target="segment")["status"] == "done"
+    _job(client, pid, "build", {"photometric": "quadratic"})
+    info = client.get(f"/api/projects/{pid}/panorama").json()
+    assert info["photometry_spatial_fallback"]
+    assert info["photometry_model"] in ("offset", "none")
+
+
+def test_graph_cut_moves_single_source_seams_without_changing_coverage(
+    client: TestClient,
+    workspace: Path,
+) -> None:
+    photos = workspace / "photos"
+    _sequence(photos, spatial_drift=True)
+    project = create_project(client, workspace, template="fixed")
+    pid, root = project["id"], Path(project["path"])
+    client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    assert run_and_wait(client, pid, target="scenario")["status"] == "done"
+    assert run_and_wait(client, pid, target="segment")["status"] == "done"
+    quality = _job(client, pid, "build", {"fusion": "select"})
+    graph = _job(client, pid, "build", {"fusion": "graph_cut"})
+    old = root / "cache/artifacts" / quality["cache_key"]
+    new = root / "cache/artifacts" / graph["cache_key"]
+    before_labels = np.load(old / "source.npy")
+    after_labels = np.load(new / "source.npy")
+    assert np.any(before_labels != after_labels)
+    assert np.array_equal(np.load(old / "coverage.npy"), np.load(new / "coverage.npy"))
+    assert np.load(new / "coverage.npy").max() == 1
+    same = before_labels == after_labels
+    assert np.max(np.abs(np.load(new / "sky.npy")[same] - np.load(old / "sky.npy")[same])) == 0
+    info = client.get(f"/api/projects/{pid}/panorama").json()
+    assert info["seam_changed_fraction"] > 0
+    assert info["settings"]["max_frames"] == 1
+    assert (
+        client.post(
+            f"/api/projects/{pid}/panorama/build", json={"fusion": "graph_cut", "max_frames": 2}
+        ).status_code
+        == 422
+    )
+    events = client.get(f"/api/projects/{pid}/events", params={"job_id": graph["job"]["id"]}).json()
+    metrics = {e["payload"]["name"]: e["payload"]["value"] for e in events if e["type"] == "metric"}
+    assert metrics["seam_energy_after"] < metrics["seam_energy_before"]
+    fractions = [
+        e["payload"]["fraction"]
+        for e in events
+        if e["type"] == "step.progress"
+        and e["step"] == "pano_atlas"
+        and e["payload"].get("fraction") is not None
+    ]
+    assert fractions == sorted(fractions)

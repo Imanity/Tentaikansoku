@@ -52,6 +52,10 @@ class PanoramaInfo(BaseModel):
     photometry_before: float | None = None
     photometry_after: float | None = None
     photometry_shadow_limited: int = 0
+    photometry_model: str = "none"
+    photometry_spatial_fallback: bool = False
+    seam_changed_fraction: float | None = None
+    seam_partial: bool = False
 
 
 class PanoramaViewRequest(BaseModel):
@@ -170,11 +174,18 @@ class PanoramaService:
             return result
         result.atlas_key, result.width, result.height = key, atlas.width, atlas.height
         result.valid_fraction, result.rms_px = atlas.valid_fraction, atlas.geometry.rms_px
+        if atlas.seam is not None:
+            result.seam_changed_fraction = atlas.seam.changed_fraction
+            result.seam_partial = (
+                atlas.seam.pairs < atlas.seam.total_pairs or atlas.seam.limited_pairs > 0
+            )
         if atlas.photometry is not None:
             result.photometry_applied = atlas.photometry.applied
             result.photometry_before = atlas.photometry.validation_before
             result.photometry_after = atlas.photometry.validation_after
             result.photometry_shadow_limited = atlas.photometry.shadow_limited_frames
+            result.photometry_model = atlas.photometry.model
+            result.photometry_spatial_fallback = atlas.photometry.spatial_fallback
         result.frames = [
             PanoramaGroundOption(
                 id=f.frame.id,

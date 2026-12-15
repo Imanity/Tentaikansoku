@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import ClassVar, Literal
 
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from scipy.spatial.transform import Rotation
 
 from tentaikansoku.core.align.camera import CameraModel
@@ -22,18 +22,19 @@ from tentaikansoku.core.io import load_linear_u16
 from tentaikansoku.core.io.rgba import write_rgba16
 from tentaikansoku.core.panorama import (
     F32,
-    F64,
     SphereBounds,
     fit_sky_sequence,
     sample_region,
     sky_bounds,
     view_rays,
 )
+from tentaikansoku.core.panorama_background import evaluate_background
 from tentaikansoku.pipeline.alignment import CameraSpec, TransformSpec
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, ProxyFrames, capture_seconds
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
 from tentaikansoku.pipeline.operators.export import ExportedFile, ExportFiles
+from tentaikansoku.pipeline.operators.panorama_seam import plan_seams, prioritize_plan
 from tentaikansoku.pipeline.panorama import (
     PanoramaFrame,
     PanoramaGeometry,
@@ -44,15 +45,19 @@ from tentaikansoku.pipeline.panorama import (
     SkyPanorama,
     SphericalExtent,
 )
+from tentaikansoku.pipeline.panorama_sampling import (
+    close_mapping as _close,
+)
+from tentaikansoku.pipeline.panorama_sampling import (
+    source_pixels as _source_pixels,
+)
+from tentaikansoku.pipeline.panorama_sampling import source_score
+from tentaikansoku.pipeline.panorama_sampling import (
+    valid_sky as _valid_sky,
+)
 from tentaikansoku.pipeline.segmentation import SkyMask
 
 _TILE = 128
-
-
-def _close(array: object) -> None:
-    mapping = getattr(array, "_mmap", None)
-    if mapping is not None:
-        mapping.close()
 
 
 class GeometryParams(BaseModel):
@@ -173,26 +178,18 @@ class PanoramaParams(BaseModel):
         description="每个天球位置最多使用N张有效原片；默认1，覆盖不足时不重复补帧。",
         json_schema_extra={"x-ui": {"basic": True}},
     )
-    fusion: Literal["select", "feather"] = Field(
+    fusion: Literal["select", "feather", "graph_cut"] = Field(
         "select",
         title="融合方式",
-        description="select为连续区域择优；feather在重叠区混合至少两张来源，覆盖图记录实际贡献数。",
+        description="select连续区域择优；feather混合至少两源；graph_cut移动接缝、每处只选一张，要求max_frames=1。",
         json_schema_extra={"x-ui": {"basic": True}},
     )
 
-
-def _source_pixels(camera: CameraModel, rays: F64, rotation: TransformSpec) -> tuple[F32, F32]:
-    shape = rays.shape[:-1]
-    x, y = camera.ray_to_pixel(rays.reshape(-1, 3) @ np.asarray(rotation.matrix))
-    return x.reshape(shape).astype(np.float32), y.reshape(shape).astype(np.float32)
-
-
-def _valid_sky(sky: F32, camera: CameraModel, x: F32, y: F32) -> F32:
-    sx = (x + 0.5) * sky.shape[1] / camera.width - 0.5
-    sy = (y + 0.5) * sky.shape[0] / camera.height - 0.5
-    mask = sample_region(sky, sx, sy)
-    mask[(x < 3) | (y < 3) | (x > camera.width - 4) | (y > camera.height - 4)] = 0
-    return mask
+    @model_validator(mode="after")
+    def validate_fusion(self) -> PanoramaParams:
+        if self.fusion == "graph_cut" and self.max_frames != 1:
+            raise ValueError("图割接缝每处只选一张，请将每处最多帧数设为1")
+        return self
 
 
 def _copy_proxies(proxies: ProxyFrames, directory: Path) -> ProxyFrames:
@@ -229,7 +226,7 @@ def _preview(ctx: OpContext, image: F32, alpha: F32, display: StretchParams | No
 
 class SkyPanoramaOperator(Operator[PanoramaParams]):
     id: ClassVar[str] = "sky_panorama"
-    version: ClassVar[int] = 2
+    version: ClassVar[int] = 5
     title: ClassVar[str] = "拼接完整天空"
     description: ClassVar[str] = (
         "全序列观测并集、局部选源与堆栈；缺失区保持透明，缓存独立于最终取景。"
@@ -251,6 +248,14 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
         correction_index = dict(zip(photometry.frame_ids, photometry.offsets, strict=True))
         corrections = np.asarray(
             [correction_index.get(f.frame.id, [0, 0, 0]) for f in geometry.frames], dtype=np.float32
+        )
+        spatial_coefficients = (
+            np.asarray(photometry.coefficients, dtype=np.float32)
+            if photometry.model == "quadratic" and photometry.coefficients
+            else None
+        )
+        spatial_floors = (
+            np.asarray(photometry.floors, dtype=np.float32) if photometry.floors else None
         )
         proxies, mask_art = sources.resolve("proxies"), sources.resolve("mask")
         assert isinstance(proxies, ProxyFrames)
@@ -291,7 +296,7 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
         pw, ph = max(16, round(width * ratio)), max(16, round(height * ratio))
         n = len(geometry.frames)
         take = min(n, max(params.max_frames, 2 if params.fusion == "feather" else 1))
-        slots = min(n, take + 2)
+        slots = min(n, take + (3 if params.fusion == "graph_cut" else 2))
         required_disk = width * height * (slots * 7 + 18)
         if required_disk > shutil.disk_usage(ctx.workdir).free * 0.9:
             raise InvalidInputError("全景临时磁盘空间不足，请减少每处帧数或释放项目所在磁盘空间")
@@ -313,6 +318,7 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
         qualities = np.array([f.quality for f in geometry.frames])
         quality_order = np.argsort(np.argsort(qualities)) / max(1, n - 1)
         used: set[str] = set()
+        seam = None
         try:
             for i, frame in enumerate(geometry.frames):
                 ctx.check_cancelled()
@@ -322,17 +328,7 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                         yy, xx = np.mgrid[ys, xs]
                         sx, sy = _source_pixels(camera, extent.rays(xx, yy, pw, ph), frame.rotation)
                         valid = _valid_sky(sky, camera, sx, sy) > 0.95
-                        score = (
-                            np.minimum.reduce(
-                                [
-                                    sx / camera.width,
-                                    1 - sx / camera.width,
-                                    sy / camera.height,
-                                    1 - sy / camera.height,
-                                ]
-                            )
-                            + 0.03 * quality_order[i]
-                        )
+                        score = source_score(camera, sx, sy, float(quality_order[i]))
                         score = np.where(valid, score, -np.inf).astype(np.float32)
                         incoming = np.full(score.shape, i, np.int32)
                         for k in range(slots):
@@ -345,6 +341,19 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                                 np.where(better, old_label, incoming),
                             )
                 ctx.progress(i + 1, n, "选择各天区来源", fraction=0.2 * (i + 1) / n)
+            if params.fusion == "graph_cut":
+                plan = plan_seams(
+                    ctx,
+                    geometry,
+                    proxies,
+                    sky,
+                    photometry,
+                    extent,
+                    np.asarray(labels[0]),
+                    np.asarray(scores[0]),
+                )
+                prioritize_plan(labels, scores, plan.preferred, plan.score)
+                seam = plan.stats
             candidates = set(np.unique(labels).tolist()) - {-1}
             # 一次只解码一张原片，暂存的采样槽通过memmap分块合并。
             for done, i in enumerate(sorted(candidates)):
@@ -389,7 +398,8 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                     done + 1,
                     len(candidates),
                     "读取全景源片",
-                    fraction=0.2 + 0.6 * (done + 1) / max(1, len(candidates)),
+                    fraction=(0.3 if seam is not None else 0.2)
+                    + (0.5 if seam is not None else 0.6) * (done + 1) / max(1, len(candidates)),
                 )
             output = np.lib.format.open_memmap(
                 ctx.workdir / "sky.npy", mode="w+", dtype=np.float32, shape=(height, width, 3)
@@ -414,6 +424,11 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                         weight = np.zeros(xx.shape, np.float32)
                         count = np.zeros(xx.shape, np.uint16)
                         first = np.full(xx.shape, -1, np.int32)
+                        world = (
+                            extent.rays(xx, yy, width, height)
+                            if spatial_coefficients is not None
+                            else None
+                        )
                         for k in range(slots):
                             valid = (sample_valid[k, ys, xs] != 0) & (count < take)
                             for selected_source in np.unique(labels[k, py, px][valid]):
@@ -427,9 +442,32 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                                 0,
                             ).astype(np.float32)
                             source_ids = np.maximum(labels[k, py, px], 0)
+                            correction = corrections[source_ids].copy()
+                            if spatial_coefficients is not None and world is not None:
+                                for source_id in np.unique(source_ids[valid]):
+                                    selected = valid & (source_ids == source_id)
+                                    sx, sy = _source_pixels(
+                                        camera,
+                                        world[selected],
+                                        geometry.frames[int(source_id)].rotation,
+                                    )
+                                    xy = np.stack(
+                                        [
+                                            2 * (sx + 0.5) / camera.width - 1,
+                                            2 * (sy + 0.5) / camera.height - 1,
+                                        ],
+                                        axis=-1,
+                                    ).astype(np.float32)
+                                    correction[selected] = evaluate_background(
+                                        spatial_coefficients[source_id],
+                                        xy,
+                                        spatial_floors[source_id]
+                                        if spatial_floors is not None
+                                        else None,
+                                    )
                             total += (
                                 np.asarray(samples[k, ys, xs], dtype=np.float32) / 65535
-                                + corrections[source_ids]
+                                + correction
                             ) * w[..., None]
                             weight += w
                             count += valid.astype(np.uint16)
@@ -481,6 +519,7 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                 used_frames=sorted(used),
                 valid_fraction=covered / (width * height),
                 photometry=photometry,
+                seam=seam,
             )
         }
 
@@ -637,7 +676,7 @@ class PanoramaExportParams(BaseModel):
 
 class PanoramaExportOperator(Operator[PanoramaExportParams]):
     id: ClassVar[str] = "panorama_export"
-    version: ClassVar[int] = 2
+    version: ClassVar[int] = 3
     title: ClassVar[str] = "导出全景取景"
     description: ClassVar[str] = "逐条带导出全尺寸线性RGBA和取景来源记录，支持超大透明图像。"
     params_model = PanoramaExportParams
@@ -678,6 +717,7 @@ class PanoramaExportOperator(Operator[PanoramaExportParams]):
             "max_frames": atlas.max_frames,
             "used_frames": atlas.used_frames,
             "photometry": atlas.photometry.model_dump() if atlas.photometry else None,
+            "seam": atlas.seam.model_dump() if atlas.seam else None,
             "fusion": atlas.fusion,
             "valid_fraction": render.valid_fraction,
             "sources": [

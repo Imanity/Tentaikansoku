@@ -81,6 +81,20 @@ class PanoramaPhotometry(Artifact):
     validation_after: float = 0
     samples: int = 0
     shadow_limited_frames: int = 0
+    model: str = "offset"
+    coefficients: list[list[list[float]]] = Field(default_factory=list)
+    floors: list[list[float]] = Field(default_factory=list)
+    spatial_fallback: bool = False
+
+
+class PanoramaSeamStats(BaseModel):
+    total_pairs: int = 0
+    pairs: int = 0
+    changed_pairs: int = 0
+    limited_pairs: int = 0
+    changed_fraction: float = 0
+    energy_before: float = 0
+    energy_after: float = 0
 
 
 @register_artifact
@@ -100,6 +114,7 @@ class SkyPanorama(Artifact):
     used_frames: list[str]
     valid_fraction: float
     photometry: PanoramaPhotometry | None = None
+    seam: PanoramaSeamStats | None = None
 
 
 @register_artifact

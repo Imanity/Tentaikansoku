@@ -64,10 +64,10 @@ class PanoramaView(BaseModel):
 
 
 class PanoramaSettings(BaseModel):
-    photometric: Literal["none", "offset"] = Field(
+    photometric: Literal["none", "offset", "quadratic"] = Field(
         "offset",
         title="天空背景匹配",
-        description="默认按重叠天区匹配各源片的RGB背景，留出验证通过才应用；none保留原始背景。",
+        description="offset默认RGB常量匹配；quadratic实验性二维渐变，仅空间留出优于常量时应用；none保留原始背景。",
     )
     focal_35mm: float = Field(
         0, ge=0, le=2000, title="35mm等效焦距", description="0自动读取EXIF；无EXIF时手动填写。"
@@ -79,13 +79,19 @@ class PanoramaSettings(BaseModel):
         title="每处最多帧数",
         description="每个天球位置独立选择最多N张有效源片，默认1；覆盖不足时使用实际数量。",
     )
-    fusion: Literal["select", "feather"] = Field(
+    fusion: Literal["select", "feather", "graph_cut"] = Field(
         "select",
         title="拼接融合",
-        description="select保留局部单源/最多N帧均值；feather对重叠区羽化，至少混合两个来源并记录实际数量。",
+        description="select局部最多N帧；feather至少混合两源；graph_cut优化单源接缝，仅支持max_frames=1。",
     )
     view: PanoramaView = Field(
         default_factory=PanoramaView,
         title="最终取景",
         description="独立于天空底图缓存的显示时间、投影、地景与输出尺寸。",
     )
+
+    @model_validator(mode="after")
+    def validate_fusion(self) -> Self:
+        if self.fusion == "graph_cut" and self.max_frames != 1:
+            raise ValueError("图割接缝每处只选一张，请将每处最多帧数设为1")
+        return self

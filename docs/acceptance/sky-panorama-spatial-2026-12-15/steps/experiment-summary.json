@@ -1,0 +1,21 @@
+{
+  "stage": "无全局负向下限的开发期探索，未作为最终结果",
+  "comparison": {
+    "reference_mode": "offset",
+    "requested_mode": "quadratic",
+    "applied_model": "quadratic",
+    "sample_stride": 5,
+    "seam_background_before": 0.0037231147289276123,
+    "seam_background_after": 0.0035349875688552856,
+    "changed_source_pixels": 0,
+    "changed_coverage_pixels": 0,
+    "maximum_count": 1,
+    "photometry_applied": true,
+    "shadow_limited_frames": 1,
+    "negative_valid_pixels": 93272,
+    "negative_valid_fraction": 0.005926976914516423,
+    "negative_reference_fraction": 0.0016663426926555038,
+    "validation_before": 0.002032286487519741,
+    "validation_after": 0.0010490912245586514
+  }
+}

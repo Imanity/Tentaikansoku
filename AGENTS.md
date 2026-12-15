@@ -64,6 +64,8 @@ Tentaikansoku/
 │   │   │   ├── sky_model.py   # 天空 U²-Net 的纯数组前后处理（显示拉伸、RGB 归一化、概率校验）
 │   │   │   ├── panorama.py    # 固定机位天空全景：重叠星点约束、天极 / 镜头拟合、球面范围与取景投影
 │   │   │   ├── panorama_photometry.py # 共同天区的稳健RGB背景匹配、留出验证与暗部约束
+│   │   │   ├── panorama_background.py # 可选二维背景差分：稀疏稳健拟合、天球宏块留出与区域退化拒绝
+│   │   │   ├── panorama_seam.py # 单源图割接缝：质量约束、亮星代价、八邻域最小割与节点预算
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
 │   │   │   ├── background.py  # 背景梯度：网格取样、剔除亮结构、多项式 / RBF 背景模型
 │   │   │   ├── star_reduce.py # 缩星：白顶帽星点蒙版、灰度腐蚀（不低于背景面）、asinh / 线性工作域
@@ -81,6 +83,7 @@ Tentaikansoku/
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers；pool（空闲回收）、resources（可用 RAM 软预算）
 │   │   │   ├── frames.py      # 帧相关产物：SourceList / GroundFramesInput（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis、ScenarioResult
 │   │   │   ├── panorama.py    # 天空全景快照、天球几何、局部覆盖与独立取景产物
+│   │   │   ├── panorama_sampling.py # 全景与接缝共用的相机采样、有效天空和几何质量
 │   │   │   ├── halpha.py     # 外部 Hα 结构化来源 / 区域与无强度增强层
 │   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
 │   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）
@@ -88,7 +91,7 @@ Tentaikansoku/
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
 │   │   │   ├── stacking.py     # 局部择优堆栈、实际入栈帧集合与覆盖元数据
 │   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput / MeteorRefinementInput（项目输入）、MeteorLayer
-│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_extract / meteor_paste / export；result_stats / result_preview（局部草稿）；halpha（按需接入的定位 / 投影 / 增强层 / 应用 / 导出和草稿）；halpha_prototype（S7脚本）；demo
+│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_extract / meteor_paste / export；panorama（几何 / 背景 / 天空 / 取景 / 导出，panorama_spatial为代理采样辅助）；result_stats / result_preview（局部草稿）；halpha（按需接入的定位 / 投影 / 增强层 / 应用 / 导出和草稿）；halpha_prototype（S7脚本）；demo
 │   │   │   ├── result_preview.py # 局部草稿的只读缓存快照输入、共享缩星统计与区域产物
 │   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
 │   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
@@ -100,7 +103,7 @@ Tentaikansoku/
 │   │   ├── testing/           # 合成星场生成器（含流星 / 飞机 / 卫星等瞬态目标）、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）
 │   │   ├── ai/                # [M7] 模型注册表、Agent 工具适配
 │   │   ├── config.py  logs.py  cli.py
-│   ├── scripts/               # 开发 / 验收脚本（prototype_halpha.py：独立 Hα 研究原型；capture_acceptance.py：采集步骤 / 全景预览与指标，可用 --panorama-compare 调用 panorama_background_capture.py 对照背景；make_synthetic_photos.py：含流星的合成照片）
+│   ├── scripts/               # 开发 / 验收脚本（prototype_halpha.py：独立 Hα 研究原型；capture_acceptance.py：采集步骤 / 全景预览与指标，--panorama-mode 选择背景、--panorama-fusion 选择融合，--panorama-compare 采集背景 / 接缝对照；make_synthetic_photos.py：含流星的合成照片）
 │   └── tests/                 # unit/（按包镜像）integration/（API、WebSocket、进程池）
 ├── frontend/                  # React + TypeScript Web UI（pnpm 项目）
 │   ├── scripts/gen-api.mjs    # 导出后端 OpenAPI 并生成 TS 类型

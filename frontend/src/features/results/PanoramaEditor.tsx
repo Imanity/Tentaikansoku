@@ -147,7 +147,7 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
               min={1}
               max={32}
               value={current.max_frames ?? 1}
-              disabled={busy}
+              disabled={busy || current.fusion === 'graph_cut'}
               onChange={(v) => typeof v === 'number' && change({ max_frames: v })}
             />
             <NumberInput
@@ -164,19 +164,36 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
               disabled={busy}
               data={[
                 { value: 'select', label: t('panorama.select') },
+                { value: 'graph_cut', label: t('panorama.graphCut') },
                 { value: 'feather', label: t('panorama.feather') },
               ]}
-              onChange={(v) => (v === 'select' || v === 'feather') && change({ fusion: v })}
+              onChange={(v) => {
+                if (v === 'graph_cut') change({ fusion: v, max_frames: 1 });
+                else if (v === 'select' || v === 'feather') change({ fusion: v });
+              }}
             />
+            {current.fusion === 'graph_cut' && (
+              <Text size="xs" c="dimmed">
+                {t('panorama.graphCutHint')}
+              </Text>
+            )}
+            {key && info.data?.seam_partial && (
+              <Text size="xs" c="dimmed">
+                {t('panorama.graphCutPartial')}
+              </Text>
+            )}
             <Select
               label={t('panorama.photometric')}
               value={current.photometric ?? 'offset'}
               disabled={busy}
               data={[
                 { value: 'offset', label: t('panorama.matchBackground') },
+                { value: 'quadratic', label: t('panorama.matchSpatial') },
                 { value: 'none', label: t('panorama.originalBackground') },
               ]}
-              onChange={(v) => (v === 'offset' || v === 'none') && change({ photometric: v })}
+              onChange={(v) =>
+                (v === 'offset' || v === 'none' || v === 'quadratic') && change({ photometric: v })
+              }
             />
             <Button
               disabled={!info.data?.ready || busy}
@@ -198,12 +215,16 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
                 })}
               </Text>
             )}
-            {key && (current.photometric ?? 'offset') === 'offset' && (
+            {key && current.photometric !== 'none' && (
               <Text size="xs" c="dimmed">
                 {t(
-                  info.data?.photometry_applied
-                    ? 'panorama.photometricApplied'
-                    : 'panorama.photometricSkipped',
+                  info.data?.photometry_spatial_fallback
+                    ? 'panorama.spatialFallback'
+                    : info.data?.photometry_model === 'quadratic'
+                      ? 'panorama.spatialApplied'
+                      : info.data?.photometry_applied
+                        ? 'panorama.photometricApplied'
+                        : 'panorama.photometricSkipped',
                 )}
               </Text>
             )}

@@ -76,6 +76,45 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
     await request.get(`/api/projects/${pid}/panorama`, { headers })
   ).json()) as { atlas_key: string };
   expect(restored.atlas_key).toBe(atlas.atlas_key);
+  await background.click();
+  await page.getByRole('option', { name: '二维渐变匹配（实验）', exact: true }).click();
+  await expect(page.getByRole('button', { name: '生成全尺寸导出' })).toBeDisabled();
+  await page.getByRole('button', { name: '生成天空全景', exact: true }).click();
+  await expect(page.getByRole('button', { name: '重新生成天空全景' })).toBeEnabled({
+    timeout: 120_000,
+  });
+  const spatial = (await (
+    await request.get(`/api/projects/${pid}/panorama`, { headers })
+  ).json()) as {
+    atlas_key: string;
+    settings: { photometric: string };
+    photometry_model: string;
+    photometry_spatial_fallback: boolean;
+  };
+  expect(spatial.settings.photometric).toBe('quadratic');
+  expect(spatial.atlas_key).not.toBe(atlas.atlas_key);
+  expect(spatial.photometry_spatial_fallback).toBe(spatial.photometry_model !== 'quadratic');
+  await background.click();
+  await page.getByRole('option', { name: '按重叠天区匹配RGB背景', exact: true }).click();
+  await page.getByRole('combobox', { name: '拼接融合' }).click();
+  await page.getByRole('option', { name: '图割接缝（实验·单源）', exact: true }).click();
+  await expect(page.getByLabel('每处最多帧数')).toHaveValue('1');
+  await expect(page.getByLabel('每处最多帧数')).toBeDisabled();
+  await page.getByRole('button', { name: '生成天空全景', exact: true }).click();
+  await expect(page.getByRole('button', { name: '重新生成天空全景' })).toBeEnabled({
+    timeout: 120_000,
+  });
+  const graph = (await (
+    await request.get(`/api/projects/${pid}/panorama`, { headers })
+  ).json()) as {
+    atlas_key: string;
+    settings: { fusion: string; max_frames: number };
+    seam_changed_fraction: number;
+  };
+  expect(graph.settings.fusion).toBe('graph_cut');
+  expect(graph.settings.max_frames).toBe(1);
+  expect(graph.seam_changed_fraction).toBeGreaterThanOrEqual(0);
+  expect(graph.atlas_key).not.toBe(atlas.atlas_key);
   const capture = process.env.TKS_CAPTURE_ACCEPTANCE;
   const screenshot = async (name: string) => {
     if (capture) {
@@ -85,7 +124,13 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
   };
   if (capture) {
     await page
-      .getByText(/已通过留出验证并匹配背景|背景无需修正或验证不足/)
+      .getByText('在质量允许的重叠区移动接缝并避开亮星；每处选用1张原片，不混合颜色。')
+      .scrollIntoViewIfNeeded();
+    await screenshot('00-graph-cut-settings.jpg');
+    await page
+      .getByText(
+        /已通过留出验证并匹配背景|背景无需修正或验证不足|二维背景已通过空间留出验证|二维背景验证不足/,
+      )
       .scrollIntoViewIfNeeded();
     await screenshot('00-background-matching.jpg');
   }
@@ -116,7 +161,7 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
   const after = (await (
     await request.get(`/api/projects/${pid}/panorama`, { headers })
   ).json()) as { atlas_key: string };
-  expect(after.atlas_key).toBe(atlas.atlas_key);
+  expect(after.atlas_key).toBe(graph.atlas_key);
   await screenshot('03-transparent-export.jpg');
   if (capture) {
     const response = await request.get(`/api/projects/${pid}/events`, { headers });

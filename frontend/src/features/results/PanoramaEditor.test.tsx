@@ -24,6 +24,7 @@ const info = {
   rms_px: 0.15,
   time_min: -600,
   time_max: 600,
+  photometry_spatial_fallback: false,
   settings: {
     max_frames: 1,
     fusion: 'select',
@@ -62,6 +63,7 @@ vi.mock('@/api/queries', () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   running = false;
+  info.photometry_spatial_fallback = false;
   useEventStore.getState().reset('p');
   render.mockImplementation((_body, options) => options.onSuccess(job()));
 });
@@ -113,6 +115,41 @@ it('invalidates the old atlas when background matching is changed', async () => 
   await userEvent.click(screen.getByRole('button', { name: '生成天空全景' }));
   expect(build).toHaveBeenCalledWith(
     expect.objectContaining({ photometric: 'none', max_frames: 1 }),
+    expect.anything(),
+  );
+});
+
+it('requests spatial matching and prevents exporting the old constant atlas', async () => {
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  await userEvent.click(screen.getByRole('combobox', { name: '天空背景匹配' }));
+  await userEvent.click(screen.getByRole('option', { name: '二维渐变匹配（实验）' }));
+  expect(screen.getByRole('button', { name: '生成全尺寸导出' })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: '生成天空全景' }));
+  expect(build).toHaveBeenCalledWith(
+    expect.objectContaining({ photometric: 'quadratic', max_frames: 1 }),
+    expect.anything(),
+  );
+});
+
+it('explains when spatial matching falls back to constant mode', () => {
+  info.photometry_spatial_fallback = true;
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  expect(screen.getByText(/二维背景验证不足，已回退到常量模式/)).toBeInTheDocument();
+});
+
+it('selects one source explicitly when graph-cut seams are chosen', async () => {
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  const count = screen.getByRole('textbox', { name: '每处最多帧数' });
+  await userEvent.clear(count);
+  await userEvent.type(count, '3');
+  await userEvent.click(screen.getByRole('combobox', { name: '拼接融合' }));
+  await userEvent.click(screen.getByRole('option', { name: '图割接缝（实验·单源）' }));
+  expect(count).toHaveValue('1');
+  expect(count).toBeDisabled();
+  expect(screen.getByRole('button', { name: '生成全尺寸导出' })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: '生成天空全景' }));
+  expect(build).toHaveBeenCalledWith(
+    expect.objectContaining({ fusion: 'graph_cut', max_frames: 1 }),
     expect.anything(),
   );
 });

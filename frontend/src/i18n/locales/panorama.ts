@@ -1,4 +1,10 @@
 export const zhPanorama = {
+  graphCut: '图割接缝（实验·单源）',
+  graphCutHint: '在质量允许的重叠区移动接缝并避开亮星；每处选用1张原片，不混合颜色。',
+  graphCutPartial: '部分接缝超出本轮处理预算，已保留原来的来源。',
+  matchSpatial: '二维渐变匹配（实验）',
+  spatialApplied: '二维背景已通过空间留出验证，优于常量匹配。',
+  spatialFallback: '二维背景验证不足，已回退到常量模式；常量验证不足时保留原始背景。',
   shadowProtected: '{{count}} 个来源受到暗部保护，负向背景修正已受限。',
   photometric: '天空背景匹配',
   matchBackground: '按重叠天区匹配RGB背景',
@@ -50,6 +56,14 @@ export const zhPanorama = {
 };
 
 export const enPanorama: Record<keyof typeof zhPanorama, string> = {
+  graphCut: 'Graph-cut seams (experimental, single source)',
+  graphCutHint:
+    'Move seams in quality-approved overlaps and avoid bright stars. Use one source per location without blending colors.',
+  graphCutPartial: 'Some seams exceeded the processing budget and retain their original sources.',
+  matchSpatial: 'Spatial gradient matching (experimental)',
+  spatialApplied: 'Spatial background passed blocked validation and improved on constant matching.',
+  spatialFallback:
+    'Spatial validation was insufficient; constant mode used, or original background if constant validation also failed.',
   shadowProtected:
     'Negative background correction was limited to protect shadows in {{count}} sources.',
   photometric: 'Sky background matching',

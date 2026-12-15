@@ -1,0 +1,9 @@
+{
+  "raw_camera_vignetting_tag": true,
+  "additional_lensfun_vignetting_gain": false,
+  "lens": "Sony FE 14mm f/1.8 GM",
+  "source_frames": 7,
+  "source_width": 7008,
+  "source_height": 4672,
+  "note": "机身暗角补偿标记不保证消除残余渐变；图割仅改变来源交界。"
+}

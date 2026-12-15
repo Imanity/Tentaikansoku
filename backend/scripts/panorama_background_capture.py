@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import httpx
@@ -21,11 +21,18 @@ def capture_background_comparison(
     root: Path,
     wait: Callable[[httpx.Client, str, str, float], dict[str, Any]],
     timeout: float,
+    reference_mode: Literal["none", "offset"] = "none",
+    reference_fusion: Literal["select"] | None = None,
 ) -> None:
     """两种设置各生成天空，图像按共同拉伸保存，原片与原项目只读。"""
     matched_info = client.get(f"/api/projects/{pid}/panorama").json()
     matched_key = matched_info["atlas_key"]
-    response = client.post(f"/api/projects/{pid}/panorama/build", json={"photometric": "none"})
+    reference_settings = dict(matched_info["settings"])
+    if reference_fusion is not None:
+        reference_settings["fusion"] = reference_fusion
+    else:
+        reference_settings["photometric"] = reference_mode
+    response = client.post(f"/api/projects/{pid}/panorama/build", json=reference_settings)
     response.raise_for_status()
     submitted = response.json()
     job = wait(client, pid, submitted["job"]["id"], timeout)
@@ -51,18 +58,67 @@ def capture_background_comparison(
         limit = float(np.quantile(first.max(axis=2)[valid], 0.65))
         faint = (first[:, 1:].max(axis=2) <= limit) & (first[:, :-1].max(axis=2) <= limit)
         seam_mask = seams & faint
+        after_mask = seam_mask
+        if reference_fusion is not None:
+            following = np.asarray(labels_after[::stride, ::stride])
+            shared_brightness = np.maximum(first.max(axis=2), second.max(axis=2))
+            shared_faint = (shared_brightness[:, :-1] <= limit) & (
+                shared_brightness[:, 1:] <= limit
+            )
+            seam_mask = seams & shared_faint
+            after_mask = (
+                (following[:, :-1] != following[:, 1:])
+                & (following[:, :-1] >= 0)
+                & (following[:, 1:] >= 0)
+                & shared_faint
+            )
         before_error = (
             float(np.median(np.abs(np.diff(first, axis=1))[seam_mask])) if seam_mask.any() else None
         )
         after_error = (
-            float(np.median(np.abs(np.diff(second, axis=1))[seam_mask]))
-            if seam_mask.any()
+            float(np.median(np.abs(np.diff(second, axis=1))[after_mask]))
+            if after_mask.any()
             else None
         )
+        before_samples = np.abs(np.diff(first, axis=1))[seam_mask]
+        after_samples = np.abs(np.diff(second, axis=1))[after_mask]
+        if reference_fusion is not None:
+            jointly_faint = np.maximum(first.max(axis=2), second.max(axis=2)) <= limit
+            following = np.asarray(labels_after[::stride, ::stride])
+
+            def collect_edges(image: np.ndarray, provenance: np.ndarray) -> np.ndarray:
+                values = []
+                for axis in (0, 1):
+                    if axis == 0:
+                        left, right = provenance[:-1], provenance[1:]
+                        low = jointly_faint[:-1] & jointly_faint[1:]
+                    else:
+                        left, right = provenance[:, :-1], provenance[:, 1:]
+                        low = jointly_faint[:, :-1] & jointly_faint[:, 1:]
+                    edge = (left != right) & (left >= 0) & (right >= 0) & low
+                    values.append(np.abs(np.diff(image, axis=axis))[edge])
+                return np.concatenate(values)
+
+            before_samples = collect_edges(first, source)
+            after_samples = collect_edges(second, following)
+            before_error = float(np.median(before_samples)) if len(before_samples) else None
+            after_error = float(np.median(after_samples)) if len(after_samples) else None
         display = stretch_params(second, ignore_zero=True)
         for name, image in (
-            ("20_background_original.jpg", first),
-            ("21_background_matched.jpg", second),
+            (
+                "20_background_original.jpg"
+                if reference_fusion is None and reference_mode == "none"
+                else "23_seam_geometric.jpg"
+                if reference_fusion is not None
+                else "22_background_constant.jpg",
+                first,
+            ),
+            (
+                "24_seam_graphcut.jpg"
+                if reference_fusion is not None
+                else "21_background_matched.jpg",
+                second,
+            ),
         ):
             rgb = np.asarray(display.apply(image) * 255 + 0.5, dtype=np.uint8)
             ok, data = cv2.imencode(
@@ -72,7 +128,19 @@ def capture_background_comparison(
                 raise RuntimeError("背景对照JPEG编码失败")
             (out / name).write_bytes(data.tobytes())
         changed_sources = changed_coverage = max_count = negative_pixels = valid_pixels = 0
+        negative_reference = 0
+        changed_color = 0
+        maximum_color_change = 0.0
+        same_source_color_change = 0.0
         for y in range(0, before.shape[0], 128):
+            color_change = np.abs(after[y : y + 128] - before[y : y + 128])
+            changed_color += int(np.count_nonzero(np.any(color_change > 0, axis=2)))
+            maximum_color_change = max(maximum_color_change, float(color_change.max()))
+            same_source = labels[y : y + 128] == labels_after[y : y + 128]
+            if same_source.any():
+                same_source_color_change = max(
+                    same_source_color_change, float(color_change[same_source].max())
+                )
             changed_sources += int(
                 np.count_nonzero(labels[y : y + 128] != labels_after[y : y + 128])
             )
@@ -84,27 +152,57 @@ def capture_background_comparison(
             negative_pixels += int(
                 np.count_nonzero((after[y : y + 128].min(axis=2) < 0) & valid_block)
             )
+            negative_reference += int(
+                np.count_nonzero((before[y : y + 128].min(axis=2) < 0) & valid_block)
+            )
             valid_pixels += int(np.count_nonzero(valid_block))
         report = {
+            "reference_mode": reference_mode,
+            "reference_fusion": reference_settings["fusion"],
+            "requested_fusion": matched_info["settings"]["fusion"],
+            "requested_mode": matched_info["settings"]["photometric"],
+            "applied_model": matched_info["photometry_model"],
             "sample_stride": stride,
             "seam_background_before": before_error,
             "seam_background_after": after_error,
+            "seam_samples_before": len(before_samples),
+            "seam_samples_after": len(after_samples),
+            "seam_metric_axes": "horizontal_vertical"
+            if reference_fusion is not None
+            else "horizontal",
+            "seam_background_p95_before": float(np.quantile(before_samples, 0.95))
+            if len(before_samples)
+            else None,
+            "seam_background_p95_after": float(np.quantile(after_samples, 0.95))
+            if len(after_samples)
+            else None,
             "changed_source_pixels": changed_sources,
             "changed_coverage_pixels": changed_coverage,
+            "changed_color_pixels": changed_color,
+            "maximum_abs_color_change": maximum_color_change,
+            "unchanged_source_max_abs_color_change": same_source_color_change,
             "maximum_count": max_count,
             "photometry_applied": matched_info["photometry_applied"],
             "shadow_limited_frames": matched_info["photometry_shadow_limited"],
             "negative_valid_pixels": negative_pixels,
             "negative_valid_fraction": negative_pixels / max(1, valid_pixels),
+            "negative_reference_fraction": negative_reference / max(1, valid_pixels),
             "validation_before": matched_info["photometry_before"],
             "validation_after": matched_info["photometry_after"],
         }
-        (out / "background-summary.json").write_text(
+        report_name = (
+            "seam-summary.json"
+            if reference_fusion is not None
+            else "background-summary.json"
+            if reference_mode == "none"
+            else "spatial-summary.json"
+        )
+        (out / report_name).write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
     finally:
         for array in (before, after, labels, labels_after, coverage, coverage_after):
             array._mmap.close()
         client.put(
-            f"/api/projects/{pid}/panorama", json={"photometric": "offset"}
+            f"/api/projects/{pid}/panorama", json=matched_info["settings"]
         ).raise_for_status()

@@ -321,6 +321,10 @@ CI（GitHub Actions，Windows + Linux）：ruff、mypy、import-linter、pytest�
 
 共同天区背景匹配作为几何与天空拼接之间的独立算子，保存每源RGB常量偏移、留出诊断与暗部限制；可关闭且复用几何，见[ADR-0023](adr/0023-panorama-background-matching.md)。
 
+可选二维模式在同一背景算子内联合拟合每源低阶加性差分，并以共同天球宏块留出、暗部网格和重叠对退化检查决定是否回退常量。正式天空按块计算源像素背景场，见[ADR-0024](adr/0024-spatial-panorama-background.md)。
+
+可选单源图割在`sky_panorama`内部优化有界代理来源计划，保留质量 / 覆盖和单帧语义，再按原流程读RAW；处理预算和未优化接缝显式记录。共享几何采样位于`pipeline/panorama_sampling.py`，见[ADR-0025](adr/0025-single-source-panorama-seams.md)。
+
 | 想做的事 | 怎么扩展 |
 |---|---|
 | 新处理步骤 | `core/` 写纯函数 → `pipeline/operators/` 写算子并注册 → 加入模板 → 前端表单自动出现 |

@@ -1,0 +1,382 @@
+{
+  "input": {
+    "frames": 7,
+    "width": null,
+    "height": null,
+    "interval_seconds": null,
+    "real_sample": true
+  },
+  "measurements": [
+    {
+      "type": "metric",
+      "step": "pano_geometry",
+      "payload": {
+        "name": "alignment_rms_px",
+        "value": 0.47020445120912385,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_geometry",
+      "payload": {
+        "name": "frames_aligned",
+        "value": 7,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_geometry",
+      "payload": {
+        "name": "frames_skipped",
+        "value": 0,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_geometry",
+      "payload": {
+        "status": "done",
+        "cache_key": "22bca8bffae6f049a0590fc5d81334cd",
+        "duration_s": 0.437922700017225,
+        "error": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_applied",
+        "value": 1,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_samples",
+        "value": 945,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_validation_before",
+        "value": 0.0030620147784550986,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_validation_after",
+        "value": 0.0025473666509962336,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_shadow_limited_frames",
+        "value": 2,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_photometry",
+      "payload": {
+        "status": "done",
+        "cache_key": "7d50bbc4bf8723bc8da8a67b7a772752",
+        "duration_s": 0.09458019997691736,
+        "error": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "frames_used",
+        "value": 7,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "coverage_fraction",
+        "value": 0.7950462370741309,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "atlas_pixels",
+        "value": 19793640,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_atlas",
+      "payload": {
+        "status": "done",
+        "cache_key": "90fb73926936f2ffa151031d5c561c92",
+        "duration_s": 22.112474000023212,
+        "error": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_photometry",
+      "payload": {
+        "status": "done",
+        "cache_key": "3c29e5640e4bd82f86bf6635b739974d",
+        "duration_s": 0.0023464999976567924,
+        "error": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "frames_used",
+        "value": 7,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "coverage_fraction",
+        "value": 0.7950462370741309,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "atlas_pixels",
+        "value": 19793640,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_atlas",
+      "payload": {
+        "status": "done",
+        "cache_key": "e824951176f032438c8c3b5ed0d184aa",
+        "duration_s": 21.816028200031724,
+        "error": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_spatial_applied",
+        "value": 0,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_spatial_baseline",
+        "value": 0.0012355827493593097,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_spatial_validation",
+        "value": 0.0020850524306297302,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_spatial_worsened_pairs",
+        "value": 3,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_applied",
+        "value": 1,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_samples",
+        "value": 945,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_validation_before",
+        "value": 0.0030620147784550986,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_validation_after",
+        "value": 0.0025473666509962336,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_photometry",
+      "payload": {
+        "name": "photometry_shadow_limited_frames",
+        "value": 2,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_photometry",
+      "payload": {
+        "status": "done",
+        "cache_key": "f01791380c334bc78465ebfbf20c7c90",
+        "duration_s": 0.7040640999912284,
+        "error": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "frames_used",
+        "value": 7,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "coverage_fraction",
+        "value": 0.7950462370741309,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_atlas",
+      "payload": {
+        "name": "atlas_pixels",
+        "value": 19793640,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_atlas",
+      "payload": {
+        "status": "done",
+        "cache_key": "51c4777ea23051e592ca604cb37a769a",
+        "duration_s": 21.18455870001344,
+        "error": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_view",
+      "payload": {
+        "name": "view_coverage_fraction",
+        "value": 0.8851124935599768,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_view",
+      "payload": {
+        "status": "done",
+        "cache_key": "87c24862f7960d3be4174adfa618a1e0",
+        "duration_s": 0.4752990999841131,
+        "error": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_view",
+      "payload": {
+        "name": "view_coverage_fraction",
+        "value": 1,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_view",
+      "payload": {
+        "status": "done",
+        "cache_key": "808fb1208c8b248c7ff336e20f1a8da5",
+        "duration_s": 0.5557889000046998,
+        "error": null
+      }
+    },
+    {
+      "type": "metric",
+      "step": "pano_view",
+      "payload": {
+        "name": "view_coverage_fraction",
+        "value": 1,
+        "frame_id": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_view",
+      "payload": {
+        "status": "done",
+        "cache_key": "62fb218497932e3ea812847ffdc29c74",
+        "duration_s": 2.330246999976225,
+        "error": null
+      }
+    },
+    {
+      "type": "step.status",
+      "step": "pano_export",
+      "payload": {
+        "status": "done",
+        "cache_key": "6a5569fef1032deabf01c78ac54da242",
+        "duration_s": 0.45640670001739636,
+        "error": null
+      }
+    }
+  ]
+}
