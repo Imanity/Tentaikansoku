@@ -352,8 +352,13 @@ def test_shared_background_rejects_noisy_jpeg_and_render_applies_headroom_once(
     )
     assert atlas.photometry is not None
     assert np.array_equal(np.load(directory / "sky.npy"), np.load(baseline / "sky.npy"))
-    assert atlas.photometry.pedestal == 0
-    assert atlas.photometry.output_scale == 1
+    assert atlas.photometry.pedestal >= 0
+    assert 0 < atlas.photometry.output_scale <= 1
+    effective = (
+        np.load(directory / "sky.npy")[labels >= 0] + atlas.photometry.pedestal
+    ) * atlas.photometry.output_scale
+    assert effective.min() >= 0
+    assert effective.max() <= 1
     # 显式使用非零变换，避免回退产物的0 / 1让渲染契约检查成为空断言。
     pedestal, output_scale = 0.025, 1 / 1.05
     # 同一天空缓存、同一取景，独立检查统一零点 / 曝光在合成地景后只应用一次。

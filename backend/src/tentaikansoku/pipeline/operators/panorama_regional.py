@@ -21,6 +21,11 @@ def publish_regional(ctx: OpContext, report: RegionalBackgroundReport) -> None:
     ctx.metric("photometry_regional_supported", report.supported)
     ctx.metric("photometry_regional_unsupported", report.unsupported)
     ctx.metric("photometry_regional_worsened", report.worsened)
+    ctx.metric("photometry_boundary_supported", report.boundary_supported)
+    ctx.metric("photometry_boundary_unsupported", report.boundary_unsupported)
+    ctx.metric("photometry_boundary_worsened", report.boundary_worsened)
+    ctx.metric("photometry_sampling_candidates", sum(p.report.candidates for p in report.sampling))
+    ctx.metric("photometry_sampling_selected", sum(p.report.selected for p in report.sampling))
     if not report.cells:
         return
     cells: dict[tuple[int, int], list[RegionalCell]] = defaultdict(list)
@@ -40,7 +45,7 @@ def publish_regional(ctx: OpContext, report: RegionalBackgroundReport) -> None:
         ctx.check_cancelled()
         color = (
             (213, 78, 83)
-            if any(c.rgb_worse or c.chroma_worse for c in group)
+            if any(c.rgb_worse or c.chroma_worse or c.boundary_worse for c in group)
             else (196, 147, 54)
             if any(not c.supported for c in group)
             else (58, 152, 116)

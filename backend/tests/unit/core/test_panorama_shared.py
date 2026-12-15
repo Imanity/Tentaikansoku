@@ -9,6 +9,7 @@ from tentaikansoku.core.panorama_background import SpatialOverlap
 from tentaikansoku.core.panorama_shared import (
     evaluate_shared_background,
     fit_shared_background,
+    safe_constant_headroom,
     shared_field_bounds,
 )
 from tentaikansoku.testing.synthetic import shared_background_scene
@@ -202,3 +203,15 @@ def test_rejects_a_small_changed_sky_region_even_when_global_constant_fit_improv
     assert fit.matched_baseline < fit.before * 0.5
     assert fit.regional is not None
     assert fit.regional.worsened > 0
+
+
+def test_safe_fallback_constant_protects_zero_white_and_amplitude_limit() -> None:
+    offsets = np.array([[-0.01, 0.005, -0.003], [0, 0, 0], [0.02, 0.01, 0.004]], np.float32)
+    margin = safe_constant_headroom(offsets, 0.05)
+    assert margin is not None
+    pedestal, scale = margin
+    for value in [0.0, 1.0]:
+        pixels = (np.float32(value) + offsets + np.float32(pedestal)) * np.float32(scale)
+        assert pixels.min() >= 0
+        assert pixels.max() <= 1
+    assert safe_constant_headroom(offsets, 0.001) is None

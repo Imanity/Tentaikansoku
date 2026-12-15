@@ -4,6 +4,11 @@ import numpy as np
 import pytest
 
 from tentaikansoku.core.errors import InvalidInputError
+from tentaikansoku.core.panorama_sampling import (
+    BackgroundSamplingReport,
+    SamplingBoundary,
+    SamplingCell,
+)
 from tentaikansoku.core.panorama_validation import (
     RegionalResiduals,
     background_errors,
@@ -73,3 +78,48 @@ def test_requires_labels_validates_shapes_and_checks_cancellation_inside_regions
 
     with pytest.raises(RuntimeError, match="cancelled in region"):
         regional_background_check([data], check=cancel)
+
+
+def test_unsampled_validation_cells_remain_visible() -> None:
+    data = _samples()
+    sampling = BackgroundSamplingReport(
+        (SamplingCell(17, 8, True, 12, 0),), (), 1012, 1000, 0, 1000
+    )
+    result = regional_background_check(
+        [RegionalResiduals(0, 1, data.blocks, data.candidate, data.references, sampling=sampling)]
+    )
+    absent = next(c for c in result.cells if c.longitude == 17 and c.latitude == 8)
+    assert not absent.supported
+    assert absent.samples == 0
+    assert absent.after is None
+    assert result.unsupported == 1
+
+
+def test_detects_consistent_edge_error_spread_across_different_cells() -> None:
+    data = _samples()
+    edge = np.array([0, 1, 10, 11, 20, 21])
+    data.candidate[edge] = 0.02
+    tags = np.zeros((1000, 2), np.uint8)
+    tags[edge, 0] = 1
+    result = regional_background_check(
+        [RegionalResiduals(0, 1, data.blocks, data.candidate, data.references, tags)]
+    )
+    assert result.worsened == 0
+    assert result.boundary_supported == 1
+    assert result.boundary_worsened == 1
+    assert result.reason == "boundary_validation_failed"
+    assert any(c.boundary_worse for c in result.cells)
+
+
+def test_edge_without_holdout_evidence_is_marked_insufficient() -> None:
+    data = _samples()
+    sampling = BackgroundSamplingReport(
+        (), (SamplingBoundary(0, 0, 40, 0, 0),), 1000, 1000, 0, 1000
+    )
+    result = regional_background_check(
+        [RegionalResiduals(0, 1, data.blocks, data.candidate, data.references, sampling=sampling)]
+    )
+    assert result.boundary_supported == 0
+    assert result.boundary_unsupported == 1
+    assert result.boundaries[0].after is None
+    assert result.reason is None

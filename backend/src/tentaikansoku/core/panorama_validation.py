@@ -1,13 +1,14 @@
 """相同留出点上的RGB / 色差比较；避免平均亮度掩盖颜色退化。"""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import numpy.typing as npt
 
 from tentaikansoku.core.errors import InvalidInputError
 from tentaikansoku.core.panorama_background import F32
+from tentaikansoku.core.panorama_sampling import BackgroundSamplingReport
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,8 @@ class RegionalResiduals:
     blocks: npt.NDArray[np.int32] | None
     candidate: F32
     references: tuple[F32, ...]
+    edge_tags: npt.NDArray[np.uint8] | None = None
+    sampling: BackgroundSamplingReport | None = None
 
 
 @dataclass(frozen=True)
@@ -31,12 +34,40 @@ class RegionalCell:
     latitude: int
     samples: int
     supported: bool
-    before: float
-    after: float
-    chroma_before: float
-    chroma_after: float
+    before: float | None
+    after: float | None
+    chroma_before: float | None
+    chroma_after: float | None
     rgb_worse: bool
     chroma_worse: bool
+    available: int = 0
+    boundary_worse: bool = False
+
+
+@dataclass(frozen=True)
+class BoundaryCell:
+    source: int
+    target: int
+    frame: int
+    side: int
+    observed: int
+    available: int
+    samples: int
+    blocks: int
+    supported: bool
+    before: float | None
+    after: float | None
+    chroma_before: float | None
+    chroma_after: float | None
+    rgb_worse: bool
+    chroma_worse: bool
+
+
+@dataclass(frozen=True)
+class PairSamplingReport:
+    source: int
+    target: int
+    report: BackgroundSamplingReport
 
 
 @dataclass(frozen=True)
@@ -48,6 +79,43 @@ class RegionalBackgroundReport:
     unsupported: int = 0
     worsened: int = 0
     reason: str | None = None
+    boundaries: tuple[BoundaryCell, ...] = ()
+    boundary_supported: int = 0
+    boundary_unsupported: int = 0
+    boundary_worsened: int = 0
+    sampling: tuple[PairSamplingReport, ...] = ()
+
+
+def _errors(
+    candidate: F32, references: tuple[F32, ...], supported: bool
+) -> tuple[float | None, float | None, float | None, float | None, bool, bool]:
+    if not len(candidate):
+        return None, None, None, None, False, False
+    rgb = np.abs(candidate).mean(axis=1)
+    chroma = np.abs(candidate[:, [0, 2]] - candidate[:, 1:2]).mean(axis=1)
+    before, colors = [], []
+    rgb_worse = chroma_worse = False
+    for reference in references:
+        original = np.abs(reference).mean(axis=1)
+        color = np.abs(reference[:, [0, 2]] - reference[:, 1:2]).mean(axis=1)
+        before.append(float(np.median(original)))
+        colors.append(float(np.median(color)))
+        rgb_worse |= supported and bool(
+            np.median(rgb) > np.median(original) * 1.25 + 5e-5
+            and np.mean(rgb > original + 5e-5) >= 0.75
+        )
+        chroma_worse |= supported and bool(
+            np.median(chroma) > np.median(color) * 1.25 + 5e-5
+            and np.mean(chroma > color + 5e-5) >= 0.75
+        )
+    return (
+        min(before),
+        float(np.median(rgb)),
+        min(colors),
+        float(np.median(chroma)),
+        rgb_worse,
+        chroma_worse,
+    )
 
 
 def regional_background_check(
@@ -69,8 +137,11 @@ def regional_background_check(
     if not samples or any(item.blocks is None for item in samples):
         return RegionalBackgroundReport(reason="regional_support_missing")
     cells: list[RegionalCell] = []
+    boundaries: list[BoundaryCell] = []
+    sampling: list[PairSamplingReport] = []
     frames: set[int] = set()
     covered: set[int] = set()
+    boundary_blocks: set[tuple[int, int, int, int]] = set()
     for item in samples:
         check()
         blocks, data, references = item.blocks, item.candidate, item.references
@@ -83,61 +154,118 @@ def regional_background_check(
             or not np.isfinite(data).all()
             or not references
             or any(r.shape != data.shape or not np.isfinite(r).all() for r in references)
+            or (
+                item.edge_tags is not None
+                and (
+                    item.edge_tags.shape != (len(data), 2) or item.edge_tags.dtype.kind not in "iu"
+                )
+            )
         ):
             raise InvalidInputError("区域背景验证的宏块 / RGB残差不合法")
         frames.update((item.source, item.target))
-        for key in np.unique(blocks, axis=0):
+        inventory = {
+            (int(k[0]), int(k[1])): int(np.count_nonzero(np.all(blocks == k, axis=1)))
+            for k in np.unique(blocks, axis=0)
+        }
+        if item.sampling is not None:
+            sampling.append(PairSamplingReport(item.source, item.target, item.sampling))
+            for cell in item.sampling.cells:
+                if cell.validation:
+                    inventory[(cell.longitude, cell.latitude)] = cell.available
+        for key, available in sorted(inventory.items()):
             check()
             keep = np.all(blocks == key, axis=1)
-            candidate = data[keep]
-            rgb = np.abs(candidate).mean(axis=1)
-            chroma = np.abs(candidate[:, [0, 2]] - candidate[:, 1:2]).mean(axis=1)
-            before, before_chroma = [], []
-            rgb_worse = chroma_worse = False
-            supported = int(keep.sum()) >= 6
-            for reference in references:
-                value = reference[keep]
-                original = np.abs(value).mean(axis=1)
-                color = np.abs(value[:, [0, 2]] - value[:, 1:2]).mean(axis=1)
-                before.append(float(np.median(original)))
-                before_chroma.append(float(np.median(color)))
-                rgb_worse |= supported and bool(
-                    np.median(rgb) > np.median(original) * 1.25 + 5e-5
-                    and np.mean(rgb > original + 5e-5) >= 0.75
-                )
-                chroma_worse |= supported and bool(
-                    np.median(chroma) > np.median(color) * 1.25 + 5e-5
-                    and np.mean(chroma > color + 5e-5) >= 0.75
-                )
+            count = int(keep.sum())
+            supported = count >= 6
+            errors = _errors(data[keep], tuple(r[keep] for r in references), supported)
             if supported:
                 covered.update((item.source, item.target))
             cells.append(
                 RegionalCell(
-                    item.source,
-                    item.target,
-                    int(key[0]),
-                    int(key[1]),
-                    int(keep.sum()),
-                    supported,
-                    min(before),
-                    float(np.median(rgb)),
-                    min(before_chroma),
-                    float(np.median(chroma)),
-                    bool(rgb_worse),
-                    bool(chroma_worse),
+                    item.source, item.target, key[0], key[1], count, supported, *errors, available
                 )
             )
+        if item.edge_tags is None and item.sampling is None:
+            continue
+        inventory_edges = (
+            {(e.role, e.side): e for e in item.sampling.boundaries} if item.sampling else {}
+        )
+        for role in (0, 1):
+            for side in range(5):
+                check()
+                keep = (
+                    ((item.edge_tags[:, role] & (1 << side)) != 0)
+                    if item.edge_tags is not None
+                    else np.zeros(len(data), bool)
+                )
+                meta = inventory_edges.get((role, side))
+                count = int(keep.sum())
+                observed = meta.observed if meta else count
+                available = meta.available if meta else count
+                number = len(np.unique(blocks[keep], axis=0))
+                supported = count >= 6 and number >= 2
+                errors = _errors(data[keep], tuple(r[keep] for r in references), supported)
+                boundaries.append(
+                    BoundaryCell(
+                        item.source,
+                        item.target,
+                        item.source if role == 0 else item.target,
+                        side,
+                        observed,
+                        available,
+                        count,
+                        number,
+                        supported,
+                        *errors,
+                    )
+                )
+                if errors[-2] or errors[-1]:
+                    marked = data[keep]
+                    worse = np.zeros(count, bool)
+                    for reference in references:
+                        original = reference[keep]
+                        if errors[-2]:
+                            worse |= (
+                                np.abs(marked).mean(axis=1) > np.abs(original).mean(axis=1) + 5e-5
+                            )
+                        if errors[-1]:
+                            worse |= (
+                                np.abs(marked[:, [0, 2]] - marked[:, 1:2]).mean(axis=1)
+                                > np.abs(original[:, [0, 2]] - original[:, 1:2]).mean(axis=1) + 5e-5
+                            )
+                    boundary_blocks.update(
+                        (item.source, item.target, int(k[0]), int(k[1]))
+                        for k in blocks[keep][worse]
+                    )
+    cells = [
+        replace(c, boundary_worse=(c.source, c.target, c.longitude, c.latitude) in boundary_blocks)
+        for c in cells
+    ]
     supported_count = sum(c.supported for c in cells)
     worsened = sum(c.rgb_worse or c.chroma_worse for c in cells)
+    edge_supported = sum(c.supported for c in boundaries)
+    edge_unsupported = sum(c.observed > 0 and not c.supported for c in boundaries)
+    edge_worsened = sum(c.rgb_worse or c.chroma_worse for c in boundaries)
     reason = (
         "regional_support_insufficient"
         if supported_count < 3 or covered != frames
         else "regional_validation_failed"
         if worsened
+        else "boundary_validation_failed"
+        if edge_worsened
         else None
     )
     return RegionalBackgroundReport(
-        tuple(cells), supported_count, len(cells) - supported_count, worsened, reason
+        tuple(cells),
+        supported_count,
+        len(cells) - supported_count,
+        worsened,
+        reason,
+        tuple(boundaries),
+        edge_supported,
+        edge_unsupported,
+        edge_worsened,
+        tuple(sampling),
     )
 
 

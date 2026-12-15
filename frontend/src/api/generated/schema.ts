@@ -2242,6 +2242,21 @@ export interface components {
              * @default 0
              */
             photometry_regional_worsened?: number;
+            /**
+             * Photometry Boundary Supported
+             * @default 0
+             */
+            photometry_boundary_supported?: number;
+            /**
+             * Photometry Boundary Unsupported
+             * @default 0
+             */
+            photometry_boundary_unsupported?: number;
+            /**
+             * Photometry Boundary Worsened
+             * @default 0
+             */
+            photometry_boundary_worsened?: number;
             /** Seam Changed Fraction */
             seam_changed_fraction?: number | null;
             /**

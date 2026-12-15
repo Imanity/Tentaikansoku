@@ -7712,6 +7712,21 @@
             "title": "Photometry Regional Worsened",
             "default": 0
           },
+          "photometry_boundary_supported": {
+            "type": "integer",
+            "title": "Photometry Boundary Supported",
+            "default": 0
+          },
+          "photometry_boundary_unsupported": {
+            "type": "integer",
+            "title": "Photometry Boundary Unsupported",
+            "default": 0
+          },
+          "photometry_boundary_worsened": {
+            "type": "integer",
+            "title": "Photometry Boundary Worsened",
+            "default": 0
+          },
           "seam_changed_fraction": {
             "anyOf": [
               {

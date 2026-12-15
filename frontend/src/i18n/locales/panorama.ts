@@ -1,4 +1,7 @@
 export const zhPanorama = {
+  boundaryStats: '共同天区边缘：支持 {{supported}}；不足 {{unsupported}}；持续退化 {{worsened}}。',
+  boundaryHint:
+    '边缘检查包括图边与天空蒙版边界，仅限可比较的共同天区。独占边缘仍缺少验证；红色也可能来自边缘持续退化。',
   regionalShow: '查看候选的区域验证',
   regionalImage: '背景候选区域验证图',
   regionalStats:
@@ -86,6 +89,10 @@ export const zhPanorama = {
 };
 
 export const enPanorama: Record<keyof typeof zhPanorama, string> = {
+  boundaryStats:
+    'Overlap boundaries: supported {{supported}}; insufficient {{unsupported}}; regressed {{worsened}}.',
+  boundaryHint:
+    'Image and sky-mask edges are checked only where sources overlap. Unique outer sky remains unvalidated. Red may also indicate persistent boundary regression.',
   regionalShow: 'Inspect candidate regions',
   regionalImage: 'Background candidate regional validation',
   regionalStats:

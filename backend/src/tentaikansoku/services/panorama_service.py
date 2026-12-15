@@ -62,6 +62,9 @@ class PanoramaInfo(BaseModel):
     photometry_regional_supported: int = 0
     photometry_regional_unsupported: int = 0
     photometry_regional_worsened: int = 0
+    photometry_boundary_supported: int = 0
+    photometry_boundary_unsupported: int = 0
+    photometry_boundary_worsened: int = 0
     seam_changed_fraction: float | None = None
     seam_partial: bool = False
     gain_diagnostic_key: str | None = None
@@ -240,6 +243,9 @@ class PanoramaService:
                 result.photometry_regional_supported = regional.supported
                 result.photometry_regional_unsupported = regional.unsupported
                 result.photometry_regional_worsened = regional.worsened
+                result.photometry_boundary_supported = regional.boundary_supported
+                result.photometry_boundary_unsupported = regional.boundary_unsupported
+                result.photometry_boundary_worsened = regional.boundary_worsened
                 photometry_key = graph.cache_keys("full")["pano_photometry"]
                 if regional.cells and project.cache.has(photometry_key):
                     result.photometry_regional_preview_url = preview_url(

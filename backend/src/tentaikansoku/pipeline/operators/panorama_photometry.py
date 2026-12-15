@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from tentaikansoku.core.panorama import sample_region
 from tentaikansoku.core.panorama_photometry import BackgroundOverlap, fit_background_offsets
+from tentaikansoku.core.panorama_shared import safe_constant_headroom
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import ProxyFrames
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
@@ -65,7 +66,7 @@ class PanoramaPhotometryParams(BaseModel):
 
 class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
     id: ClassVar[str] = "panorama_photometry"
-    version: ClassVar[int] = 8
+    version: ClassVar[int] = 9
     title: ClassVar[str] = "匹配天空背景"
     description: ClassVar[str] = (
         "在共同天区做RGB差分；常量 / 逐帧二维保留锚点，共享场统一黑位和曝光，减少背景接缝。"
@@ -296,14 +297,24 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
                         shadow_limited_frames=spatial.limited_frames,
                     )
                 }
-        ctx.metric("photometry_applied", float(fit.accepted))
+        fallback_offsets = fit.offsets
+        fallback_applied = fit.accepted
+        pedestal, output_scale = 0.0, 1.0
+        if params.mode == "shared" and fallback_applied:
+            headroom = safe_constant_headroom(fallback_offsets, params.max_correction)
+            if headroom is None:
+                fallback_offsets = np.zeros_like(fallback_offsets)
+                fallback_applied = False
+            else:
+                pedestal, output_scale = headroom
+        ctx.metric("photometry_applied", float(fallback_applied))
         ctx.metric("photometry_samples", fit.samples)
         ctx.metric("photometry_validation_before", fit.validation_before)
         ctx.metric("photometry_validation_after", fit.validation_after)
         ctx.metric("photometry_shadow_limited_frames", fit.limited_frames)
         ctx.log.info(
             "天空背景匹配完成",
-            applied=fit.accepted,
+            applied=fallback_applied,
             connected=len(fit.connected),
             samples=fit.samples,
             validation_before=fit.validation_before,
@@ -313,14 +324,16 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
         return {
             "photometry": PanoramaPhotometry(
                 frame_ids=identities,
-                offsets=fit.offsets.tolist(),
+                offsets=fallback_offsets.tolist(),
                 connected=[identities[i] for i in fit.connected],
-                applied=fit.accepted,
+                applied=fallback_applied,
                 validation_before=fit.validation_before,
                 validation_after=fit.validation_after,
                 samples=fit.samples,
                 shadow_limited_frames=fit.limited_frames,
-                model="offset" if fit.accepted else "none",
+                model="offset" if fallback_applied else "none",
+                pedestal=pedestal,
+                output_scale=output_scale,
                 spatial_fallback=params.mode == "quadratic",
                 shared_fallback=params.mode == "shared",
                 shared_reason=shared_reason,

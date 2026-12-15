@@ -14,6 +14,7 @@ from scipy.sparse.linalg import lsmr
 
 from tentaikansoku.core.errors import InvalidInputError
 from tentaikansoku.core.panorama_background import F32, F64, SpatialOverlap
+from tentaikansoku.core.panorama_sampling import balanced_background_samples
 from tentaikansoku.core.panorama_validation import (
     RegionalBackgroundReport,
     RegionalResiduals,
@@ -49,6 +50,28 @@ class SharedBackgroundFit:
     spatial_reason: str | None = None
     regional: RegionalBackgroundReport | None = None
     regional_model: Literal["shared", "constant"] = "shared"
+
+
+def safe_constant_headroom(offsets: F32, maximum: float) -> tuple[float, float] | None:
+    """为共享模式的旧常量回退保留共同输出余量。
+
+    Args:
+        offsets: (frames,3) float32线性常量，包含零锚点。
+        maximum: 全部修正加共同黑位后的幅度上限。
+
+    Returns:
+        共同黑位和线性曝光；无法在上限内保护时为None，调用方保留原始背景。
+    """
+    if (
+        offsets.ndim != 2
+        or offsets.shape[1] != 3
+        or not len(offsets)
+        or not np.isfinite(offsets).all()
+    ):
+        raise InvalidInputError("常量余量需要有限的RGB偏移")
+    pedestal = max(0.0, -float(offsets.min())) + 1e-6
+    peak = max(pedestal, pedestal + float(offsets.max())) + 1e-6
+    return (pedestal, 1 / (1 + peak)) if peak <= maximum else None
 
 
 def shared_basis(xy: F32) -> F32:
@@ -352,6 +375,10 @@ def fit_shared_background(
             or edge.validation.shape != (n,)
             or edge.validation.dtype.kind != "b"
             or (
+                edge.edge_tags is not None
+                and (edge.edge_tags.shape != (n, 2) or edge.edge_tags.dtype.kind not in "iu")
+            )
+            or (
                 edge.blocks is not None
                 and (edge.blocks.shape != (n, 2) or edge.blocks.dtype.kind not in "iu")
             )
@@ -364,7 +391,21 @@ def fit_shared_background(
             raise InvalidInputError("共享背景的重叠坐标或RGB差不合法")
         if edge.source == edge.target or n < 48:
             continue
-        take = np.linspace(0, n - 1, min(n, cap)).astype(int)
+        sampling = edge.sampling
+        if n > cap and edge.blocks is not None:
+            selection = balanced_background_samples(
+                np.column_stack((edge.source_xy, edge.target_xy)),
+                edge.blocks,
+                edge.validation,
+                cap=cap,
+                edge_tags=edge.edge_tags,
+                min_distance=0,
+                check=check,
+            )
+            take = selection.indices
+            sampling = selection.report
+        else:
+            take = np.linspace(0, n - 1, min(n, cap)).astype(np.int64)
         item = SpatialOverlap(
             edge.source,
             edge.target,
@@ -373,6 +414,8 @@ def fit_shared_background(
             edge.differences[take],
             edge.validation[take],
             edge.blocks[take] if edge.blocks is not None else None,
+            edge.edge_tags[take] if edge.edge_tags is not None else None,
+            sampling,
         )
         if item.validation.sum() >= 8 and (~item.validation).sum() >= 30:
             edges.append(item)
@@ -477,6 +520,8 @@ def fit_shared_background(
                     edge.blocks[edge.validation] if edge.blocks is not None else None,
                     residuals[i],
                     tuple(reference[i] for reference in reference_data),
+                    edge.edge_tags[edge.validation] if edge.edge_tags is not None else None,
+                    edge.sampling,
                 )
                 for i, edge in enumerate(edges)
             ],

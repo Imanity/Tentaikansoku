@@ -11,6 +11,7 @@ from scipy.sparse import coo_matrix, csr_matrix, diags, vstack
 from scipy.sparse.linalg import lsmr
 
 from tentaikansoku.core.errors import InvalidInputError
+from tentaikansoku.core.panorama_sampling import BackgroundSamplingReport
 
 F32 = npt.NDArray[np.float32]
 F64 = npt.NDArray[np.float64]
@@ -27,6 +28,8 @@ class SpatialOverlap:
     differences: F32
     validation: npt.NDArray[np.bool_]
     blocks: npt.NDArray[np.int32] | None = None
+    edge_tags: npt.NDArray[np.uint8] | None = None
+    sampling: BackgroundSamplingReport | None = None
 
 
 @dataclass(frozen=True)

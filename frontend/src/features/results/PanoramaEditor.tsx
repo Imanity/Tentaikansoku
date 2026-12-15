@@ -241,7 +241,7 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
                 )}
               </Text>
             )}
-            {key && ['shared', 'constant_headroom'].includes(info.data?.photometry_model ?? '') && (
+            {key && (info.data?.photometry_output_scale ?? 1) !== 1 && (
               <Text size="xs" c="dimmed">
                 {t('panorama.sharedExposure', {
                   scale: (info.data?.photometry_output_scale ?? 1).toFixed(4),
@@ -258,6 +258,13 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
                     worsened: info.data.photometry_regional_worsened ?? 0,
                   })}
                 </Text>
+                <Text size="xs" c="dimmed">
+                  {t('panorama.boundaryStats', {
+                    supported: info.data.photometry_boundary_supported ?? 0,
+                    unsupported: info.data.photometry_boundary_unsupported ?? 0,
+                    worsened: info.data.photometry_boundary_worsened ?? 0,
+                  })}
+                </Text>
                 <img
                   src={withToken(info.data.photometry_regional_preview_url)}
                   alt={t('panorama.regionalImage')}
@@ -269,6 +276,9 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
                 </Text>
                 <Text size="xs" c="dimmed">
                   {t('panorama.regionalCoordinates')}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {t('panorama.boundaryHint')}
                 </Text>
               </details>
             )}
