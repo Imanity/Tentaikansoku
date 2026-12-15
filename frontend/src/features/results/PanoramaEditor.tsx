@@ -194,10 +194,12 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
               data={[
                 { value: 'offset', label: t('panorama.matchBackground') },
                 { value: 'quadratic', label: t('panorama.matchSpatial') },
+                { value: 'shared', label: t('panorama.matchShared') },
                 { value: 'none', label: t('panorama.originalBackground') },
               ]}
               onChange={(v) =>
-                (v === 'offset' || v === 'none' || v === 'quadratic') && change({ photometric: v })
+                (v === 'offset' || v === 'none' || v === 'quadratic' || v === 'shared') &&
+                change({ photometric: v })
               }
             />
             <Button
@@ -223,14 +225,25 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
             {key && current.photometric !== 'none' && (
               <Text size="xs" c="dimmed">
                 {t(
-                  info.data?.photometry_spatial_fallback
-                    ? 'panorama.spatialFallback'
-                    : info.data?.photometry_model === 'quadratic'
-                      ? 'panorama.spatialApplied'
-                      : info.data?.photometry_applied
-                        ? 'panorama.photometricApplied'
-                        : 'panorama.photometricSkipped',
+                  info.data?.photometry_shared_fallback
+                    ? 'panorama.sharedFallback'
+                    : info.data?.photometry_model === 'shared'
+                      ? 'panorama.sharedApplied'
+                      : info.data?.photometry_spatial_fallback
+                        ? 'panorama.spatialFallback'
+                        : info.data?.photometry_model === 'quadratic'
+                          ? 'panorama.spatialApplied'
+                          : info.data?.photometry_applied
+                            ? 'panorama.photometricApplied'
+                            : 'panorama.photometricSkipped',
                 )}
+              </Text>
+            )}
+            {key && info.data?.photometry_model === 'shared' && (
+              <Text size="xs" c="dimmed">
+                {t('panorama.sharedExposure', {
+                  scale: (info.data.photometry_output_scale ?? 1).toFixed(4),
+                })}
               </Text>
             )}
             {key && (info.data?.photometry_shadow_limited ?? 0) > 0 && (

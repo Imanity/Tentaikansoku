@@ -29,6 +29,60 @@ Float32Array = npt.NDArray[np.float32]
 
 
 @dataclass(frozen=True)
+class SharedBackgroundScene:
+    """共享相机背景真值：共同天球点、各帧位置 / 观测与纯天空。"""
+
+    world: Float64Array
+    xy: tuple[Float32Array, ...]
+    observed: tuple[Float32Array, ...]
+    sky: Float32Array
+    validation: npt.NDArray[np.bool_]
+
+
+def shared_background_scene(seed: int = 219, samples: int = 1500) -> SharedBackgroundScene:
+    """生成含弥漫银河、RGB背景、逐帧偏移与噪声的5帧共同天区样本。
+
+    天球方向(N,3) float64；位置(N,2)、RGB观测 / 天空(N,3) float32。
+    直接以多项式构造背景真值，不调用待验证的背景拟合 / 求值函数。
+    """
+    rng = np.random.default_rng(seed)
+    camera = CameraModel.from_focal_35mm(640, 426, 14)
+    uv = rng.uniform([90, 70], [550, 356], (samples, 2))
+    world = camera.pixel_to_ray(uv[:, 0], uv[:, 1])
+    positions = []
+    for angle in np.linspace(-0.3, 0.3, 5):
+        x, y = camera.ray_to_pixel(world @ rotation_matrix([-0.4, 0.8, 0.3], float(angle)))
+        positions.append(np.column_stack((2 * (x + 0.5) / 640 - 1, 2 * (y + 0.5) / 426 - 1)))
+    valid = np.logical_and.reduce([np.max(np.abs(xy), axis=1) < 0.98 for xy in positions])
+    world = world[valid]
+    longitude = np.arctan2(world[:, 0], world[:, 2])
+    latitude = np.arctan2(-world[:, 1], np.hypot(world[:, 0], world[:, 2]))
+    sky = 0.02 + 0.025 * np.exp(
+        -(((longitude - 0.12) / 0.22) ** 2) - ((latitude + 0.08) / 0.45) ** 2
+    )
+    sky_rgb = np.column_stack((sky * 0.8, sky, sky * 1.2)).astype(np.float32)
+    normalized = [xy[valid].astype(np.float32) for xy in positions]
+    observed: list[Float32Array] = []
+    for i, xy in enumerate(normalized):
+        nx, ny = xy[:, 0], xy[:, 1]
+        field = (
+            0.001 * nx
+            - 0.0015 * ny
+            + 0.006 * nx * nx
+            - 0.002 * nx * ny
+            + 0.004 * ny * ny
+            + 0.004 * ((nx * nx + ny * ny) / 2) ** 2
+        )
+        color = field[:, None] * np.array([1, 0.7, 1.2])
+        drift = (i - 2) * np.array([0.0007, 0.0009, 0.0005])
+        observed.append(
+            (sky_rgb + color + drift + rng.normal(0, 1e-5, sky_rgb.shape)).astype(np.float32)
+        )
+    held = (np.floor(longitude / 0.18) + 2 * np.floor(latitude / 0.18)) % 5 == 0
+    return SharedBackgroundScene(world, tuple(normalized), tuple(observed), sky_rgb, held)
+
+
+@dataclass(frozen=True)
 class StarField:
     """参考坐标系下的星点。``flux`` 为总通量（渲染后该星所有像素值之和）。"""
 

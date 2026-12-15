@@ -158,9 +158,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--panorama-mode",
-        choices=["none", "offset", "quadratic"],
+        choices=["none", "offset", "quadratic", "shared"],
         default="offset",
-        help="天空背景模式；二维模式对照时另生成常量基线",
+        help="天空背景模式；二维 / 共享模式对照时另生成常量基线",
     )
     parser.add_argument(
         "--panorama-fusion",
@@ -243,7 +243,10 @@ def main() -> int:
                 args.timeout,
                 reference_fusion="select" if args.panorama_fusion == "graph_cut" else None,
             )
-            if args.panorama_mode == "quadratic" and args.panorama_fusion != "graph_cut":
+            if (
+                args.panorama_mode in ("quadratic", "shared")
+                and args.panorama_fusion != "graph_cut"
+            ):
                 capture_background_comparison(
                     client,
                     pid,

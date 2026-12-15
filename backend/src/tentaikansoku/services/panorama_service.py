@@ -55,6 +55,9 @@ class PanoramaInfo(BaseModel):
     photometry_shadow_limited: int = 0
     photometry_model: str = "none"
     photometry_spatial_fallback: bool = False
+    photometry_shared_fallback: bool = False
+    photometry_shared_reason: str | None = None
+    photometry_output_scale: float = 1
     seam_changed_fraction: float | None = None
     seam_partial: bool = False
     gain_diagnostic_key: str | None = None
@@ -232,6 +235,9 @@ class PanoramaService:
             result.photometry_shadow_limited = atlas.photometry.shadow_limited_frames
             result.photometry_model = atlas.photometry.model
             result.photometry_spatial_fallback = atlas.photometry.spatial_fallback
+            result.photometry_shared_fallback = atlas.photometry.shared_fallback
+            result.photometry_shared_reason = atlas.photometry.shared_reason
+            result.photometry_output_scale = atlas.photometry.output_scale
         result.frames = [
             PanoramaGroundOption(
                 id=f.frame.id,

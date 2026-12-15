@@ -1,25 +1,39 @@
 """天空全景：真实算子、局部数量、时间轴、透明导出与缓存隔离。"""
 
+import json
 from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
+from typing import cast
+from unittest.mock import create_autospec
 
 import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
+from tentaikansoku.pipeline.operator import OpContext
+from tentaikansoku.pipeline.operators.panorama import PanoramaRenderOperator, RenderParams
+from tentaikansoku.pipeline.panorama import PanoramaRenderInput, SkyPanorama
+from tentaikansoku.storage.panorama import PanoramaView
 from tentaikansoku.testing.files import SyntheticExif, write_synthetic_jpeg
 from tentaikansoku.testing.synthetic import RenderOptions, SkySpec, sky_frame
 
 from .api_helpers import create_project, run_and_wait, wait_job
 
 
-def _sequence(path: Path, *, background_drift: bool = False, spatial_drift: bool = False) -> None:
+def _sequence(
+    path: Path,
+    *,
+    background_drift: bool = False,
+    spatial_drift: bool = False,
+    shared_background: bool = False,
+) -> None:
     path.mkdir()
     spec = SkySpec(
         width=640,
         height=426,
-        n_stars=2500,
+        n_stars=600 if shared_background else 2500,
         interval_s=600,
         seed=17,
         render=RenderOptions(background=0.02, gradient=0, read_noise=0.0002, shot_noise=0.0002),
@@ -36,6 +50,14 @@ def _sequence(path: Path, *, background_drift: bool = False, spatial_drift: bool
             y, x = np.mgrid[-1 : 1 : complex(426), -1 : 1 : complex(640)].astype(np.float32)
             field = (x * 0.002 + y * 0.001 + x * y * 0.001) * (i - 3)
             image += field[..., None] * np.array([1, 0.7, 1.2], np.float32)
+        if shared_background:
+            if image.ndim == 2:
+                image = np.repeat(image[..., None], 3, axis=2)
+            yy, xx = np.mgrid[:426, :640].astype(np.float32)
+            x, y = 2 * (xx + 0.5) / 640 - 1, 2 * (yy + 0.5) / 426 - 1
+            field = 0.012 * x * x + 0.006 * y * y + 0.004 * ((x * x + y * y) / 2) ** 2 + 0.001 * x
+            image += field[..., None] * np.array([1, 0.7, 1.2], np.float32)
+            image += (i - 3) * np.array([0.0007, 0.0009, 0.0005], np.float32)
         write_synthetic_jpeg(
             path / f"sky_{i:02}.jpg",
             image,
@@ -273,9 +295,11 @@ def test_spatial_background_keeps_single_source_detail_and_improves_over_constan
     assert metrics["photometry_spatial_worsened_pairs"] == 0
 
 
+@pytest.mark.parametrize("mode", ["quadratic", "shared"])
 def test_spatial_background_falls_back_when_only_two_sources_are_available(
     client: TestClient,
     workspace: Path,
+    mode: str,
 ) -> None:
     photos = workspace / "photos"
     _sequence(photos)
@@ -285,10 +309,78 @@ def test_spatial_background_falls_back_when_only_two_sources_are_available(
     client.put(f"/api/projects/{pid}/sources", json={"paths": paths})
     assert run_and_wait(client, pid, target="scenario")["status"] == "done"
     assert run_and_wait(client, pid, target="segment")["status"] == "done"
-    _job(client, pid, "build", {"photometric": "quadratic"})
+    _job(client, pid, "build", {"photometric": mode})
     info = client.get(f"/api/projects/{pid}/panorama").json()
-    assert info["photometry_spatial_fallback"]
+    assert info[
+        "photometry_spatial_fallback" if mode == "quadratic" else "photometry_shared_fallback"
+    ]
     assert info["photometry_model"] in ("offset", "none")
+
+
+def test_shared_background_rejects_noisy_jpeg_and_render_applies_headroom_once(
+    client: TestClient, workspace: Path
+) -> None:
+    photos = workspace / "photos"
+    _sequence(photos, shared_background=True)
+    project = create_project(client, workspace, template="fixed")
+    pid, root = project["id"], Path(project["path"])
+    client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    assert run_and_wait(client, pid, target="scenario")["status"] == "done"
+    assert run_and_wait(client, pid, target="segment")["status"] == "done"
+    constant = _job(client, pid, "build", {"photometric": "offset"})
+    baseline = root / "cache/artifacts" / constant["cache_key"]
+    shared = _job(client, pid, "build", {"photometric": "shared"})
+    directory = root / "cache/artifacts" / shared["cache_key"]
+    info = client.get(f"/api/projects/{pid}/panorama").json()
+    # 8-bit JPEG的量化 / 星点中值偏差使改善不足；不能为了测试强行放宽留出门槛。
+    assert info["photometry_model"] == "offset"
+    assert info["photometry_shared_fallback"]
+    assert info["photometry_shared_reason"] == "validation_failed"
+    labels = np.load(directory / "source.npy")
+    assert np.array_equal(labels, np.load(baseline / "source.npy"))
+    assert np.array_equal(np.load(directory / "coverage.npy"), np.load(baseline / "coverage.npy"))
+    assert np.load(directory / "coverage.npy").max() == 1
+    atlas = SkyPanorama.model_validate(
+        json.loads((directory / "manifest.json").read_text(encoding="utf-8"))["outputs"]["atlas"][
+            "data"
+        ]
+    )
+    assert atlas.photometry is not None
+    assert np.array_equal(np.load(directory / "sky.npy"), np.load(baseline / "sky.npy"))
+    assert atlas.photometry.pedestal == 0
+    assert atlas.photometry.output_scale == 1
+    # 显式使用非零变换，避免回退产物的0 / 1让渲染契约检查成为空断言。
+    pedestal, output_scale = 0.025, 1 / 1.05
+    # 同一天空缓存、同一取景，独立检查统一零点 / 曝光在合成地景后只应用一次。
+    view = PanoramaView(width=256, height=171, ground_frame=info["frames"][2]["id"])
+    rendered = []
+    for name, current_pedestal, scale in (
+        ("neutral", 0.0, 1.0),
+        ("final", pedestal, output_scale),
+    ):
+        ctx = create_autospec(OpContext, instance=True)
+        ctx.workdir = workspace / name
+        ctx.workdir.mkdir()
+        ctx.scale = "proxy"
+        local_atlas = atlas.model_copy(deep=True)
+        local_atlas.photometry = atlas.photometry.model_copy(
+            update={"pedestal": current_pedestal, "output_scale": scale}
+        )
+        request = PanoramaRenderInput(
+            atlas_key=shared["cache_key"], atlas=local_atlas, view=view
+        ).bind(root / "cache/artifacts")
+        PanoramaRenderOperator().run(
+            cast(OpContext, ctx), {"input": request}, RenderParams(preview_size=256)
+        )
+        rendered.append((np.load(ctx.workdir / "view.npy"), np.load(ctx.workdir / "alpha.npy")))
+    base_image, alpha = rendered[0]
+    final_image, final_alpha = rendered[1]
+    assert np.array_equal(alpha, final_alpha)
+    assert final_image.min() >= 0
+    assert final_image.max() <= 1
+    visible = alpha > 0
+    expected = (base_image[visible] + pedestal) * output_scale
+    assert np.max(np.abs(final_image[visible] - expected)) < 2e-7
 
 
 def test_graph_cut_moves_single_source_seams_without_changing_coverage(

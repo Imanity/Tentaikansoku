@@ -66,6 +66,7 @@ Tentaikansoku/
 │   │   │   ├── panorama_gain.py # 共同恒星ROI测光、独立留出与径向响应诊断
 │   │   │   ├── panorama_photometry.py # 共同天区的稳健RGB背景匹配、留出验证与暗部约束
 │   │   │   ├── panorama_background.py # 可选二维背景差分：稀疏稳健拟合、天球宏块留出与区域退化拒绝
+│   │   │   ├── panorama_shared.py # 可选共享相机场：差分可辨识性、连续域幅度约束与统一输出余量
 │   │   │   ├── panorama_seam.py # 单源图割接缝：质量约束、亮星代价、八邻域最小割与节点预算
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
 │   │   │   ├── background.py  # 背景梯度：网格取样、剔除亮结构、多项式 / RBF 背景模型

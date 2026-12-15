@@ -9,6 +9,7 @@ import numpy as np
 from tentaikansoku.core.panorama import F32, SphereBounds, sample_region
 from tentaikansoku.core.panorama_background import evaluate_background
 from tentaikansoku.core.panorama_seam import I32, SeamSource, optimize_pair_seam
+from tentaikansoku.core.panorama_shared import evaluate_shared_background
 from tentaikansoku.pipeline.frames import ProxyFrames
 from tentaikansoku.pipeline.operator import OpContext
 from tentaikansoku.pipeline.panorama import PanoramaGeometry, PanoramaPhotometry, PanoramaSeamStats
@@ -71,6 +72,17 @@ def plan_seams(
                 floor = np.asarray(photometry.floors[i], np.float32) if photometry.floors else None
                 color += evaluate_background(
                     np.asarray(photometry.coefficients[i], np.float32), xy, floor
+                )
+            elif photometry.model == "shared" and photometry.shared_coefficients:
+                xy = np.stack(
+                    [2 * (sx + 0.5) / camera.width - 1, 2 * (sy + 0.5) / camera.height - 1], axis=-1
+                ).astype(np.float32)
+                color += np.asarray(corrections.get(frame.frame.id, [0, 0, 0]), np.float32)
+                color += evaluate_shared_background(
+                    np.asarray(photometry.shared_coefficients, np.float32), xy
+                )
+                color = (color + np.float32(photometry.pedestal)) * np.float32(
+                    photometry.output_scale
                 )
             else:
                 color += np.asarray(corrections.get(frame.frame.id, [0, 0, 0]), np.float32)

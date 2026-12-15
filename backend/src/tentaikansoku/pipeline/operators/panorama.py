@@ -29,6 +29,7 @@ from tentaikansoku.core.panorama import (
     view_rays,
 )
 from tentaikansoku.core.panorama_background import evaluate_background
+from tentaikansoku.core.panorama_shared import evaluate_shared_background
 from tentaikansoku.pipeline.alignment import CameraSpec, TransformSpec
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import FrameAnalysis, FrameIndex, ProxyFrames, capture_seconds
@@ -213,10 +214,22 @@ def _copy_proxies(proxies: ProxyFrames, directory: Path) -> ProxyFrames:
     return proxies.model_copy(deep=True)
 
 
-def _preview(ctx: OpContext, image: F32, alpha: F32, display: StretchParams | None = None) -> None:
+def _preview(
+    ctx: OpContext,
+    image: F32,
+    alpha: F32,
+    display: StretchParams | None = None,
+    *,
+    pedestal: float = 0,
+    output_scale: float = 1,
+) -> None:
     stride = max(1, math.ceil(max(image.shape[:2]) / 1600))
     small = np.asarray(image[::stride, ::stride], dtype=np.float32)
     opacity = np.asarray(alpha[::stride, ::stride], dtype=np.float32)
+    if pedestal or output_scale != 1:
+        small = np.where(
+            opacity[..., None] > 0, (small + np.float32(pedestal)) * np.float32(output_scale), 0
+        )
     shown = (display or stretch_params(small, ignore_zero=True)).apply(small)
     yy, xx = np.indices(opacity.shape)
     checker = np.asarray(0.12 + 0.06 * ((xx // 12 + yy // 12) % 2), dtype=np.float32)[..., None]
@@ -226,7 +239,7 @@ def _preview(ctx: OpContext, image: F32, alpha: F32, display: StretchParams | No
 
 class SkyPanoramaOperator(Operator[PanoramaParams]):
     id: ClassVar[str] = "sky_panorama"
-    version: ClassVar[int] = 5
+    version: ClassVar[int] = 6
     title: ClassVar[str] = "拼接完整天空"
     description: ClassVar[str] = (
         "全序列观测并集、局部选源与堆栈；缺失区保持透明，缓存独立于最终取景。"
@@ -256,6 +269,11 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
         )
         spatial_floors = (
             np.asarray(photometry.floors, dtype=np.float32) if photometry.floors else None
+        )
+        shared_coefficients = (
+            np.asarray(photometry.shared_coefficients, np.float32)
+            if photometry.model == "shared" and photometry.shared_coefficients
+            else None
         )
         proxies, mask_art = sources.resolve("proxies"), sources.resolve("mask")
         assert isinstance(proxies, ProxyFrames)
@@ -426,7 +444,7 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                         first = np.full(xx.shape, -1, np.int32)
                         world = (
                             extent.rays(xx, yy, width, height)
-                            if spatial_coefficients is not None
+                            if spatial_coefficients is not None or shared_coefficients is not None
                             else None
                         )
                         for k in range(slots):
@@ -443,7 +461,9 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                             ).astype(np.float32)
                             source_ids = np.maximum(labels[k, py, px], 0)
                             correction = corrections[source_ids].copy()
-                            if spatial_coefficients is not None and world is not None:
+                            if (
+                                spatial_coefficients is not None or shared_coefficients is not None
+                            ) and world is not None:
                                 for source_id in np.unique(source_ids[valid]):
                                     selected = valid & (source_ids == source_id)
                                     sx, sy = _source_pixels(
@@ -458,13 +478,18 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                                         ],
                                         axis=-1,
                                     ).astype(np.float32)
-                                    correction[selected] = evaluate_background(
-                                        spatial_coefficients[source_id],
-                                        xy,
-                                        spatial_floors[source_id]
-                                        if spatial_floors is not None
-                                        else None,
-                                    )
+                                    if shared_coefficients is not None:
+                                        correction[selected] += evaluate_shared_background(
+                                            shared_coefficients, xy
+                                        )
+                                    elif spatial_coefficients is not None:
+                                        correction[selected] = evaluate_background(
+                                            spatial_coefficients[source_id],
+                                            xy,
+                                            spatial_floors[source_id]
+                                            if spatial_floors is not None
+                                            else None,
+                                        )
                             total += (
                                 np.asarray(samples[k, ys, xs], dtype=np.float32) / 65535
                                 + correction
@@ -486,6 +511,8 @@ class SkyPanoramaOperator(Operator[PanoramaParams]):
                     ctx,
                     np.asarray(output[::stride, ::stride]),
                     np.asarray(coverage[::stride, ::stride] > 0, dtype=np.float32),
+                    pedestal=photometry.pedestal,
+                    output_scale=photometry.output_scale,
                 )
                 output.flush()
                 coverage.flush()
@@ -536,7 +563,7 @@ class RenderParams(BaseModel):
 
 class PanoramaRenderOperator(Operator[RenderParams]):
     id: ClassVar[str] = "panorama_render"
-    version: ClassVar[int] = 2
+    version: ClassVar[int] = 3
     title: ClassVar[str] = "时间轴取景"
     description: ClassVar[str] = (
         "复用完整天空缓存，按时刻、投影与可选地景生成当前取景；缺失区透明。"
@@ -555,6 +582,8 @@ class PanoramaRenderOperator(Operator[RenderParams]):
             scale = min(1, params.preview_size / max(width, height))
             width, height = max(1, round(width * scale)), max(1, round(height * scale))
         geometry, camera = atlas.geometry, atlas.geometry.camera.to_core()
+        pedestal = atlas.photometry.pedestal if atlas.photometry else 0
+        output_scale = atlas.photometry.output_scale if atlas.photometry else 1
         offset = 0 if view.mode == "panorama" else view.time_seconds
         dt = [f.seconds - geometry.epoch for f in geometry.frames]
         if not min(dt) - 0.001 <= offset <= max(dt) + 0.001:
@@ -642,12 +671,25 @@ class PanoramaRenderOperator(Operator[RenderParams]):
                             + terrain * ground_weight[..., None]
                         ) / np.maximum(combined_alpha[..., None], 1e-10)
                         opacity = combined_alpha
+                    if pedestal or output_scale != 1:
+                        block = np.where(
+                            opacity[..., None] > 0,
+                            (block + np.float32(pedestal)) * np.float32(output_scale),
+                            0,
+                        )
                     out[ys, xs] = block
                     alpha[ys, xs] = opacity
                     covered += float(opacity.sum())
                 ctx.progress(min(y0 + _TILE, height), height, "渲染当前取景")
             stride = max(1, math.ceil(max(atlas.width, atlas.height) / 1280))
-            display = stretch_params(np.asarray(sky[::stride, ::stride]), ignore_zero=True)
+            display_sample = np.asarray(sky[::stride, ::stride])
+            if pedestal or output_scale != 1:
+                display_sample = np.where(
+                    np.asarray(coverage[::stride, ::stride])[..., None] > 0,
+                    (display_sample + np.float32(pedestal)) * np.float32(output_scale),
+                    0,
+                )
+            display = stretch_params(display_sample, ignore_zero=True)
             _preview(ctx, out, alpha, display)
             out.flush()
             alpha.flush()

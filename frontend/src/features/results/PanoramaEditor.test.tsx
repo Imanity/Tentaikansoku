@@ -28,6 +28,9 @@ const info = {
   time_min: -600,
   time_max: 600,
   photometry_spatial_fallback: false,
+  photometry_shared_fallback: false,
+  photometry_model: 'offset',
+  photometry_output_scale: 1,
   settings: {
     max_frames: 1,
     fusion: 'select',
@@ -75,6 +78,9 @@ beforeEach(() => {
   running = false;
   diagnostic = null;
   info.photometry_spatial_fallback = false;
+  info.photometry_shared_fallback = false;
+  info.photometry_model = 'offset';
+  info.photometry_output_scale = 1;
   useEventStore.getState().reset('p');
   render.mockImplementation((_body, options) => options.onSuccess(job()));
   diagnose.mockImplementation((_body, options) => options.onSuccess(job()));
@@ -202,6 +208,33 @@ it('explains when spatial matching falls back to constant mode', () => {
   info.photometry_spatial_fallback = true;
   renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
   expect(screen.getByText(/二维背景验证不足，已回退到常量模式/)).toBeInTheDocument();
+});
+
+it('requests shared background and invalidates exports until rebuilt', async () => {
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  await userEvent.click(screen.getByRole('combobox', { name: '天空背景匹配' }));
+  await userEvent.click(screen.getByRole('option', { name: '共享背景场（实验）' }));
+  expect(screen.getByRole('button', { name: '生成全尺寸导出' })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: '生成天空全景' }));
+  expect(build).toHaveBeenCalledWith(
+    expect.objectContaining({ photometric: 'shared', max_frames: 1 }),
+    expect.anything(),
+  );
+});
+
+it('explains shared fallback without claiming the candidate was applied', () => {
+  info.photometry_shared_fallback = true;
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  expect(screen.getByText(/共享背景验证不足，已回退常量/)).toBeInTheDocument();
+  expect(screen.queryByText(/天空与地景统一调整黑位/)).not.toBeInTheDocument();
+});
+
+it('explains the single global exposure after shared matching succeeds', () => {
+  info.photometry_model = 'shared';
+  info.photometry_output_scale = 0.9524;
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  expect(screen.getByText(/共享背景已通过空间留出验证/)).toBeInTheDocument();
+  expect(screen.getByText(/天空与地景统一调整黑位，整体线性曝光 ×0.9524/)).toBeInTheDocument();
 });
 
 it('selects one source explicitly when graph-cut seams are chosen', async () => {

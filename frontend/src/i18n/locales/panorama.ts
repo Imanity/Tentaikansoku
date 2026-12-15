@@ -1,4 +1,8 @@
 export const zhPanorama = {
+  matchShared: '共享背景场（实验）',
+  sharedApplied: '共享背景已通过空间留出验证，优于常量匹配。',
+  sharedFallback: '共享背景验证不足，已回退常量；常量不通过则保留原始背景。',
+  sharedExposure: '为避免裁剪，天空与地景统一调整黑位，整体线性曝光 ×{{scale}}。',
   diagnoseGain: '诊断恒星通量',
   diagnoseHint: '测量共同恒星并独立留出验证，仅诊断；不应用增益，不改变天空或导出。',
   diagnoseResult: '恒星通量诊断（未应用）',
@@ -73,6 +77,12 @@ export const zhPanorama = {
 };
 
 export const enPanorama: Record<keyof typeof zhPanorama, string> = {
+  matchShared: 'Shared camera background (experimental)',
+  sharedApplied: 'Shared background passed blocked validation and improved on constant matching.',
+  sharedFallback:
+    'Shared background validation failed; constant mode used, or original background if constant validation also fails.',
+  sharedExposure:
+    'Sky and terrain share a black-level adjustment and linear exposure ×{{scale}} to avoid clipping.',
   diagnoseGain: 'Diagnose stellar flux',
   diagnoseHint:
     'Measure shared stars with whole-star holdouts. Diagnostic only; sky and exports are unchanged.',

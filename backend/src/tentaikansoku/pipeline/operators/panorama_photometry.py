@@ -13,7 +13,10 @@ from tentaikansoku.core.panorama_photometry import BackgroundOverlap, fit_backgr
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import ProxyFrames
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
-from tentaikansoku.pipeline.operators.panorama_spatial import sample_spatial_background
+from tentaikansoku.pipeline.operators.panorama_spatial import (
+    sample_shared_background,
+    sample_spatial_background,
+)
 from tentaikansoku.pipeline.panorama import PanoramaGeometry, PanoramaPhotometry, PanoramaSources
 from tentaikansoku.pipeline.panorama_sampling import (
     close_mapping as _close,
@@ -35,10 +38,13 @@ class PanoramaPhotometryParams(BaseModel):
         title="暗部保护比例",
         description="负修正最多使用源片天空0.1%低分位亮度的此比例，保护暗角与暗星；0禁止负修正。",
     )
-    mode: Literal["none", "offset", "quadratic"] = Field(
+    mode: Literal["none", "offset", "quadratic", "shared"] = Field(
         "offset",
         title="天空背景匹配",
-        description="offset匹配RGB常量；quadratic拟合低频二维差异，空间留出不优于常量时回退。均不缩放星点通量。",
+        description=(
+            "offset匹配常量；quadratic拟合逐帧低频差异；shared拟合共享背景，"
+            "统一黑位 / 曝光预留高光，验证不足回退常量。不使用局部增益。"
+        ),
         json_schema_extra={"x-ui": {"basic": True}},
     )
     max_correction: float = Field(
@@ -52,10 +58,10 @@ class PanoramaPhotometryParams(BaseModel):
 
 class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
     id: ClassVar[str] = "panorama_photometry"
-    version: ClassVar[int] = 3
+    version: ClassVar[int] = 6
     title: ClassVar[str] = "匹配天空背景"
     description: ClassVar[str] = (
-        "在共同天区做稳健RGB差分，锚点颜色不变；减少不同时刻源片的背景接缝。"
+        "在共同天区做RGB差分；常量 / 逐帧二维保留锚点，共享场统一黑位和曝光，减少背景接缝。"
     )
     params_model = PanoramaPhotometryParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
@@ -150,6 +156,69 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
             max_correction=params.max_correction,
             lower_bounds=lower_bounds,
         )
+        shared_reason: str | None = None
+        shared_rank = 0
+        shared_constraint_refined, shared_candidate_peak, shared_peak = False, 0.0, 0.0
+        if params.mode == "shared":
+            shared = sample_shared_background(
+                ctx,
+                geometry,
+                proxies,
+                sky,
+                fit.offsets,
+                shadow_fraction=params.shadow_fraction,
+                max_correction=params.max_correction,
+            )
+            shared_reason, shared_rank = shared.reason, shared.rank
+            shared_constraint_refined, shared_candidate_peak, shared_peak = (
+                shared.constraint_refined,
+                shared.candidate_peak,
+                shared.peak,
+            )
+            ctx.metric("photometry_shared_applied", float(shared.accepted))
+            ctx.metric("photometry_shared_rank", shared.rank)
+            ctx.metric("photometry_shared_baseline", shared.baseline)
+            ctx.metric("photometry_shared_validation", shared.after)
+            ctx.metric("photometry_shared_worsened_pairs", shared.worsened_pairs)
+            ctx.metric("photometry_shared_candidate_peak", shared.candidate_peak)
+            ctx.metric("photometry_shared_peak", shared.peak)
+            ctx.metric("photometry_shared_constraint_refined", float(shared.constraint_refined))
+            ctx.log.info(
+                "共享背景验证完成",
+                applied=shared.accepted,
+                reason=shared.reason,
+                rank=shared.rank,
+                baseline=shared.baseline,
+                validation=shared.after,
+            )
+            if shared.accepted:
+                ctx.metric("photometry_applied", 1)
+                ctx.metric("photometry_samples", shared.samples)
+                ctx.metric("photometry_validation_before", shared.before)
+                ctx.metric("photometry_validation_after", shared.after)
+                ctx.metric("photometry_pedestal", shared.pedestal)
+                ctx.metric("photometry_output_scale", shared.output_scale)
+                ctx.progress(1, 1, "共享背景验证完成")
+                return {
+                    "photometry": PanoramaPhotometry(
+                        frame_ids=identities,
+                        offsets=shared.offsets.tolist(),
+                        shared_coefficients=shared.coefficients.tolist(),
+                        shared_reason=shared.reason,
+                        shared_rank=shared.rank,
+                        shared_constraint_refined=shared.constraint_refined,
+                        shared_candidate_peak=shared.candidate_peak,
+                        shared_peak=shared.peak,
+                        pedestal=shared.pedestal,
+                        output_scale=shared.output_scale,
+                        model="shared",
+                        applied=True,
+                        connected=identities,
+                        samples=shared.samples,
+                        validation_before=shared.before,
+                        validation_after=shared.after,
+                    )
+                }
         if params.mode == "quadratic":
             spatial = sample_spatial_background(
                 ctx,
@@ -219,5 +288,11 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
                 shadow_limited_frames=fit.limited_frames,
                 model="offset" if fit.accepted else "none",
                 spatial_fallback=params.mode == "quadratic",
+                shared_fallback=params.mode == "shared",
+                shared_reason=shared_reason,
+                shared_rank=shared_rank,
+                shared_constraint_refined=shared_constraint_refined,
+                shared_candidate_peak=shared_candidate_peak,
+                shared_peak=shared_peak,
             )
         }

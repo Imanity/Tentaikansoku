@@ -7665,6 +7665,27 @@
             "title": "Photometry Spatial Fallback",
             "default": false
           },
+          "photometry_shared_fallback": {
+            "type": "boolean",
+            "title": "Photometry Shared Fallback",
+            "default": false
+          },
+          "photometry_shared_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photometry Shared Reason"
+          },
+          "photometry_output_scale": {
+            "type": "number",
+            "title": "Photometry Output Scale",
+            "default": 1
+          },
           "seam_changed_fraction": {
             "anyOf": [
               {
@@ -7804,10 +7825,11 @@
             "enum": [
               "none",
               "offset",
-              "quadratic"
+              "quadratic",
+              "shared"
             ],
             "title": "天空背景匹配",
-            "description": "offset默认RGB常量匹配；quadratic实验性二维渐变，仅空间留出优于常量时应用；none保留原始背景。",
+            "description": "offset默认常量；quadratic为逐帧二维场，shared为共享相机背景（实验），空间验证不足回退常量；none保留原始背景。",
             "default": "offset"
           },
           "focal_35mm": {

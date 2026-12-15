@@ -95,6 +95,39 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
   expect(spatial.atlas_key).not.toBe(atlas.atlas_key);
   expect(spatial.photometry_spatial_fallback).toBe(spatial.photometry_model !== 'quadratic');
   await background.click();
+  await page.getByRole('option', { name: '共享背景场（实验）', exact: true }).click();
+  await expect(page.getByRole('button', { name: '生成全尺寸导出' })).toBeDisabled();
+  await page.getByRole('button', { name: '生成天空全景', exact: true }).click();
+  await expect(page.getByRole('button', { name: '重新生成天空全景' })).toBeEnabled({
+    timeout: 120_000,
+  });
+  const shared = (await (
+    await request.get(`/api/projects/${pid}/panorama`, { headers })
+  ).json()) as {
+    atlas_key: string;
+    photometry_model: string;
+    photometry_shared_fallback: boolean;
+  };
+  expect(shared.atlas_key).not.toBe(atlas.atlas_key);
+  expect(shared.photometry_shared_fallback).toBe(shared.photometry_model !== 'shared');
+  await expect(
+    page.getByText(
+      shared.photometry_shared_fallback
+        ? '共享背景验证不足，已回退常量；常量不通过则保留原始背景。'
+        : '共享背景已通过空间留出验证，优于常量匹配。',
+      { exact: true },
+    ),
+  ).toBeVisible();
+  const sharedCapture = process.env.TKS_CAPTURE_ACCEPTANCE;
+  if (sharedCapture) {
+    await mkdir(sharedCapture, { recursive: true });
+    await page.screenshot({
+      path: join(sharedCapture, 'panorama-shared.jpg'),
+      type: 'jpeg',
+      quality: 88,
+    });
+  }
+  await background.click();
   await page.getByRole('option', { name: '按重叠天区匹配RGB背景', exact: true }).click();
   await page.getByRole('combobox', { name: '拼接融合' }).click();
   await page.getByRole('option', { name: '图割接缝（实验·单源）', exact: true }).click();

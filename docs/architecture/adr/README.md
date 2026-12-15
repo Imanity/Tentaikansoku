@@ -31,6 +31,7 @@
 | [0025](0025-single-source-panorama-seams.md) | 质量约束的单源图割接缝 | 已采纳 | 2026-12-15 |
 | [0026](0026-stellar-panorama-gain-diagnostic.md) | 独立恒星通量诊断先于增益应用 | 已采纳 | 2026-12-15 |
 | [0027](0027-noise-aware-stellar-photometry.md) | 背景相关噪声与恒星孔径一致性 | 已采纳 | 2026-12-15 |
+| [0028](0028-shared-panorama-background.md) | 共享相机坐标背景场与统一输出余量 | 已采纳 | 2026-12-15 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 

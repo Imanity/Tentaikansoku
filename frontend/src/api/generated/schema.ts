@@ -2213,6 +2213,18 @@ export interface components {
              * @default false
              */
             photometry_spatial_fallback?: boolean;
+            /**
+             * Photometry Shared Fallback
+             * @default false
+             */
+            photometry_shared_fallback?: boolean;
+            /** Photometry Shared Reason */
+            photometry_shared_reason?: string | null;
+            /**
+             * Photometry Output Scale
+             * @default 1
+             */
+            photometry_output_scale?: number;
             /** Seam Changed Fraction */
             seam_changed_fraction?: number | null;
             /**
@@ -2258,11 +2270,11 @@ export interface components {
         PanoramaSettings: {
             /**
              * 天空背景匹配
-             * @description offset默认RGB常量匹配；quadratic实验性二维渐变，仅空间留出优于常量时应用；none保留原始背景。
+             * @description offset默认常量；quadratic为逐帧二维场，shared为共享相机背景（实验），空间验证不足回退常量；none保留原始背景。
              * @default offset
              * @enum {string}
              */
-            photometric?: "none" | "offset" | "quadratic";
+            photometric?: "none" | "offset" | "quadratic" | "shared";
             /**
              * 35mm等效焦距
              * @description 0自动读取EXIF；无EXIF时手动填写。

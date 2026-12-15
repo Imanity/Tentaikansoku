@@ -46,6 +46,14 @@ def capture_background_comparison(
     labels_after = np.load(after_dir / "source.npy", mmap_mode="r")
     coverage = np.load(before_dir / "coverage.npy", mmap_mode="r")
     coverage_after = np.load(after_dir / "coverage.npy", mmap_mode="r")
+    photometry = (
+        json.loads((after_dir / "manifest.json").read_text(encoding="utf-8"))["outputs"]["atlas"][
+            "data"
+        ].get("photometry")
+        or {}
+    )
+    pedestal = photometry.get("pedestal", 0.0)
+    output_scale = photometry.get("output_scale", 1.0)
     try:
         stride = max(1, int(np.ceil(max(before.shape[:2]) / 1200)))
         first, second = (
@@ -82,7 +90,7 @@ def capture_background_comparison(
         )
         before_samples = np.abs(np.diff(first, axis=1))[seam_mask]
         after_samples = np.abs(np.diff(second, axis=1))[after_mask]
-        if reference_fusion is not None:
+        if reference_fusion is not None or matched_info["settings"]["photometric"] == "shared":
             jointly_faint = np.maximum(first.max(axis=2), second.max(axis=2)) <= limit
             following = np.asarray(labels_after[::stride, ::stride])
 
@@ -103,7 +111,14 @@ def capture_background_comparison(
             after_samples = collect_edges(second, following)
             before_error = float(np.median(before_samples)) if len(before_samples) else None
             after_error = float(np.median(after_samples)) if len(after_samples) else None
-        display = stretch_params(second, ignore_zero=True)
+        # 两边使用同一仿射变换与STF，接缝指标仍比较未缩放缓存，避免曝光缩放假改善。
+        first_display, second_display = (
+            (first + pedestal) * output_scale,
+            (second + pedestal) * output_scale,
+        )
+        first_display[~valid] = 0
+        second_display[np.asarray(coverage_after[::stride, ::stride]) <= 0] = 0
+        display = stretch_params(second_display, ignore_zero=True)
         for name, image in (
             (
                 "20_background_original.jpg"
@@ -111,13 +126,13 @@ def capture_background_comparison(
                 else "23_seam_geometric.jpg"
                 if reference_fusion is not None
                 else "22_background_constant.jpg",
-                first,
+                first_display,
             ),
             (
                 "24_seam_graphcut.jpg"
                 if reference_fusion is not None
                 else "21_background_matched.jpg",
-                second,
+                second_display,
             ),
         ):
             rgb = np.asarray(display.apply(image) * 255 + 0.5, dtype=np.uint8)
@@ -129,6 +144,7 @@ def capture_background_comparison(
             (out / name).write_bytes(data.tobytes())
         changed_sources = changed_coverage = max_count = negative_pixels = valid_pixels = 0
         negative_reference = 0
+        effective_negative = effective_overflow = 0
         changed_color = 0
         maximum_color_change = 0.0
         same_source_color_change = 0.0
@@ -149,6 +165,9 @@ def capture_background_comparison(
             )
             max_count = max(max_count, int(coverage_after[y : y + 128].max()))
             valid_block = coverage_after[y : y + 128] > 0
+            effective = (after[y : y + 128] + pedestal) * output_scale
+            effective_negative += int(np.count_nonzero((effective.min(axis=2) < 0) & valid_block))
+            effective_overflow += int(np.count_nonzero((effective.max(axis=2) > 1) & valid_block))
             negative_pixels += int(
                 np.count_nonzero((after[y : y + 128].min(axis=2) < 0) & valid_block)
             )
@@ -168,7 +187,7 @@ def capture_background_comparison(
             "seam_samples_before": len(before_samples),
             "seam_samples_after": len(after_samples),
             "seam_metric_axes": "horizontal_vertical"
-            if reference_fusion is not None
+            if reference_fusion is not None or matched_info["settings"]["photometric"] == "shared"
             else "horizontal",
             "seam_background_p95_before": float(np.quantile(before_samples, 0.95))
             if len(before_samples)
@@ -187,6 +206,12 @@ def capture_background_comparison(
             "negative_valid_pixels": negative_pixels,
             "negative_valid_fraction": negative_pixels / max(1, valid_pixels),
             "negative_reference_fraction": negative_reference / max(1, valid_pixels),
+            "pedestal": pedestal,
+            "output_scale": output_scale,
+            "effective_negative_fraction": effective_negative / max(1, valid_pixels),
+            "effective_overflow_fraction": effective_overflow / max(1, valid_pixels),
+            "shared_fallback": matched_info.get("photometry_shared_fallback", False),
+            "shared_reason": matched_info.get("photometry_shared_reason"),
             "validation_before": matched_info["photometry_before"],
             "validation_after": matched_info["photometry_after"],
         }
@@ -195,6 +220,8 @@ def capture_background_comparison(
             if reference_fusion is not None
             else "background-summary.json"
             if reference_mode == "none"
+            else "shared-summary.json"
+            if matched_info["settings"]["photometric"] == "shared"
             else "spatial-summary.json"
         )
         (out / report_name).write_text(

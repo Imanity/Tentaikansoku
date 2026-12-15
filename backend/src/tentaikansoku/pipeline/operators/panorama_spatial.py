@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import cv2
 import numpy as np
 
@@ -13,6 +15,7 @@ from tentaikansoku.core.panorama_background import (
     SpatialOverlap,
     fit_spatial_background,
 )
+from tentaikansoku.core.panorama_shared import SharedBackgroundFit, fit_shared_background
 from tentaikansoku.pipeline.frames import ProxyFrames
 from tentaikansoku.pipeline.operator import OpContext
 from tentaikansoku.pipeline.panorama import PanoramaGeometry
@@ -27,20 +30,21 @@ from tentaikansoku.pipeline.panorama_sampling import (
 )
 
 
-def sample_spatial_background(
+@dataclass(frozen=True)
+class BackgroundSamples:
+    overlaps: tuple[SpatialOverlap, ...]
+    support: tuple[BackgroundSupport, ...]
+
+
+def _sample_background(
     ctx: OpContext,
     geometry: PanoramaGeometry,
     proxies: ProxyFrames,
     sky: F32,
-    baseline: F32,
-    lower_bounds: F32,
     *,
     shadow_fraction: float,
-    max_correction: float,
-) -> SpatialBackgroundFit:
-    """从最多两个同时打开的代理图采样共同天空，返回每源低阶RGB修正。"""
-    if len(geometry.frames) > 300:
-        return SpatialBackgroundFit(np.zeros((len(geometry.frames), 6, 3), np.float32), False)
+) -> BackgroundSamples:
+    """最多同时读取两个代理，统一天球宏块留出。"""
     camera = geometry.camera.to_core()
     proxy_index = {f.id: f for f in proxies.frames}
     gx, gy = (
@@ -144,13 +148,79 @@ def sample_spatial_background(
             "取样二维背景与暗部",
             fraction=0.8 + 0.15 * (i + 1) / len(geometry.frames),
         )
+    return BackgroundSamples(tuple(overlaps), tuple(support))
+
+
+def sample_spatial_background(
+    ctx: OpContext,
+    geometry: PanoramaGeometry,
+    proxies: ProxyFrames,
+    sky: F32,
+    baseline: F32,
+    lower_bounds: F32,
+    *,
+    shadow_fraction: float,
+    max_correction: float,
+) -> SpatialBackgroundFit:
+    """采样并拟合每帧二维背景，保留原有常量回退策略。"""
+    if len(geometry.frames) > 300:
+        return SpatialBackgroundFit(np.zeros((len(geometry.frames), 6, 3), np.float32), False)
+    samples = _sample_background(ctx, geometry, proxies, sky, shadow_fraction=shadow_fraction)
     return fit_spatial_background(
         len(geometry.frames),
-        overlaps,
-        support,
+        samples.overlaps,
+        samples.support,
         anchor=next(i for i, f in enumerate(geometry.frames) if f.frame.id == geometry.anchor),
         baseline=baseline,
         check=ctx.check_cancelled,
         max_correction=max_correction,
         lower_bounds=lower_bounds,
+    )
+
+
+def sample_shared_background(
+    ctx: OpContext,
+    geometry: PanoramaGeometry,
+    proxies: ProxyFrames,
+    sky: F32,
+    baseline: F32,
+    *,
+    shadow_fraction: float,
+    max_correction: float,
+) -> SharedBackgroundFit:
+    """复用同一有界取样，拟合共享相机场与逐帧常量。"""
+    if len(geometry.frames) > 300:
+        return SharedBackgroundFit(
+            np.zeros((len(geometry.frames), 3), np.float32), np.zeros((6, 3), np.float32)
+        )
+    samples = _sample_background(ctx, geometry, proxies, sky, shadow_fraction=shadow_fraction)
+    rows, columns = np.nonzero(sky > 0)
+    domain = np.array([[-1, -1], [1, 1]], np.float32)
+    if len(rows):
+        domain = np.clip(
+            np.array(
+                [
+                    [
+                        2 * (columns.min() - 1) / sky.shape[1] - 1,
+                        2 * (rows.min() - 1) / sky.shape[0] - 1,
+                    ],
+                    [
+                        2 * (columns.max() + 2) / sky.shape[1] - 1,
+                        2 * (rows.max() + 2) / sky.shape[0] - 1,
+                    ],
+                ],
+                np.float32,
+            ),
+            -1,
+            1,
+        )
+    return fit_shared_background(
+        len(geometry.frames),
+        samples.overlaps,
+        anchor=next(i for i, f in enumerate(geometry.frames) if f.frame.id == geometry.anchor),
+        baseline=baseline,
+        check=ctx.check_cancelled,
+        max_correction=max_correction,
+        domain=domain,
+        memory_budget=max(1, ctx.memory_budget // 2),
     )

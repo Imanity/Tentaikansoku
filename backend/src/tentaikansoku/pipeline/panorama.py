@@ -85,6 +85,15 @@ class PanoramaPhotometry(Artifact):
     coefficients: list[list[list[float]]] = Field(default_factory=list)
     floors: list[list[float]] = Field(default_factory=list)
     spatial_fallback: bool = False
+    shared_coefficients: list[list[float]] = Field(default_factory=list)
+    shared_fallback: bool = False
+    shared_reason: str | None = None
+    shared_rank: int = 0
+    shared_constraint_refined: bool = False
+    shared_candidate_peak: float = 0
+    shared_peak: float = 0
+    pedestal: float = Field(0, ge=0, le=0.2)
+    output_scale: float = Field(1, gt=0, le=1)
 
 
 class PanoramaSeamStats(BaseModel):
