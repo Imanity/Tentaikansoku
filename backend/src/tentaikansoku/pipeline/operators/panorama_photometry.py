@@ -17,7 +17,12 @@ from tentaikansoku.pipeline.operators.panorama_spatial import (
     sample_shared_background,
     sample_spatial_background,
 )
-from tentaikansoku.pipeline.panorama import PanoramaGeometry, PanoramaPhotometry, PanoramaSources
+from tentaikansoku.pipeline.panorama import (
+    PanoramaGeometry,
+    PanoramaPhotometry,
+    PanoramaSources,
+    SharedBackgroundValidation,
+)
 from tentaikansoku.pipeline.panorama_sampling import (
     close_mapping as _close,
 )
@@ -43,7 +48,8 @@ class PanoramaPhotometryParams(BaseModel):
         title="天空背景匹配",
         description=(
             "offset匹配常量；quadratic拟合逐帧低频差异；shared拟合共享背景，"
-            "统一黑位 / 曝光预留高光，验证不足回退常量。不使用局部增益。"
+            "先比较相同采样的常量与空间场，并验证逐通道 / 色差，"
+            "统一黑位 / 曝光预留高光，验证不足回退。不使用局部增益。"
         ),
         json_schema_extra={"x-ui": {"basic": True}},
     )
@@ -58,7 +64,7 @@ class PanoramaPhotometryParams(BaseModel):
 
 class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
     id: ClassVar[str] = "panorama_photometry"
-    version: ClassVar[int] = 6
+    version: ClassVar[int] = 7
     title: ClassVar[str] = "匹配天空背景"
     description: ClassVar[str] = (
         "在共同天区做RGB差分；常量 / 逐帧二维保留锚点，共享场统一黑位和曝光，减少背景接缝。"
@@ -157,6 +163,7 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
             lower_bounds=lower_bounds,
         )
         shared_reason: str | None = None
+        shared_validation: SharedBackgroundValidation | None = None
         shared_rank = 0
         shared_constraint_refined, shared_candidate_peak, shared_peak = False, 0.0, 0.0
         if params.mode == "shared":
@@ -170,12 +177,32 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
                 max_correction=params.max_correction,
             )
             shared_reason, shared_rank = shared.reason, shared.rank
+            shared_validation = SharedBackgroundValidation(
+                constant_valid=shared.matched_valid,
+                constant_error=shared.matched_baseline,
+                constant_chroma=shared.matched_chroma,
+                spatial_error=shared.spatial_validation,
+                spatial_reason=shared.spatial_reason,
+                chosen_chroma=shared.validation_chroma if shared.accepted else None,
+            )
             shared_constraint_refined, shared_candidate_peak, shared_peak = (
                 shared.constraint_refined,
                 shared.candidate_peak,
                 shared.peak,
             )
-            ctx.metric("photometry_shared_applied", float(shared.accepted))
+            ctx.metric(
+                "photometry_shared_applied", float(shared.accepted and shared.model == "shared")
+            )
+            ctx.metric(
+                "photometry_matched_constant_applied",
+                float(shared.accepted and shared.model == "constant"),
+            )
+            ctx.metric("photometry_matched_constant_valid", float(shared.matched_valid))
+            ctx.metric("photometry_matched_constant_error", shared.matched_baseline)
+            ctx.metric("photometry_matched_constant_chroma", shared.matched_chroma)
+            ctx.metric("photometry_spatial_candidate_error", shared.spatial_validation)
+            if shared.accepted:
+                ctx.metric("photometry_selected_chroma", shared.validation_chroma)
             ctx.metric("photometry_shared_rank", shared.rank)
             ctx.metric("photometry_shared_baseline", shared.baseline)
             ctx.metric("photometry_shared_validation", shared.after)
@@ -204,6 +231,8 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
                         frame_ids=identities,
                         offsets=shared.offsets.tolist(),
                         shared_coefficients=shared.coefficients.tolist(),
+                        shared_validation=shared_validation,
+                        shared_fallback=shared.model == "constant",
                         shared_reason=shared.reason,
                         shared_rank=shared.rank,
                         shared_constraint_refined=shared.constraint_refined,
@@ -211,7 +240,7 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
                         shared_peak=shared.peak,
                         pedestal=shared.pedestal,
                         output_scale=shared.output_scale,
-                        model="shared",
+                        model="shared" if shared.model == "shared" else "constant_headroom",
                         applied=True,
                         connected=identities,
                         samples=shared.samples,
@@ -290,6 +319,7 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
                 spatial_fallback=params.mode == "quadratic",
                 shared_fallback=params.mode == "shared",
                 shared_reason=shared_reason,
+                shared_validation=shared_validation,
                 shared_rank=shared_rank,
                 shared_constraint_refined=shared_constraint_refined,
                 shared_candidate_peak=shared_candidate_peak,

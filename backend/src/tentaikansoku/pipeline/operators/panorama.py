@@ -239,7 +239,7 @@ def _preview(
 
 class SkyPanoramaOperator(Operator[PanoramaParams]):
     id: ClassVar[str] = "sky_panorama"
-    version: ClassVar[int] = 6
+    version: ClassVar[int] = 7
     title: ClassVar[str] = "拼接完整天空"
     description: ClassVar[str] = (
         "全序列观测并集、局部选源与堆栈；缺失区保持透明，缓存独立于最终取景。"

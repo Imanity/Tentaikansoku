@@ -237,6 +237,16 @@ it('explains the single global exposure after shared matching succeeds', () => {
   expect(screen.getByText(/天空与地景统一调整黑位，整体线性曝光 ×0.9524/)).toBeInTheDocument();
 });
 
+it('explains a constant preference without claiming that a spatial field passed', () => {
+  info.photometry_model = 'constant_headroom';
+  info.photometry_shared_fallback = true;
+  info.photometry_output_scale = 0.9807;
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  expect(screen.getByText(/同样采样的常量匹配更合适/)).toBeInTheDocument();
+  expect(screen.getByText(/整体线性曝光 ×0.9807/)).toBeInTheDocument();
+  expect(screen.queryByText(/共享背景已通过空间留出验证/)).not.toBeInTheDocument();
+});
+
 it('selects one source explicitly when graph-cut seams are chosen', async () => {
   renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
   const count = screen.getByRole('textbox', { name: '每处最多帧数' });

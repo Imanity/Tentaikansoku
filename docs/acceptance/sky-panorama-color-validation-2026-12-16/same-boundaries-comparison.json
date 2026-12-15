@@ -1,0 +1,27 @@
+{
+  "dark_selection": "fixed reference-only 65th percentile",
+  "stride": 5,
+  "display_pedestal": 0.033875446766614914,
+  "display_scale": 0.9523896593340598,
+  "source_coverage_changed": false,
+  "models": [
+    {
+      "model": "constant",
+      "seam_samples": 4179,
+      "seam_median": 0.0034893713891506195,
+      "seam_p95": 0.012004977092146873
+    },
+    {
+      "model": "previous_shared",
+      "seam_samples": 4179,
+      "seam_median": 0.003302318975329399,
+      "seam_p95": 0.011147178709506989
+    },
+    {
+      "model": "selected_constant",
+      "seam_samples": 4179,
+      "seam_median": 0.003261508420109749,
+      "seam_p95": 0.010919442400336266
+    }
+  ]
+}

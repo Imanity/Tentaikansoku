@@ -142,3 +142,28 @@ def test_constrained_refit_keeps_validation_and_amplitude_limits() -> None:
     values = evaluate_shared_background(fit.coefficients, xy)
     assert np.all(values >= lower)
     assert np.all(values <= upper)
+
+
+def test_prefers_constant_when_old_sampling_makes_spatial_improvement_misleading() -> None:
+    drift = np.arange(5, dtype=np.float32)[:, None] * np.array([0.002, 0.001, 0.003], np.float32)
+    correction = drift[2] - drift
+    rng = np.random.default_rng(731)
+    edges = [
+        replace(
+            e,
+            differences=(
+                drift[e.target] - drift[e.source] + rng.normal(0, 1e-5, e.differences.shape)
+            ).astype(np.float32),
+        )
+        for e in _edges()
+    ]
+    fit = fit_shared_background(5, edges, anchor=2, baseline=np.zeros((5, 3), np.float32))
+    # 旧实现相对偏弱的旧常量会判passed；同训练点的常量已足够，禁止宣称空间场有效。
+    assert fit.reason == "constant_preferred"
+    assert fit.accepted
+    assert fit.model == "constant"
+    assert not np.any(fit.coefficients)
+    assert np.max(np.abs(fit.offsets - correction)) < 4e-5
+    assert fit.after < 3e-5
+    assert fit.matched_valid
+    assert fit.spatial_validation >= fit.matched_baseline * 0.9

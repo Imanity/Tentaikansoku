@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from math import comb
+from typing import Literal
 
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, minimize
@@ -13,6 +14,7 @@ from scipy.sparse.linalg import lsmr
 
 from tentaikansoku.core.errors import InvalidInputError
 from tentaikansoku.core.panorama_background import F32, F64, SpatialOverlap
+from tentaikansoku.core.panorama_validation import background_errors, background_rejection
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,13 @@ class SharedBackgroundFit:
     constraint_refined: bool = False
     candidate_peak: float = 0
     peak: float = 0
+    model: Literal["shared", "constant"] = "shared"
+    matched_baseline: float = 0
+    matched_valid: bool = False
+    matched_chroma: float = 0
+    validation_chroma: float = 0
+    spatial_validation: float = 0
+    spatial_reason: str | None = None
 
 
 def shared_basis(xy: F32) -> F32:
@@ -100,6 +109,28 @@ def _quadratic_gradient(value: F64, hessian: F64, linear: F64) -> F64:
 def _constraint_memory(frames: int, rank: int) -> int:
     rows, columns = 6 * (400 + frames), 3 * (frames - 1 + rank) + 7
     return 12 * rows * columns * 8 + 6 * columns * columns * 8
+
+
+def _robust_solution(system: csr_matrix, target: F64, check: Callable[[], None]) -> F64:
+    """常量与空间场使用同一训练点、RGB稳健权重与正则，不读取留出数据。"""
+    weights = np.ones(len(target))
+    solution = np.zeros((system.shape[1], 3))
+    regularizer = diags(np.full(system.shape[1], 0.001))
+    for _ in range(8):
+        check()
+        weighted = vstack((system.multiply(weights[:, None]), regularizer)).tocsr()
+        for channel in range(3):
+            solution[:, channel] = lsmr(
+                weighted,
+                np.r_[target[:, channel] * weights, np.zeros(system.shape[1])],
+                atol=1e-10,
+                btol=1e-10,
+                maxiter=1500,
+            )[0]
+        residual = np.linalg.norm(system @ solution - target, axis=1)
+        limit = max(1e-4, float(np.median(residual)) * 3)
+        weights = np.sqrt(np.minimum(1, limit / np.maximum(residual, 1e-12)))
+    return solution
 
 
 def _constrained_solution(
@@ -187,6 +218,68 @@ def _constrained_solution(
     return solution
 
 
+@dataclass(frozen=True)
+class _Candidate:
+    offsets: F32
+    coefficients: F32
+    pedestal: float
+    peak: float
+    raw_peak: float
+    refined: bool
+    reason: str | None
+
+
+def _fit_candidate(
+    system: csr_matrix,
+    target: F64,
+    vectors: F64,
+    frames: int,
+    anchor: int,
+    domain: F32 | None,
+    cap: float,
+    memory_budget: int,
+    check: Callable[[], None],
+) -> _Candidate:
+    """常量和空间候选遵循相同训练、连续域约束与输出余量。"""
+    nodes = [f for f in range(frames) if f != anchor]
+    solution = _robust_solution(system, target, check)
+    offsets = np.zeros((frames, 3), np.float32)
+
+    def unpack(value: F64) -> tuple[F32, float, float]:
+        offsets[nodes] = value[: frames - 1].astype(np.float32)
+        coefficients = (vectors @ value[frames - 1 :]).astype(np.float32)
+        minimum, maximum = shared_field_bounds(coefficients, domain)
+        pedestal = max(0.0, -float(np.min(offsets + minimum)))
+        peak = max(pedestal, float(np.max(offsets + maximum)) + pedestal)
+        return coefficients, pedestal, peak
+
+    coefficients, pedestal, peak = unpack(solution)
+    candidate = _Candidate(offsets, coefficients, pedestal, peak, peak, False, None)
+    if not np.isfinite(peak):
+        return replace(candidate, reason="amplitude_limit")
+    if peak > cap:
+        if _constraint_memory(frames, vectors.shape[1]) > memory_budget:
+            return replace(candidate, reason="resource_budget")
+        constrained = _constrained_solution(
+            system,
+            target,
+            vectors,
+            frames,
+            anchor,
+            domain,
+            cap,
+            memory_budget,
+            check,
+        )
+        if constrained is None:
+            return replace(candidate, reason="constraint_solver_failed")
+        coefficients, pedestal, peak = unpack(constrained)
+        candidate = replace(
+            candidate, coefficients=coefficients, pedestal=pedestal, peak=peak, refined=True
+        )
+    return replace(candidate, reason="amplitude_limit" if peak > cap else None)
+
+
 def fit_shared_background(
     frames: int,
     overlaps: Sequence[SpatialOverlap],
@@ -208,10 +301,12 @@ def fit_shared_background(
         check: 取消检查。
         max_correction: 实际加性修正上限，线性满量程单位。
         domain: (2,2) float32，蒙版有效天空的保守包围矩形，默认整个[-1,1]²。
+        memory_budget: 受约束求解的临时数组预算，单位字节；超出时拒绝候选。
 
     Returns:
-        共享(6,3)系数和每帧RGB常量；拒绝时修正全0。记录共同中性pedestal
-        和高光余量缩放，由最终取景在合成地景后统一应用。
+        选中的共享(6,3)系数或全0常量场，以及每帧RGB常量；拒绝时修正全0。
+        常量与空间场使用同样的训练 / 留出、幅度与颜色约束。共同中性pedestal
+        和高光余量缩放由最终取景在合成地景后统一应用。
     """
     if (
         frames < 1
@@ -313,98 +408,90 @@ def fit_shared_background(
     if rank < 2:
         return replace(result, reason="motion_degenerate")
     basis_vectors = vectors[keep].T
-    system = hstack((matrix, csr_matrix(field @ basis_vectors))).tocsr()
     target = np.concatenate(targets).astype(np.float64)
-    weights = np.ones(cursor)
-    solution = np.zeros((system.shape[1], 3))
-    regularizer = diags(np.full(system.shape[1], 0.001))
-    for _ in range(8):
-        check()
-        weighted = vstack((system.multiply(weights[:, None]), regularizer)).tocsr()
-        for channel in range(3):
-            solution[:, channel] = lsmr(
-                weighted,
-                np.r_[target[:, channel] * weights, np.zeros(system.shape[1])],
-                atol=1e-10,
-                btol=1e-10,
-                maxiter=1500,
-            )[0]
-        residual = np.linalg.norm(system @ solution - target, axis=1)
-        limit = max(1e-4, float(np.median(residual)) * 3)
-        weights = np.sqrt(np.minimum(1, limit / np.maximum(residual, 1e-12)))
-    offsets = np.zeros((frames, 3), np.float32)
-    offsets[nodes] = solution[: frames - 1].astype(np.float32)
-    coefficients = (basis_vectors @ solution[frames - 1 :]).astype(np.float32)
-
-    def bound(candidate_offsets: F32, candidate_coefficients: F32) -> tuple[float, float]:
-        minimum, maximum = shared_field_bounds(candidate_coefficients, domain)
-        pedestal = max(0.0, -float(np.min(candidate_offsets + minimum)))
-        return pedestal, max(pedestal, float(np.max(candidate_offsets + maximum)) + pedestal)
-
-    pedestal, peak = bound(offsets, coefficients)
-    raw_peak = peak
-    if not np.isfinite(peak):
-        return replace(result, reason="amplitude_limit")
-    refined = False
-    if peak > max_correction:
-        if _constraint_memory(frames, rank) > memory_budget:
-            return replace(result, reason="resource_budget", candidate_peak=raw_peak)
-        constrained = _constrained_solution(
-            system,
-            target,
-            basis_vectors,
-            frames,
-            anchor,
-            domain,
-            max_correction,
-            memory_budget,
-            check,
-        )
-        if constrained is None:
-            return replace(result, reason="constraint_solver_failed", candidate_peak=raw_peak)
-        offsets[nodes] = constrained[: frames - 1].astype(np.float32)
-        coefficients = (basis_vectors @ constrained[frames - 1 :]).astype(np.float32)
-        pedestal, peak = bound(offsets, coefficients)
-        refined = True
-    result = replace(result, constraint_refined=refined, candidate_peak=raw_peak, peak=peak)
-    before, after, constant = [], [], []
+    constant = _fit_candidate(
+        matrix,
+        target,
+        np.zeros((6, 0)),
+        frames,
+        anchor,
+        domain,
+        max_correction,
+        memory_budget,
+        check,
+    )
+    system = hstack((matrix, csr_matrix(field @ basis_vectors))).tocsr()
+    spatial = _fit_candidate(
+        system,
+        target,
+        basis_vectors,
+        frames,
+        anchor,
+        domain,
+        max_correction,
+        memory_budget,
+        check,
+    )
+    raw_residuals, old_residuals, constant_residuals, spatial_residuals = [], [], [], []
     for edge in edges:
         check()
         held = edge.validation
         data = edge.differences[held]
+        raw_residuals.append(data)
+        old_residuals.append(data - baseline[edge.source] + baseline[edge.target])
+        constant_residuals.append(
+            data - constant.offsets[edge.source] + constant.offsets[edge.target]
+        )
         correction = (
-            offsets[edge.source]
-            - offsets[edge.target]
-            + evaluate_shared_background(coefficients, edge.source_xy[held])
-            - evaluate_shared_background(coefficients, edge.target_xy[held])
+            spatial.offsets[edge.source]
+            - spatial.offsets[edge.target]
+            + evaluate_shared_background(spatial.coefficients, edge.source_xy[held])
+            - evaluate_shared_background(spatial.coefficients, edge.target_xy[held])
         )
-        before.append(np.mean(np.abs(data), axis=1))
-        after.append(np.mean(np.abs(data - correction), axis=1))
-        constant.append(
-            np.mean(np.abs(data - baseline[edge.source] + baseline[edge.target]), axis=1)
-        )
-    raw, candidate, base = (np.concatenate(a) for a in (before, after, constant))
-    first, final, reference = (float(np.median(a)) for a in (raw, candidate, base))
-    worsened = sum(
-        float(np.median(a)) > float(np.median(b)) * 1.15 + 5e-5
-        for a, b in zip(after, constant, strict=True)
+        spatial_residuals.append(data - correction)
+    raw, old, simple, complex_error = (
+        background_errors(items)
+        for items in (raw_residuals, old_residuals, constant_residuals, spatial_residuals)
     )
-    result = replace(result, before=first, after=final, baseline=reference, worsened_pairs=worsened)
-    if peak > max_correction:
-        return replace(result, reason="amplitude_limit")
-    if (
-        final >= min(first, reference) * 0.9
-        or min(first, reference) - final < 2e-5
-        or np.quantile(candidate, 0.95) > np.quantile(base, 0.95) * 1.05 + 2e-5
-        or worsened
-    ):
-        return replace(result, reason="validation_failed")
+    references = [raw, old]
+    if constant.reason is None:
+        references.append(simple)
+    spatial_reason = spatial.reason or background_rejection(complex_error, references)
+    result = replace(
+        result,
+        before=raw.median,
+        baseline=old.median,
+        matched_baseline=simple.median,
+        matched_chroma=simple.chroma_median,
+        matched_valid=constant.reason is None,
+        spatial_validation=complex_error.median,
+        spatial_reason=spatial_reason,
+        candidate_peak=spatial.raw_peak,
+        peak=spatial.peak,
+        constraint_refined=spatial.refined,
+        after=complex_error.median,
+        validation_chroma=complex_error.chroma_median,
+        worsened_pairs=int(np.sum(complex_error.pairs > old.pairs * 1.15 + 5e-5)),
+    )
+    model: Literal["shared", "constant"]
+    if spatial_reason is None:
+        selected, error, reason, model = spatial, complex_error, "passed", "shared"
+    elif constant.reason is None and background_rejection(simple, [raw, old]) is None:
+        selected, error, reason, model = constant, simple, "constant_preferred", "constant"
+    else:
+        return replace(result, reason=spatial_reason)
     return replace(
         result,
-        offsets=offsets,
-        coefficients=coefficients,
+        offsets=selected.offsets,
+        coefficients=selected.coefficients,
         accepted=True,
-        reason="passed",
-        pedestal=pedestal,
-        output_scale=1 / (1 + max(0.0, peak)),
+        reason=reason,
+        model=model,
+        after=error.median,
+        validation_chroma=error.chroma_median,
+        worsened_pairs=int(np.sum(error.pairs > old.pairs * 1.15 + 5e-5)),
+        pedestal=selected.pedestal,
+        peak=selected.peak,
+        constraint_refined=selected.refined,
+        output_scale=1 / (1 + max(0.0, selected.peak)),
     )

@@ -225,24 +225,26 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
             {key && current.photometric !== 'none' && (
               <Text size="xs" c="dimmed">
                 {t(
-                  info.data?.photometry_shared_fallback
-                    ? 'panorama.sharedFallback'
-                    : info.data?.photometry_model === 'shared'
-                      ? 'panorama.sharedApplied'
-                      : info.data?.photometry_spatial_fallback
-                        ? 'panorama.spatialFallback'
-                        : info.data?.photometry_model === 'quadratic'
-                          ? 'panorama.spatialApplied'
-                          : info.data?.photometry_applied
-                            ? 'panorama.photometricApplied'
-                            : 'panorama.photometricSkipped',
+                  info.data?.photometry_model === 'constant_headroom'
+                    ? 'panorama.sharedConstant'
+                    : info.data?.photometry_shared_fallback
+                      ? 'panorama.sharedFallback'
+                      : info.data?.photometry_model === 'shared'
+                        ? 'panorama.sharedApplied'
+                        : info.data?.photometry_spatial_fallback
+                          ? 'panorama.spatialFallback'
+                          : info.data?.photometry_model === 'quadratic'
+                            ? 'panorama.spatialApplied'
+                            : info.data?.photometry_applied
+                              ? 'panorama.photometricApplied'
+                              : 'panorama.photometricSkipped',
                 )}
               </Text>
             )}
-            {key && info.data?.photometry_model === 'shared' && (
+            {key && ['shared', 'constant_headroom'].includes(info.data?.photometry_model ?? '') && (
               <Text size="xs" c="dimmed">
                 {t('panorama.sharedExposure', {
-                  scale: (info.data.photometry_output_scale ?? 1).toFixed(4),
+                  scale: (info.data?.photometry_output_scale ?? 1).toFixed(4),
                 })}
               </Text>
             )}

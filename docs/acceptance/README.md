@@ -4,6 +4,7 @@
 
 | 里程碑 | 报告 | 截图目录 |
 |---|---|---|
+| 同条件背景比较与颜色退化验证 | [sky-panorama-color-validation-2026-12-16.md](sky-panorama-color-validation-2026-12-16.md) | [sky-panorama-color-validation-2026-12-16/](sky-panorama-color-validation-2026-12-16/) |
 | 共享相机背景场与统一输出余量 | [sky-panorama-shared-2026-12-15.md](sky-panorama-shared-2026-12-15.md) | [sky-panorama-shared-2026-12-15/](sky-panorama-shared-2026-12-15/) |
 | 天空测光相关噪声与重复性修正 | [sky-panorama-photometry-noise-2026-12-15.md](sky-panorama-photometry-noise-2026-12-15.md) | [sky-panorama-photometry-noise-2026-12-15/](sky-panorama-photometry-noise-2026-12-15/) |
 | 独立恒星通量诊断与增益证据 | [sky-panorama-gain-2026-12-15.md](sky-panorama-gain-2026-12-15.md) | [sky-panorama-gain-2026-12-15/](sky-panorama-gain-2026-12-15/) |

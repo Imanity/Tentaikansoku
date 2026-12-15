@@ -70,6 +70,15 @@ class PanoramaGeometry(Artifact):
     skipped: list[str] = Field(default_factory=list)
 
 
+class SharedBackgroundValidation(BaseModel):
+    constant_valid: bool = False
+    constant_error: float = 0
+    constant_chroma: float = 0
+    spatial_error: float = 0
+    spatial_reason: str | None = None
+    chosen_chroma: float | None = None
+
+
 @register_artifact
 class PanoramaPhotometry(Artifact):
     kind: ClassVar[str] = "panorama_photometry"
@@ -94,6 +103,7 @@ class PanoramaPhotometry(Artifact):
     shared_peak: float = 0
     pedestal: float = Field(0, ge=0, le=0.2)
     output_scale: float = Field(1, gt=0, le=1)
+    shared_validation: SharedBackgroundValidation | None = None
 
 
 class PanoramaSeamStats(BaseModel):

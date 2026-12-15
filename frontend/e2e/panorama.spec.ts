@@ -112,9 +112,11 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
   expect(shared.photometry_shared_fallback).toBe(shared.photometry_model !== 'shared');
   await expect(
     page.getByText(
-      shared.photometry_shared_fallback
-        ? '共享背景验证不足，已回退常量；常量不通过则保留原始背景。'
-        : '共享背景已通过空间留出验证，优于常量匹配。',
+      shared.photometry_model === 'constant_headroom'
+        ? '同样采样的常量匹配更合适，已采用共同黑位常量修正；未应用空间场。'
+        : shared.photometry_shared_fallback
+          ? '共享背景验证不足，已回退常量；常量不通过则保留原始背景。'
+          : '共享背景已通过空间留出验证，优于常量匹配。',
       { exact: true },
     ),
   ).toBeVisible();
@@ -123,6 +125,14 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
     await mkdir(sharedCapture, { recursive: true });
     await page.screenshot({
       path: join(sharedCapture, 'panorama-shared.jpg'),
+      type: 'jpeg',
+      quality: 88,
+    });
+    await page
+      .getByText(/共享背景已通过|共享背景验证不足|同样采样的常量匹配更合适/)
+      .scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: join(sharedCapture, 'panorama-shared-status.jpg'),
       type: 'jpeg',
       quality: 88,
     });

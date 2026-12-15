@@ -1,0 +1,235 @@
+{
+  "template": "fixed",
+  "status": "done",
+  "error": null,
+  "elapsed_s": 83.3,
+  "sources": [
+    "DSC06798.ARW",
+    "DSC06839.ARW",
+    "DSC06881.ARW",
+    "DSC06922.ARW",
+    "DSC06964.ARW",
+    "DSC07005.ARW",
+    "DSC07047.ARW"
+  ],
+  "steps": [
+    {
+      "id": "ingest",
+      "status": "done",
+      "duration_s": 1.63
+    },
+    {
+      "id": "calibrate",
+      "status": "done",
+      "duration_s": 0.25
+    },
+    {
+      "id": "decode",
+      "status": "done",
+      "duration_s": 7.52
+    },
+    {
+      "id": "analyze",
+      "status": "done",
+      "duration_s": 6.81
+    },
+    {
+      "id": "scenario",
+      "status": "done",
+      "duration_s": 0.55
+    },
+    {
+      "id": "segment",
+      "status": "done",
+      "duration_s": 1.55
+    },
+    {
+      "id": "align",
+      "status": "done",
+      "duration_s": 0.75
+    },
+    {
+      "id": "meteors",
+      "status": "done",
+      "duration_s": 15.43
+    },
+    {
+      "id": "stack",
+      "status": "done",
+      "duration_s": 11.48
+    },
+    {
+      "id": "ground",
+      "status": "done",
+      "duration_s": 6.56
+    },
+    {
+      "id": "compose",
+      "status": "done",
+      "duration_s": 3.45
+    },
+    {
+      "id": "gradient",
+      "status": "done",
+      "duration_s": 2.35
+    },
+    {
+      "id": "stars",
+      "status": "done",
+      "duration_s": 5.1
+    },
+    {
+      "id": "extract",
+      "status": "done",
+      "duration_s": 15.33
+    },
+    {
+      "id": "paste",
+      "status": "done",
+      "duration_s": 0.55
+    },
+    {
+      "id": "export",
+      "status": "done",
+      "duration_s": 3.32
+    }
+  ],
+  "metrics": {
+    "ingest": {
+      "frame_count": 7.0,
+      "skipped_count": 0.0
+    },
+    "calibrate": {
+      "lens_k1": -0.00526,
+      "lens_k2": -0.00191
+    },
+    "decode": {
+      "hot_pixel_count": 135529.0
+    },
+    "analyze": {
+      "flagged_count": 2.0
+    },
+    "scenario": {
+      "scenario_confidence": 0.9,
+      "star_motion_px": 78.84708
+    },
+    "segment": {
+      "ground_fraction": 0.34909,
+      "confidence": 0.81594,
+      "stroke_count": 0.0,
+      "stroke_edited_fraction": 0.0,
+      "model_used": 0.0,
+      "model_frames": 0.0,
+      "model_seconds": 0.0,
+      "model_disagreement": 0.0
+    },
+    "align": {
+      "aligned_by_time": 6.0,
+      "local_refined_frames": 6.0,
+      "align_rms_median_px": 0.7162,
+      "focal_35mm": 14.48904,
+      "k1": -0.01083,
+      "k2": -0.00061,
+      "failed_count": 0.0
+    },
+    "meteors": {
+      "tracks_found": 0.0,
+      "tracked_candidates": 0.0,
+      "meteor_count": 5.0,
+      "plane_count": 1.0,
+      "satellite_count": 2.0,
+      "other_count": 39.0,
+      "candidate_count": 47.0,
+      "meteors_outside_view": 1.0,
+      "meteor_accepted_default": 5.0
+    },
+    "stack": {
+      "rejected_segments": 47.0,
+      "frames_outside_window": 2.0,
+      "frames_available": 5.0,
+      "frames_not_selected": 4.0,
+      "merge_cuda": 1.0,
+      "merge_metal": 0.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "progress_frames": 1.0,
+      "progress_total": 1.0,
+      "weight_min": 1.0,
+      "weight_max": 1.0,
+      "merge_prefetch": 1.0,
+      "merge_read_s": 1.2349,
+      "merge_wait_s": 0.36555,
+      "merge_compute_s": 0.86134,
+      "merge_write_s": 0.20924,
+      "cuda_tiles": 140.0,
+      "metal_tiles": 0.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 1.0,
+      "snr_gain": 1.0
+    },
+    "ground": {
+      "frames_available": 5.0,
+      "frames_not_selected": 4.0,
+      "merge_cuda": 1.0,
+      "merge_metal": 0.0,
+      "merge_parallelism": 1.0,
+      "tile_size": 512.0,
+      "ground_shift_max_px": 0.0,
+      "ground_shifted_frames": 0.0,
+      "merge_prefetch": 1.0,
+      "merge_read_s": 0.59565,
+      "merge_wait_s": 0.21594,
+      "merge_compute_s": 0.33421,
+      "merge_write_s": 0.08631,
+      "cuda_tiles": 70.0,
+      "metal_tiles": 0.0,
+      "cpu_tiles": 0.0,
+      "frames_stacked": 1.0
+    },
+    "compose": {
+      "sky_frames_stacked": 1.0,
+      "fill_fraction": 0.01062
+    },
+    "gradient": {
+      "samples_used": 362.0,
+      "samples_rejected": 46.0,
+      "gradient_amplitude": 2.00413,
+      "boundary_pixels": 599344.0,
+      "boundary_refined_pixels": 408551.0
+    },
+    "stars": {
+      "star_fraction": 0.08749
+    },
+    "extract": {
+      "meteors_outside_view": 1.0,
+      "decode_requests": 8.0,
+      "unique_decode_sources": 6.0,
+      "decode_reuse": 1.0,
+      "meteors_pasted": 4.0
+    },
+    "paste": {
+      "meteors_pasted": 4.0,
+      "meteors_available": 4.0
+    }
+  },
+  "previews": [
+    "06_segment_mask.jpg",
+    "07_align_residuals.jpg",
+    "08_meteors_meteors.jpg",
+    "09_stack_corners.jpg",
+    "09_stack_coverage.jpg",
+    "09_stack_progress.jpg",
+    "09_stack_result.jpg",
+    "10_ground_ground.jpg",
+    "11_compose_corners.jpg",
+    "11_compose_horizon.jpg",
+    "11_compose_result.jpg",
+    "12_gradient_background.jpg",
+    "12_gradient_result.jpg",
+    "12_gradient_samples.jpg",
+    "13_stars_detail.jpg",
+    "13_stars_result.jpg",
+    "15_paste_result.jpg"
+  ],
+  "project_id": "d081a6af9ad24becb4ea28413031ba19"
+}

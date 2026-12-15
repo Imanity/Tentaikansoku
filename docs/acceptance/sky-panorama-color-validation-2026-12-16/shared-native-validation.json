@@ -1,0 +1,136 @@
+{
+  "applied_model": "constant_headroom",
+  "photometry": {
+    "applied": true,
+    "coefficients": [],
+    "connected": [
+      "f1624985ccde4aa4",
+      "edb9974cc8c93fbb",
+      "c4d46b9ca21eb94d",
+      "65dd6ffb0df195da",
+      "22818f628ba3235d",
+      "d2b083f5f6b796b4",
+      "8330227aa27093e6"
+    ],
+    "floors": [],
+    "frame_ids": [
+      "f1624985ccde4aa4",
+      "edb9974cc8c93fbb",
+      "c4d46b9ca21eb94d",
+      "65dd6ffb0df195da",
+      "22818f628ba3235d",
+      "d2b083f5f6b796b4",
+      "8330227aa27093e6"
+    ],
+    "model": "constant_headroom",
+    "offsets": [
+      [
+        0.0024309626314789057,
+        0.0023653365205973387,
+        0.0018886571051552892
+      ],
+      [
+        0.001536139170639217,
+        0.0016289815539494157,
+        0.001212053932249546
+      ],
+      [
+        0.000760631519369781,
+        0.000950641289819032,
+        0.0007138704531826079
+      ],
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        -0.0007745347684249282,
+        -0.0006975936703383923,
+        -0.0005851867608726025
+      ],
+      [
+        -0.0029859114438295364,
+        -0.002720719901844859,
+        -0.002625848865136504
+      ],
+      [
+        -0.010017355903983116,
+        -0.012118094600737095,
+        -0.01720850169658661
+      ]
+    ],
+    "output_scale": 0.9807384309567405,
+    "pedestal": 0.017208700999617577,
+    "samples": 2304,
+    "shadow_limited_frames": 0,
+    "shared_candidate_peak": 0.11081070825457573,
+    "shared_coefficients": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "shared_constraint_refined": false,
+    "shared_fallback": true,
+    "shared_peak": 0.01963986363261938,
+    "shared_rank": 5,
+    "shared_reason": "constant_preferred",
+    "shared_validation": {
+      "chosen_chroma": 0.0013233269564807415,
+      "constant_chroma": 0.0013233269564807415,
+      "constant_error": 0.00108045875094831,
+      "constant_valid": true,
+      "spatial_error": 0.0010980174411088228,
+      "spatial_reason": "validation_failed"
+    },
+    "spatial_fallback": false,
+    "validation_after": 0.00108045875094831,
+    "validation_before": 0.002032286487519741
+  },
+  "star_rois": 204,
+  "measurement": "native same-source 43px ROI, robust quadratic annulus14-20px, aperture8px; global exposure normalized",
+  "median_abs_rgb_flux_fraction": [
+    2.3029010087771695e-08,
+    1.9934087436279668e-08,
+    2.0770379083323576e-08
+  ],
+  "p95_abs_rgb_flux_fraction": [
+    8.634847623589789e-08,
+    8.675950996517298e-08,
+    6.672455520329023e-08
+  ],
+  "max_abs_rgb_flux_fraction": [
+    1.963854728836978e-07,
+    1.815053329856653e-07,
+    1.071135915520216e-07
+  ],
+  "median_noise_fraction_change": 5.641230815811582e-10,
+  "p95_abs_noise_fraction_change": 4.147115555075408e-07
+}

@@ -91,7 +91,12 @@ def capture_background_comparison(
         before_samples = np.abs(np.diff(first, axis=1))[seam_mask]
         after_samples = np.abs(np.diff(second, axis=1))[after_mask]
         if reference_fusion is not None or matched_info["settings"]["photometric"] == "shared":
-            jointly_faint = np.maximum(first.max(axis=2), second.max(axis=2)) <= limit
+            # 背景方法的对照固定使用参考图暗部，保持不同候选间完全相同的边界样本。
+            jointly_faint = (
+                first.max(axis=2) <= limit
+                if reference_fusion is None
+                else np.maximum(first.max(axis=2), second.max(axis=2)) <= limit
+            )
             following = np.asarray(labels_after[::stride, ::stride])
 
             def collect_edges(image: np.ndarray, provenance: np.ndarray) -> np.ndarray:
@@ -212,6 +217,7 @@ def capture_background_comparison(
             "effective_overflow_fraction": effective_overflow / max(1, valid_pixels),
             "shared_fallback": matched_info.get("photometry_shared_fallback", False),
             "shared_reason": matched_info.get("photometry_shared_reason"),
+            "shared_validation": photometry.get("shared_validation"),
             "validation_before": matched_info["photometry_before"],
             "validation_after": matched_info["photometry_after"],
         }

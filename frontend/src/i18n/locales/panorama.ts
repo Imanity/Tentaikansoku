@@ -1,5 +1,6 @@
 export const zhPanorama = {
   matchShared: '共享背景场（实验）',
+  sharedConstant: '同样采样的常量匹配更合适，已采用共同黑位常量修正；未应用空间场。',
   sharedApplied: '共享背景已通过空间留出验证，优于常量匹配。',
   sharedFallback: '共享背景验证不足，已回退常量；常量不通过则保留原始背景。',
   sharedExposure: '为避免裁剪，天空与地景统一调整黑位，整体线性曝光 ×{{scale}}。',
@@ -77,6 +78,8 @@ export const zhPanorama = {
 };
 
 export const enPanorama: Record<keyof typeof zhPanorama, string> = {
+  sharedConstant:
+    'Constant matching on the same samples was preferred. Global headroom applied; no spatial field.',
   matchShared: 'Shared camera background (experimental)',
   sharedApplied: 'Shared background passed blocked validation and improved on constant matching.',
   sharedFallback:

@@ -125,6 +125,8 @@
 | 共享相机背景场 | shared camera-coordinate background | 共同天区差分约束、所有来源共用的低自由度加性RGB场，另含逐帧常量；不等同于物理暗角或真实天光模型 |
 | Bernstein控制点界 | Bernstein convex-hull bounds | 多项式在矩形内的值落于其控制点凸包内，用于限制连续域修正幅度，防止采样点之间外推越界 |
 | 统一输出余量 | global output headroom | 天地合成后全图仅一次应用中性黑位与共同曝光缩放，保护暗部和高光，透明区域保持无效 |
+| 同条件常量参照 | matched constant baseline | 与空间模型使用相同采样、训练 / 留出、幅度和输出保护的逐帧常量，用于判断额外空间自由度是否有贡献 |
+| 线性色差残差 | linear chromatic residual | 对有符号RGB差计算R-G、B-G误差，避免仅用平均亮度掩盖颜色退化；不等于绝对星色或天光真值 |
 
 ## 外部观测融合（POST-11）
 

@@ -81,11 +81,12 @@ def plan_seams(
                 color += evaluate_shared_background(
                     np.asarray(photometry.shared_coefficients, np.float32), xy
                 )
+            else:
+                color += np.asarray(corrections.get(frame.frame.id, [0, 0, 0]), np.float32)
+            if photometry.pedestal or photometry.output_scale != 1:
                 color = (color + np.float32(photometry.pedestal)) * np.float32(
                     photometry.output_scale
                 )
-            else:
-                color += np.asarray(corrections.get(frame.frame.id, [0, 0, 0]), np.float32)
             color[~valid] = 0
         finally:
             close_mapping(image)
