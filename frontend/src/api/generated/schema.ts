@@ -2225,6 +2225,23 @@ export interface components {
              * @default 1
              */
             photometry_output_scale?: number;
+            /** Photometry Regional Preview Url */
+            photometry_regional_preview_url?: string | null;
+            /**
+             * Photometry Regional Supported
+             * @default 0
+             */
+            photometry_regional_supported?: number;
+            /**
+             * Photometry Regional Unsupported
+             * @default 0
+             */
+            photometry_regional_unsupported?: number;
+            /**
+             * Photometry Regional Worsened
+             * @default 0
+             */
+            photometry_regional_worsened?: number;
             /** Seam Changed Fraction */
             seam_changed_fraction?: number | null;
             /**

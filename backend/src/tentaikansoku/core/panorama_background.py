@@ -26,6 +26,7 @@ class SpatialOverlap:
     target_xy: F32
     differences: F32
     validation: npt.NDArray[np.bool_]
+    blocks: npt.NDArray[np.int32] | None = None
 
 
 @dataclass(frozen=True)

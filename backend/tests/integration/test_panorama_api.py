@@ -336,6 +336,11 @@ def test_shared_background_rejects_noisy_jpeg_and_render_applies_headroom_once(
     assert info["photometry_model"] == "offset"
     assert info["photometry_shared_fallback"]
     assert info["photometry_shared_reason"] == "validation_failed"
+    assert info["photometry_regional_preview_url"] is not None
+    regional_image = client.get(info["photometry_regional_preview_url"])
+    assert regional_image.status_code == 200
+    assert regional_image.headers["content-type"] == "image/png"
+    assert info["photometry_regional_supported"] + info["photometry_regional_unsupported"] > 0
     labels = np.load(directory / "source.npy")
     assert np.array_equal(labels, np.load(baseline / "source.npy"))
     assert np.array_equal(np.load(directory / "coverage.npy"), np.load(baseline / "coverage.npy"))

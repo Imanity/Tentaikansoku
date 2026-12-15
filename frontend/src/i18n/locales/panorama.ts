@@ -1,4 +1,12 @@
 export const zhPanorama = {
+  regionalShow: '查看候选的区域验证',
+  regionalImage: '背景候选区域验证图',
+  regionalStats:
+    '有支持的配对区域 {{supported}}；支持不足 {{unsupported}}；持续退化 {{worsened}}。',
+  regionalHint:
+    '绿色：支持充分；黄色：部分来源对支持不足；红色：候选持续退化，未采用；灰色：未验证。这是背景差分检查，不能判定真实云区。',
+  regionalCoordinates:
+    '位置为本次全景的内部天球方向，横轴经度、纵轴纬度，单位为度。格内数字为有支持的来源对数 / 总数。',
   matchShared: '共享背景场（实验）',
   sharedConstant: '同样采样的常量匹配更合适，已采用共同黑位常量修正；未应用空间场。',
   sharedApplied: '共享背景已通过空间留出验证，优于常量匹配。',
@@ -78,6 +86,14 @@ export const zhPanorama = {
 };
 
 export const enPanorama: Record<keyof typeof zhPanorama, string> = {
+  regionalShow: 'Inspect candidate regions',
+  regionalImage: 'Background candidate regional validation',
+  regionalStats:
+    'Supported pair regions {{supported}}; insufficient {{unsupported}}; regressed {{worsened}}.',
+  regionalHint:
+    'Green: supported; yellow: some pairs lack support; red: consistently worse candidate, rejected; gray: unvalidated. Background differences do not identify real clouds.',
+  regionalCoordinates:
+    'Internal sky directions for this panorama: longitude horizontally, latitude vertically, in degrees. Cells show supported / total source pairs.',
   sharedConstant:
     'Constant matching on the same samples was preferred. Global headroom applied; no spatial field.',
   matchShared: 'Shared camera background (experimental)',

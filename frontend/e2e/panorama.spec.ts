@@ -107,6 +107,7 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
     atlas_key: string;
     photometry_model: string;
     photometry_shared_fallback: boolean;
+    photometry_regional_preview_url?: string | null;
   };
   expect(shared.atlas_key).not.toBe(atlas.atlas_key);
   expect(shared.photometry_shared_fallback).toBe(shared.photometry_model !== 'shared');
@@ -121,6 +122,19 @@ test('天空全景：单源拼接、时间轴取景、独立地景和透明导�
     ),
   ).toBeVisible();
   const sharedCapture = process.env.TKS_CAPTURE_ACCEPTANCE;
+  if (shared.photometry_regional_preview_url) {
+    await page.getByText('查看候选的区域验证', { exact: true }).click();
+    await expect(page.getByRole('img', { name: '背景候选区域验证图' })).toBeVisible();
+    if (sharedCapture) {
+      await mkdir(sharedCapture, { recursive: true });
+      await page.getByRole('img', { name: '背景候选区域验证图' }).scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: join(sharedCapture, 'panorama-regional.jpg'),
+        type: 'jpeg',
+        quality: 88,
+      });
+    }
+  }
   if (sharedCapture) {
     await mkdir(sharedCapture, { recursive: true });
     await page.screenshot({

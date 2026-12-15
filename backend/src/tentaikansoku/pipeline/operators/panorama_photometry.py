@@ -13,6 +13,7 @@ from tentaikansoku.core.panorama_photometry import BackgroundOverlap, fit_backgr
 from tentaikansoku.pipeline.artifacts import Artifact
 from tentaikansoku.pipeline.frames import ProxyFrames
 from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.operators.panorama_regional import publish_regional
 from tentaikansoku.pipeline.operators.panorama_spatial import (
     sample_shared_background,
     sample_spatial_background,
@@ -64,7 +65,7 @@ class PanoramaPhotometryParams(BaseModel):
 
 class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
     id: ClassVar[str] = "panorama_photometry"
-    version: ClassVar[int] = 7
+    version: ClassVar[int] = 8
     title: ClassVar[str] = "匹配天空背景"
     description: ClassVar[str] = (
         "在共同天区做RGB差分；常量 / 逐帧二维保留锚点，共享场统一黑位和曝光，减少背景接缝。"
@@ -184,7 +185,11 @@ class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
                 spatial_error=shared.spatial_validation,
                 spatial_reason=shared.spatial_reason,
                 chosen_chroma=shared.validation_chroma if shared.accepted else None,
+                regional=shared.regional,
+                regional_model=shared.regional_model,
             )
+            if shared.regional is not None:
+                publish_regional(ctx, shared.regional)
             shared_constraint_refined, shared_candidate_peak, shared_peak = (
                 shared.constraint_refined,
                 shared.candidate_peak,

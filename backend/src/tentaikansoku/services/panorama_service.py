@@ -58,6 +58,10 @@ class PanoramaInfo(BaseModel):
     photometry_shared_fallback: bool = False
     photometry_shared_reason: str | None = None
     photometry_output_scale: float = 1
+    photometry_regional_preview_url: str | None = None
+    photometry_regional_supported: int = 0
+    photometry_regional_unsupported: int = 0
+    photometry_regional_worsened: int = 0
     seam_changed_fraction: float | None = None
     seam_partial: bool = False
     gain_diagnostic_key: str | None = None
@@ -230,6 +234,17 @@ class PanoramaService:
             )
         if atlas.photometry is not None:
             result.photometry_applied = atlas.photometry.applied
+            validation = atlas.photometry.shared_validation
+            if validation is not None and validation.regional is not None:
+                regional = validation.regional
+                result.photometry_regional_supported = regional.supported
+                result.photometry_regional_unsupported = regional.unsupported
+                result.photometry_regional_worsened = regional.worsened
+                photometry_key = graph.cache_keys("full")["pano_photometry"]
+                if regional.cells and project.cache.has(photometry_key):
+                    result.photometry_regional_preview_url = preview_url(
+                        project.id, photometry_key, "regional_validation"
+                    )
             result.photometry_before = atlas.photometry.validation_before
             result.photometry_after = atlas.photometry.validation_after
             result.photometry_shadow_limited = atlas.photometry.shadow_limited_frames

@@ -14,7 +14,13 @@ from scipy.sparse.linalg import lsmr
 
 from tentaikansoku.core.errors import InvalidInputError
 from tentaikansoku.core.panorama_background import F32, F64, SpatialOverlap
-from tentaikansoku.core.panorama_validation import background_errors, background_rejection
+from tentaikansoku.core.panorama_validation import (
+    RegionalBackgroundReport,
+    RegionalResiduals,
+    background_errors,
+    background_rejection,
+    regional_background_check,
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,8 @@ class SharedBackgroundFit:
     validation_chroma: float = 0
     spatial_validation: float = 0
     spatial_reason: str | None = None
+    regional: RegionalBackgroundReport | None = None
+    regional_model: Literal["shared", "constant"] = "shared"
 
 
 def shared_basis(xy: F32) -> F32:
@@ -342,6 +350,11 @@ def fit_shared_background(
             or edge.target_xy.shape != (n, 2)
             or edge.differences.shape != (n, 3)
             or edge.validation.shape != (n,)
+            or edge.validation.dtype.kind != "b"
+            or (
+                edge.blocks is not None
+                and (edge.blocks.shape != (n, 2) or edge.blocks.dtype.kind not in "iu")
+            )
             or not np.isfinite(edge.source_xy).all()
             or not np.isfinite(edge.target_xy).all()
             or not np.isfinite(edge.differences).all()
@@ -359,6 +372,7 @@ def fit_shared_background(
             edge.target_xy[take],
             edge.differences[take],
             edge.validation[take],
+            edge.blocks[take] if edge.blocks is not None else None,
         )
         if item.validation.sum() >= 8 and (~item.validation).sum() >= 30:
             edges.append(item)
@@ -453,10 +467,34 @@ def fit_shared_background(
         background_errors(items)
         for items in (raw_residuals, old_residuals, constant_residuals, spatial_residuals)
     )
+
+    def regional(residuals: list[F32], reference_data: list[list[F32]]) -> RegionalBackgroundReport:
+        return regional_background_check(
+            [
+                RegionalResiduals(
+                    edge.source,
+                    edge.target,
+                    edge.blocks[edge.validation] if edge.blocks is not None else None,
+                    residuals[i],
+                    tuple(reference[i] for reference in reference_data),
+                )
+                for i, edge in enumerate(edges)
+            ],
+            check=check,
+        )
+
+    constant_regions = regional(constant_residuals, [raw_residuals, old_residuals])
+    spatial_regions = regional(
+        spatial_residuals,
+        [raw_residuals, old_residuals] + ([constant_residuals] if constant.reason is None else []),
+    )
     references = [raw, old]
     if constant.reason is None:
         references.append(simple)
-    spatial_reason = spatial.reason or background_rejection(complex_error, references)
+    spatial_reason = (
+        spatial.reason or background_rejection(complex_error, references) or spatial_regions.reason
+    )
+    constant_reason = constant.reason or background_rejection(simple, [raw, old])
     result = replace(
         result,
         before=raw.median,
@@ -466,6 +504,7 @@ def fit_shared_background(
         matched_valid=constant.reason is None,
         spatial_validation=complex_error.median,
         spatial_reason=spatial_reason,
+        regional=spatial_regions,
         candidate_peak=spatial.raw_peak,
         peak=spatial.peak,
         constraint_refined=spatial.refined,
@@ -476,9 +515,18 @@ def fit_shared_background(
     model: Literal["shared", "constant"]
     if spatial_reason is None:
         selected, error, reason, model = spatial, complex_error, "passed", "shared"
-    elif constant.reason is None and background_rejection(simple, [raw, old]) is None:
+    elif constant_reason is None and constant_regions.reason is None:
         selected, error, reason, model = constant, simple, "constant_preferred", "constant"
     else:
+        if constant_reason is None:
+            return replace(
+                result,
+                reason=constant_regions.reason or spatial_reason,
+                after=simple.median,
+                validation_chroma=simple.chroma_median,
+                regional=constant_regions,
+                regional_model="constant",
+            )
         return replace(result, reason=spatial_reason)
     return replace(
         result,
@@ -487,6 +535,8 @@ def fit_shared_background(
         accepted=True,
         reason=reason,
         model=model,
+        regional=constant_regions if model == "constant" else spatial_regions,
+        regional_model=model,
         after=error.median,
         validation_chroma=error.chroma_median,
         worsened_pairs=int(np.sum(error.pairs > old.pairs * 1.15 + 5e-5)),

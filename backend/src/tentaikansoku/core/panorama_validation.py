@@ -1,12 +1,144 @@
 """相同留出点上的RGB / 色差比较；避免平均亮度掩盖颜色退化。"""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
+import numpy.typing as npt
 
 from tentaikansoku.core.errors import InvalidInputError
 from tentaikansoku.core.panorama_background import F32
+
+
+@dataclass(frozen=True)
+class RegionalResiduals:
+    """独立留出点的(n,2) int32格ID、(n,3) float32候选 / 各参考残差。"""
+
+    source: int
+    target: int
+    blocks: npt.NDArray[np.int32] | None
+    candidate: F32
+    references: tuple[F32, ...]
+
+
+@dataclass(frozen=True)
+class RegionalCell:
+    """配对格统计；longitude / latitude为0.18rad格索引，非角度。"""
+
+    source: int
+    target: int
+    longitude: int
+    latitude: int
+    samples: int
+    supported: bool
+    before: float
+    after: float
+    chroma_before: float
+    chroma_after: float
+    rgb_worse: bool
+    chroma_worse: bool
+
+
+@dataclass(frozen=True)
+class RegionalBackgroundReport:
+    """配对格支持与退化证据；计数不等同独立天空格数。"""
+
+    cells: tuple[RegionalCell, ...] = ()
+    supported: int = 0
+    unsupported: int = 0
+    worsened: int = 0
+    reason: str | None = None
+
+
+def regional_background_check(
+    samples: Sequence[RegionalResiduals],
+    *,
+    check: Callable[[], None] = lambda: None,
+) -> RegionalBackgroundReport:
+    """验证每个来源对的天球宏块，防止小范围系统性退化被整体指标掩盖。
+
+    Args:
+        samples: 各对独立留出点的(n,2) int32宏块ID、(n,3) float32候选与参考残差。
+        check: 长序列区域循环的取消检查。
+
+    Returns:
+        宏块统计；至少6点、误差增加25%+5e-5且至少75%点增加>5e-5才判退化。
+        至少3个有支持的配对宏块、每个来源至少参与一个；不足时明确拒绝。
+        这些是保守的一致性门槛，不是独立像素噪声下的显著性概率。
+    """
+    if not samples or any(item.blocks is None for item in samples):
+        return RegionalBackgroundReport(reason="regional_support_missing")
+    cells: list[RegionalCell] = []
+    frames: set[int] = set()
+    covered: set[int] = set()
+    for item in samples:
+        check()
+        blocks, data, references = item.blocks, item.candidate, item.references
+        assert blocks is not None
+        if (
+            data.ndim != 2
+            or data.shape[1] != 3
+            or blocks.shape != (len(data), 2)
+            or blocks.dtype.kind not in "iu"
+            or not np.isfinite(data).all()
+            or not references
+            or any(r.shape != data.shape or not np.isfinite(r).all() for r in references)
+        ):
+            raise InvalidInputError("区域背景验证的宏块 / RGB残差不合法")
+        frames.update((item.source, item.target))
+        for key in np.unique(blocks, axis=0):
+            check()
+            keep = np.all(blocks == key, axis=1)
+            candidate = data[keep]
+            rgb = np.abs(candidate).mean(axis=1)
+            chroma = np.abs(candidate[:, [0, 2]] - candidate[:, 1:2]).mean(axis=1)
+            before, before_chroma = [], []
+            rgb_worse = chroma_worse = False
+            supported = int(keep.sum()) >= 6
+            for reference in references:
+                value = reference[keep]
+                original = np.abs(value).mean(axis=1)
+                color = np.abs(value[:, [0, 2]] - value[:, 1:2]).mean(axis=1)
+                before.append(float(np.median(original)))
+                before_chroma.append(float(np.median(color)))
+                rgb_worse |= supported and bool(
+                    np.median(rgb) > np.median(original) * 1.25 + 5e-5
+                    and np.mean(rgb > original + 5e-5) >= 0.75
+                )
+                chroma_worse |= supported and bool(
+                    np.median(chroma) > np.median(color) * 1.25 + 5e-5
+                    and np.mean(chroma > color + 5e-5) >= 0.75
+                )
+            if supported:
+                covered.update((item.source, item.target))
+            cells.append(
+                RegionalCell(
+                    item.source,
+                    item.target,
+                    int(key[0]),
+                    int(key[1]),
+                    int(keep.sum()),
+                    supported,
+                    min(before),
+                    float(np.median(rgb)),
+                    min(before_chroma),
+                    float(np.median(chroma)),
+                    bool(rgb_worse),
+                    bool(chroma_worse),
+                )
+            )
+    supported_count = sum(c.supported for c in cells)
+    worsened = sum(c.rgb_worse or c.chroma_worse for c in cells)
+    reason = (
+        "regional_support_insufficient"
+        if supported_count < 3 or covered != frames
+        else "regional_validation_failed"
+        if worsened
+        else None
+    )
+    return RegionalBackgroundReport(
+        tuple(cells), supported_count, len(cells) - supported_count, worsened, reason
+    )
 
 
 @dataclass(frozen=True)

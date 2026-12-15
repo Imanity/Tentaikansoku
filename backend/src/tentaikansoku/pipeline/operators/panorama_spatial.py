@@ -99,6 +99,9 @@ def _sample_background(
             longitude = np.arctan2(world[..., 0], world[..., 2])
             latitude = np.arctan2(-world[..., 1], np.hypot(world[..., 0], world[..., 2]))
             held_out = (np.floor(longitude / 0.18) + 2 * np.floor(latitude / 0.18)) % 5 == 0
+            blocks = np.stack(
+                (np.floor(longitude / 0.18), np.floor(latitude / 0.18)), axis=-1
+            ).astype(np.int32)
             for gap in (1, 4, 16):
                 j = i - gap
                 if j < 0:
@@ -136,6 +139,7 @@ def _sample_background(
                                 target_xy,
                                 (right - left)[valid][take],
                                 held_out[valid][take],
+                                blocks[valid][take],
                             )
                         )
                 finally:

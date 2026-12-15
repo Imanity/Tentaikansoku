@@ -31,6 +31,10 @@ const info = {
   photometry_shared_fallback: false,
   photometry_model: 'offset',
   photometry_output_scale: 1,
+  photometry_regional_preview_url: null as string | null,
+  photometry_regional_supported: 0,
+  photometry_regional_unsupported: 0,
+  photometry_regional_worsened: 0,
   settings: {
     max_frames: 1,
     fusion: 'select',
@@ -81,6 +85,10 @@ beforeEach(() => {
   info.photometry_shared_fallback = false;
   info.photometry_model = 'offset';
   info.photometry_output_scale = 1;
+  info.photometry_regional_preview_url = null;
+  info.photometry_regional_supported = 0;
+  info.photometry_regional_unsupported = 0;
+  info.photometry_regional_worsened = 0;
   useEventStore.getState().reset('p');
   render.mockImplementation((_body, options) => options.onSuccess(job()));
   diagnose.mockImplementation((_body, options) => options.onSuccess(job()));
@@ -245,6 +253,23 @@ it('explains a constant preference without claiming that a spatial field passed'
   expect(screen.getByText(/同样采样的常量匹配更合适/)).toBeInTheDocument();
   expect(screen.getByText(/整体线性曝光 ×0.9807/)).toBeInTheDocument();
   expect(screen.queryByText(/共享背景已通过空间留出验证/)).not.toBeInTheDocument();
+});
+
+it('exposes regional support without presenting the diagnostic as a cloud mask', async () => {
+  info.photometry_regional_preview_url = '/regional.png';
+  info.photometry_regional_supported = 26;
+  info.photometry_regional_unsupported = 69;
+  info.photometry_regional_worsened = 1;
+  renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
+  await userEvent.click(screen.getByText('查看候选的区域验证'));
+  expect(screen.getByRole('img', { name: '背景候选区域验证图' })).toHaveAttribute(
+    'src',
+    '/regional.png?token=',
+  );
+  expect(screen.getByText('有支持的配对区域 26；支持不足 69；持续退化 1。')).toBeInTheDocument();
+  expect(screen.getByText(/不能判定真实云区/)).toBeInTheDocument();
+  expect(build).not.toHaveBeenCalled();
+  expect(render).not.toHaveBeenCalled();
 });
 
 it('selects one source explicitly when graph-cut seams are chosen', async () => {

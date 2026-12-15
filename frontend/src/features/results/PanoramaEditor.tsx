@@ -248,6 +248,30 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
                 })}
               </Text>
             )}
+            {key && info.data?.photometry_regional_preview_url && (
+              <details>
+                <summary>{t('panorama.regionalShow')}</summary>
+                <Text size="xs" c="dimmed">
+                  {t('panorama.regionalStats', {
+                    supported: info.data.photometry_regional_supported ?? 0,
+                    unsupported: info.data.photometry_regional_unsupported ?? 0,
+                    worsened: info.data.photometry_regional_worsened ?? 0,
+                  })}
+                </Text>
+                <img
+                  src={withToken(info.data.photometry_regional_preview_url)}
+                  alt={t('panorama.regionalImage')}
+                  loading="lazy"
+                  style={{ width: '100%' }}
+                />
+                <Text size="xs" c="dimmed">
+                  {t('panorama.regionalHint')}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {t('panorama.regionalCoordinates')}
+                </Text>
+              </details>
+            )}
             {key && (info.data?.photometry_shadow_limited ?? 0) > 0 && (
               <Text size="xs" c="dimmed">
                 {t('panorama.shadowProtected', { count: info.data?.photometry_shadow_limited })}

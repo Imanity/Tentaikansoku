@@ -1,0 +1,23 @@
+{
+  "input": {
+    "frames": 7,
+    "width": null,
+    "height": null,
+    "interval_seconds": null,
+    "real_sample": true
+  },
+  "first_geometry_and_atlas_metrics": {
+    "alignment_rms_px": 0.45753274445656855,
+    "frames_aligned": 6,
+    "frames_skipped": 1,
+    "frames_used": 6,
+    "coverage_fraction": 0.7751890629330549,
+    "atlas_pixels": 20169210,
+    "seam_pairs": 13,
+    "seam_changed_pairs": 13,
+    "seam_limited_pairs": 0,
+    "seam_changed_fraction": 0.0609512895270517,
+    "seam_energy_before": 464.9746680419914,
+    "seam_energy_after": 255.12928773718554
+  }
+}

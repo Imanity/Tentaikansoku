@@ -95,6 +95,11 @@ def _capture_panorama(
         raise RuntimeError(f"全景生成失败：{job.get('error')}")
     info = client.get(f"/api/projects/{pid}/panorama").json()
     _to_jpeg(client.get(info["preview_url"]).content, out / "17_panorama_atlas.jpg")
+    if info.get("photometry_regional_preview_url"):
+        _to_jpeg(
+            client.get(info["photometry_regional_preview_url"]).content,
+            out / "17_panorama_validation.jpg",
+        )
     for name, seconds in (
         ("18_panorama_start", info["time_min"]),
         ("19_panorama_end", info["time_max"]),
@@ -131,6 +136,9 @@ def _capture_panorama(
         "height": info["height"],
         "time_min": info["time_min"],
         "time_max": info["time_max"],
+        "regional_supported": info.get("photometry_regional_supported", 0),
+        "regional_unsupported": info.get("photometry_regional_unsupported", 0),
+        "regional_worsened": info.get("photometry_regional_worsened", 0),
         "measurements": measurements,
     }
     (out / "panorama-summary.json").write_text(

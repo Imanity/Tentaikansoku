@@ -33,6 +33,7 @@
 | [0027](0027-noise-aware-stellar-photometry.md) | 背景相关噪声与恒星孔径一致性 | 已采纳 | 2026-12-15 |
 | [0028](0028-shared-panorama-background.md) | 共享相机坐标背景场与统一输出余量 | 已采纳 | 2026-12-15 |
 | [0029](0029-comparable-panorama-background-validation.md) | 同采样背景参照与颜色退化拒绝 | 已采纳 | 2026-12-16 |
+| [0030](0030-regional-panorama-validation.md) | 天球宏块的局部支持与持续退化拒绝 | 已采纳 | 2026-12-16 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 

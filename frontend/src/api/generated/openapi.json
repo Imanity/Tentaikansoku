@@ -7686,6 +7686,32 @@
             "title": "Photometry Output Scale",
             "default": 1
           },
+          "photometry_regional_preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photometry Regional Preview Url"
+          },
+          "photometry_regional_supported": {
+            "type": "integer",
+            "title": "Photometry Regional Supported",
+            "default": 0
+          },
+          "photometry_regional_unsupported": {
+            "type": "integer",
+            "title": "Photometry Regional Unsupported",
+            "default": 0
+          },
+          "photometry_regional_worsened": {
+            "type": "integer",
+            "title": "Photometry Regional Worsened",
+            "default": 0
+          },
           "seam_changed_fraction": {
             "anyOf": [
               {

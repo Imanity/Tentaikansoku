@@ -1,0 +1,24 @@
+[
+  {
+    "mode": "pure_sky",
+    "width": 1600,
+    "height": 900,
+    "channels": 4,
+    "dtype": "uint16",
+    "minimum": 0.0,
+    "maximum": 1.0,
+    "transparent": 330024,
+    "nonzero_transparent_rgb": 0
+  },
+  {
+    "mode": "terrain",
+    "width": 1600,
+    "height": 900,
+    "channels": 4,
+    "dtype": "uint16",
+    "minimum": 0.0,
+    "maximum": 1.0,
+    "transparent": 0,
+    "nonzero_transparent_rgb": 0
+  }
+]

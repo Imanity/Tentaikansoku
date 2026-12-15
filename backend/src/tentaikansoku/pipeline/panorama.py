@@ -7,6 +7,7 @@ from typing import ClassVar
 from pydantic import BaseModel, Field, field_validator
 
 from tentaikansoku.core.panorama import SphereBounds
+from tentaikansoku.core.panorama_validation import RegionalBackgroundReport
 from tentaikansoku.pipeline.alignment import CameraSpec, TransformSpec
 from tentaikansoku.pipeline.artifacts import Artifact, artifact_type, register_artifact
 from tentaikansoku.pipeline.frames import FrameInfo, ProxyFrames
@@ -77,6 +78,8 @@ class SharedBackgroundValidation(BaseModel):
     spatial_error: float = 0
     spatial_reason: str | None = None
     chosen_chroma: float | None = None
+    regional: RegionalBackgroundReport | None = None
+    regional_model: str | None = None
 
 
 @register_artifact
