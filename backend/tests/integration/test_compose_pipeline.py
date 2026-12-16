@@ -18,7 +18,7 @@ from tentaikansoku.testing.synthetic import (
     sky_mask_truth,
 )
 
-from .api_helpers import create_project, run_and_wait
+from .api_helpers import create_project, run_and_wait, use_camera_frame
 
 SPEC = SkySpec(
     640,
@@ -56,6 +56,7 @@ def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
     project = create_project(client, workspace, template=None)
     pid = project["id"]
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
+    use_camera_frame(client, pid)  # 本用例在相机坐标中验证地景与蒙版
 
     job = run_and_wait(client, pid, timeout=180)
     assert job["status"] == "done", job
@@ -63,25 +64,27 @@ def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
     summary = client.get(f"/api/projects/{pid}").json()
     steps = {s["id"]: s for s in summary["steps"]}
     assert {p["name"] for p in steps["segment"]["previews"]} == {"mask"}
-    # 默认只用单帧天空 / 地景；完整序列仍用于分析、对齐与流星检测。
+    # 默认天空用全部帧（逐帧校正背景后合成）、地景用单帧；完整序列仍用于分析、对齐与流星检测。
     assert "progress" in {p["name"] for p in steps["stack"]["previews"]}
     events = client.get(f"/api/projects/{pid}/events").json()
     progress = [
         e["payload"]["value"]
         for e in events
-        if e["type"] == "metric" and e["payload"]["name"] == "progress_frames"
+        if e["type"] == "metric"
+        and e["step"] == "stack"
+        and e["payload"]["name"] == "progress_frames"
     ]
-    assert progress[-1] == 1
-    for step in ("stack", "ground"):
+    assert progress[-1] == N
+    for step, default in (("stack", 0), ("ground", 1)):
         assert (
             client.get(f"/api/projects/{pid}/steps/{step}/params").json()["values"]["max_frames"]
-            == 1
+            == default
         )
         assert any(
             e["type"] == "metric"
             and e["step"] == step
             and e["payload"]["name"] == "frames_stacked"
-            and e["payload"]["value"] == 1
+            and e["payload"]["value"] == (default or N)
             for e in events
         )
     assert client.get(f"/api/projects/{pid}/meteors").json()["frames_checked"] == N
@@ -172,14 +175,14 @@ def test_sky_ground_pipeline(client: TestClient, workspace: Path) -> None:
         for e in client.get(f"/api/projects/{pid}/events").json()
         if e["job_id"] == unlimited["id"]
     ]
-    for step in ("stack", "ground"):
-        assert any(
-            e["type"] == "metric"
-            and e["step"] == step
-            and e["payload"]["name"] == "frames_stacked"
-            and e["payload"]["value"] == N
-            for e in unlimited_events
-        )
+    # 天空 0 即默认值，与第一次运行同一缓存（已在上面验证用满 N 帧）
+    assert any(
+        e["type"] == "metric"
+        and e["step"] == "ground"
+        and e["payload"]["name"] == "frames_stacked"
+        and e["payload"]["value"] == N
+        for e in unlimited_events
+    )
 
     # 保留多帧降噪后的精度门槛；不要求有噪声的默认单帧达到同一降噪指标。
     unlimited_steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}

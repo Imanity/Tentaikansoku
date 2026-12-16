@@ -16,6 +16,7 @@ from tentaikansoku.services.halpha_service import HalphaService
 from tentaikansoku.services.job_manager import JobManager
 from tentaikansoku.services.meteor_service import MeteorService
 from tentaikansoku.services.models import ProjectSummary
+from tentaikansoku.services.panorama_service import PanoramaService
 from tentaikansoku.services.preset_service import PresetService
 from tentaikansoku.services.project_service import OpenProject, ProjectService
 from tentaikansoku.services.result_service import ResultService
@@ -31,6 +32,7 @@ class AppState:
     frames: FrameService
     results: ResultService
     halpha: HalphaService
+    panorama: PanoramaService
     meteors: MeteorService
     presets: PresetService
     cache: CacheService

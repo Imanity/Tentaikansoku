@@ -120,9 +120,66 @@ class HalphaSettings(BaseModel):
         return self.enabled and self.strength > 0 and self.clear_above > 0
 
 
+PanoramaProjection = Literal[
+    "camera",
+    "rectilinear",
+    "equirectangular",
+    "cylindrical",
+    "mercator",
+    "stereographic",
+    "fisheye",
+]
+PanoramaFrame = Literal["auto", "camera", "custom"]
+
+
+class PanoramaSettings(BaseModel):
+    """全景视角（algorithms.md §12.6）：投影、显示时刻、朝向、比例与裁切，以及是否贴回地景。
+
+    ``projection = camera`` + ``frame = camera`` + 其余为默认值时，与原相机画面完全一致
+    （旧的「基准帧画幅」结果）。
+    """
+
+    projection: PanoramaProjection = Field(
+        "stereographic", description="输出投影；camera 为原镜头成像方式（含畸变）"
+    )
+    time_s: float | None = Field(
+        None, description="显示时刻（拍摄时间的 Unix 秒）；None 表示基准帧拍摄时刻"
+    )
+    yaw_deg: float = Field(0.0, ge=-180, le=180, description="视角中心向右转的角度")
+    pitch_deg: float = Field(0.0, ge=-90, le=90, description="视角中心向上抬的角度")
+    roll_deg: float = Field(0.0, ge=-45, le=45, description="画面旋转（校平地平线）")
+    scale: float = Field(1.0, ge=0.1, le=4.0, description="中心比例：输出焦距 / 相机焦距")
+    frame: PanoramaFrame = Field(
+        "auto", description="auto：全部覆盖范围；camera：原相机画幅；custom：按 crop 裁切"
+    )
+    crop: tuple[float, float, float, float] | None = Field(
+        None, description="frame = custom 时投影平面中的裁切框 (x0, y0, x1, y1)，单位同投影平面"
+    )
+    ground: bool = Field(True, description="是否贴回地景；关闭时只输出天空（地景处透明）")
+
+    @field_validator("crop")
+    @classmethod
+    def _valid_crop(
+        cls, value: tuple[float, float, float, float] | None
+    ) -> tuple[float, float, float, float] | None:
+        if value is not None:
+            x0, y0, x1, y1 = value
+            if not (x1 > x0 and y1 > y0) or max(abs(v) for v in value) > 50:
+                raise ValueError("裁切框无效")
+        return value
+
+
+def native_panorama() -> PanoramaSettings:
+    """原相机画幅：旧项目沿用它，结果与改版前同一几何。"""
+    return PanoramaSettings(projection="camera", frame="camera")
+
+
 class ProjectFile(BaseModel):
     format_version: int = FORMAT_VERSION
-    workflow_version: int = Field(2, description="工作流默认策略版本；旧智能策略升级为逐步审核")
+    workflow_version: int = Field(
+        3,
+        description="工作流默认策略版本；2：旧智能策略升级为逐步审核；3：默认输出全量天空全景",
+    )
     id: str
     name: str
     created_at: datetime
@@ -176,6 +233,7 @@ class ProjectFile(BaseModel):
     )
 
     halpha: HalphaSettings = Field(default_factory=HalphaSettings)
+    panorama: PanoramaSettings = Field(default_factory=PanoramaSettings)
 
     def save(self, path: Path) -> None:
         """原子写入：先写临时文件再替换。"""
@@ -198,6 +256,10 @@ class ProjectFile(BaseModel):
             if project.review_policy == "smart":
                 project.review_policy = "always"
             project.workflow_version = 2
+        if project.workflow_version < 3:
+            if "panorama" not in data:
+                project.panorama = native_panorama()
+            project.workflow_version = 3
         if project.format_version > FORMAT_VERSION:
             raise ProjectFileError(
                 f"项目格式版本 {project.format_version} 高于本程序支持的 "

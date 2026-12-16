@@ -30,9 +30,9 @@ def test_preset_params_are_valid(preset: Preset) -> None:
         assert set(values) <= set(fields), (step, set(values) - set(fields))
         dumped = graph.nodes[step].params.model_dump(mode="json")
         assert all(dumped[k] == v for k, v in values.items())
-    # 所有内置预设均默认单帧，避免预设悄悄覆盖统一的天空 / 地景数量策略。
-    for step in ("stack", "ground"):
-        assert graph.nodes[step].params.model_dump()["max_frames"] == 1
+    # 内置预设不覆盖统一的数量策略：天空默认全部帧（全景），地景默认单帧。
+    assert graph.nodes["stack"].params.model_dump()["max_frames"] == 0
+    assert graph.nodes["ground"].params.model_dump()["max_frames"] == 1
 
 
 def test_every_template_default_exists() -> None:
@@ -80,6 +80,8 @@ def test_presets_change_cache_keys_only_where_they_differ() -> None:
     assert changed == [
         "align",
         "meteors",
+        "atlas",
+        "view",
         "stack",
         "ground",
         "compose",

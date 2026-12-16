@@ -29,6 +29,7 @@ from tentaikansoku.core.background import (
     fit_background,
     grid_samples,
     normalized_grid,
+    see_through_scale,
 )
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.errors import InvalidInputError
@@ -43,6 +44,7 @@ _STRIP_ROWS = 256
 _WORK_LONG_EDGE = 1024  # 取样与拟合用的低分辨率长边
 _PREVIEW_LONG_EDGE = 2048
 _SKY_SAMPLE = 0.9  # 蒙版不低于此值的像素才取样
+_OPAQUE = 0.99  # 合成透明度不低于此值才算有完整数据
 _EXCLUDE_TINT = (255, 170, 0)  # 与前端排除笔刷同色
 _EPS = 1e-6
 
@@ -82,8 +84,9 @@ class GradientParams(BaseModel):
     edge_protection: bool = Field(
         True,
         title="边界色彩保护",
-        description="参考邻近天空和地景的颜色，估计软边界的天空成分，减少亮边并保护暗山沿。"
-        "纯天空和纯地景不受影响；关闭后直接按蒙版校正，适合精确的透明度蒙版。",
+        description="参考邻近天空和地景的颜色，估计软边界的天空成分，减少亮边并保护暗山沿；"
+        "减背景时还按透光系数处理地景附近的天空：镂空树冠里被细枝遮暗的天空只扣除可见部分，"
+        "不再压成黑块。关闭后直接按蒙版校正，适合精确的透明度蒙版。",
     )
     grid: int = Field(
         32,
@@ -121,7 +124,7 @@ class GradientParams(BaseModel):
 
 class GradientRemoveOperator(Operator[GradientParams]):
     id: ClassVar[str] = "gradient_remove"
-    version: ClassVar[int] = 4  # 软天空权重连续校正；保护上限只作用于额外地景延伸
+    version: ClassVar[int] = 6  # v5 透光系数；v6 按合成透明度：透明处不取样、校正按透明度缩放
     title: ClassVar[str] = "去除背景梯度"
     description: ClassVar[str] = (
         "在天空区域网格取样，剔除银河等亮结构后拟合低频背景（光污染、天光、残余暗角），"
@@ -132,8 +135,9 @@ class GradientRemoveOperator(Operator[GradientParams]):
         "image": ImageLayer,
         "mask": SkyMask,
         "exclusions": GradientExclusionsInput,
+        "alpha": ImageLayer,
     }
-    optional_inputs: ClassVar[frozenset[str]] = frozenset({"exclusions"})
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"exclusions", "alpha"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"image": ImageLayer}
 
     def run(
@@ -160,6 +164,10 @@ class GradientRemoveOperator(Operator[GradientParams]):
             dtype=np.float32,
         )
         sky = small_mask >= _SKY_SAMPLE
+        opacity = _opacity(get_optional_input(inputs, "alpha", ImageLayer), height, width)
+        if opacity is not None:
+            # 全景中无数据 / 渐隐的天空是预乘过的暗值，不能当背景取样
+            sky &= block_mean(opacity, factor) >= _OPAQUE
         excluded = self._exclusions(ctx, inputs, small.shape[1], small.shape[0])
         try:
             samples = grid_samples(small, sky, cells=params.grid, exclude=excluded)
@@ -208,6 +216,11 @@ class GradientRemoveOperator(Operator[GradientParams]):
             if references is not None
             else []
         )
+        see_through = (
+            see_through_scale(small, small_mask, background, target)
+            if references is not None and params.mode == "subtract"
+            else None
+        )
         darken = (
             horizon_band(mask, params.horizon_band)
             if mask_art.has_ground and params.horizon_band > 0
@@ -215,6 +228,7 @@ class GradientRemoveOperator(Operator[GradientParams]):
         )
         boundary_pixels = 0
         refined_pixels = 0
+        capped_pixels = 0
         for y0 in range(0, height, _STRIP_ROWS):
             ctx.check_cancelled()
             y1 = min(height, y0 + _STRIP_ROWS)
@@ -222,6 +236,8 @@ class GradientRemoveOperator(Operator[GradientParams]):
             bg = np.stack([mask_rows(ch, width, height, y0, y1) for ch in channels], axis=2)
             if params.mode == "subtract":
                 change = target - bg  # 负值：减去光污染；正值：提亮比目标暗的天空
+                if opacity is not None:  # 结果按透明度预乘：校正量同样预乘，透明处保持为 0
+                    change = change * np.clip(opacity[y0:y1], 0.0, 1.0)[..., None]
             else:
                 change = strip * (target / np.maximum(bg, _EPS) - 1.0)
             if not mask_art.has_ground:
@@ -240,6 +256,10 @@ class GradientRemoveOperator(Operator[GradientParams]):
                     support = mask_rows(references.support, width, height, y0, y1)
                     effective = boundary_sky_weight(strip, m, local_sky, fg, support, change)
                     refined_pixels += int((np.abs(effective - m) > 1e-6).sum())
+                if see_through is not None:
+                    before = effective
+                    effective = before * mask_rows(see_through, width, height, y0, y1)
+                    capped_pixels += int((effective < before - 1e-3).sum())
                 # 延伸只来自用户设置的额外地景带，不能把减少的天空权重又当作地景扣掉。
                 w = (
                     effective + np.maximum(mask_rows(darken, width, height, y0, y1) - m, 0.0)
@@ -255,6 +275,7 @@ class GradientRemoveOperator(Operator[GradientParams]):
         ctx.metric("gradient_amplitude", amplitude)
         ctx.metric("boundary_pixels", boundary_pixels)
         ctx.metric("boundary_refined_pixels", refined_pixels)
+        ctx.metric("see_through_capped_pixels", capped_pixels)
         ctx.preview("result", auto_stretch(downscale(np.asarray(out), _PREVIEW_LONG_EDGE)))
         ctx.preview("background", _background_view(background, sky))
         ctx.preview("samples", _samples_view(small, samples, model, excluded))
@@ -274,6 +295,16 @@ class GradientRemoveOperator(Operator[GradientParams]):
             fraction=round(float(excluded.mean()), 3),
         )
         return excluded if excluded.any() else None
+
+
+def _opacity(layer: ImageLayer | None, height: int, width: int) -> npt.NDArray[np.float32] | None:
+    """合成的透明度（内存映射，``(H, W)``）；没有输入、尺寸不符或全不透明时为 None。"""
+    if layer is None or (layer.height, layer.width) != (height, width):
+        return None
+    alpha: npt.NDArray[np.float32] = np.load(layer.path(layer.file), mmap_mode="r")
+    if alpha.ndim != 2 or float(np.min(alpha)) >= _OPAQUE:
+        return None
+    return alpha
 
 
 def horizon_band(mask: npt.NDArray[np.float32], band: float) -> npt.NDArray[np.float32]:

@@ -23,6 +23,7 @@ from tentaikansoku.core.stack.combine import (
 Float32Array = npt.NDArray[np.float32]
 _LOCK = threading.RLock()
 _DEFAULT_BUDGET = 512 << 20
+_HEADROOM = 8  # 合并时为每字节输入预留的数组空间（数据、排序、裁剪的中间结果）
 
 
 def _mlx() -> Any:
@@ -103,12 +104,25 @@ def combine_metal(
 
     沿用 CPU 的中值、三轮裁剪与截尾 σ 常数；权重只用于裁剪后的平均。
     输出 ``(h, w, C) float32`` 与 ``(h, w) uint16`` 覆盖数，全无效像素为零。
-    单块保守预留八倍输入空间，超预算或运行库 / 设备失败抛出加速异常供算子回退。
+    单块保守预留八倍输入空间；超预算时按行分段（逐像素合并，结果与整块相同），
+    一行都放不下或运行库 / 设备失败时抛出加速异常供算子回退。
     """
-    if data.nbytes * 8 > memory_budget:
+    rows = data.shape[1] if data.ndim >= 2 else 1
+    row_bytes = max(1, data.nbytes // max(1, rows))
+    step = memory_budget // (row_bytes * _HEADROOM)
+    if step < 1:
         raise AccelerationUnavailableError("Metal 堆栈块超出数组预算")
     with _session(memory_budget) as mx:
-        return _combine_arrays(mx, data, method, kappa, iterations, weights)
+        if step >= rows:
+            return _combine_arrays(mx, data, method, kappa, iterations, weights)
+        parts = [
+            _combine_arrays(mx, data[:, r : r + step], method, kappa, iterations, weights)
+            for r in range(0, rows, step)
+        ]
+    return (
+        np.concatenate([p[0] for p in parts], axis=0),
+        np.concatenate([p[1] for p in parts], axis=0),
+    )
 
 
 def _combine_arrays(

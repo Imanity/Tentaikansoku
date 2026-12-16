@@ -66,6 +66,10 @@ class HalphaProjection(Artifact):
     height: int
     stats_file: str | None = None
     hashes: dict[str, str] = Field(default_factory=dict)
+    panorama: bool = Field(
+        False,
+        description="投影在全景视角中：整幅天空都已按星空对齐到基准帧，不再限制在定位星的凸包内",
+    )
 
 
 class SolveParams(BaseModel):

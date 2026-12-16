@@ -47,6 +47,7 @@ export function useProjectEvents(projectId: string | undefined): void {
         void queryClient.invalidateQueries({ queryKey: queryKeys.sources(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.results(projectId) });
         void queryClient.invalidateQueries({ queryKey: ['halpha', projectId] });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.panorama(projectId) });
         void queryClient.invalidateQueries({ queryKey: queryKeys.scenario(projectId) });
       }
       if (batch.some(needsMeteorsRefresh)) {

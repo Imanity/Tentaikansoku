@@ -3827,6 +3827,243 @@
         }
       }
     },
+    "/api/projects/{project_id}/inputs/panorama": {
+      "get": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Get Panorama",
+        "description": "全景视角设置、时间轴与当前输出尺寸。",
+        "operationId": "getPanorama",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Set Panorama",
+        "description": "保存全景视角；之后从「全景视角」步骤起重算（天空从原片重新堆栈到新视角）。",
+        "operationId": "setPanorama",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanoramaSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/panorama-preview": {
+      "post": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Preview Panorama",
+        "description": "按未保存的设置即时渲染整个画布（代理分辨率，不排队、不保存）。",
+        "operationId": "previewPanorama",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanoramaSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/inputs/halpha": {
       "get": {
         "tags": [
@@ -6763,6 +7000,363 @@
         ],
         "title": "OperatorInfo"
       },
+      "PanoramaFrame": {
+        "properties": {
+          "time_s": {
+            "type": "number",
+            "title": "Time S"
+          },
+          "cloud_fraction": {
+            "type": "number",
+            "title": "Cloud Fraction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "time_s",
+          "cloud_fraction"
+        ],
+        "title": "PanoramaFrame"
+      },
+      "PanoramaInfo": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/PanoramaSettings"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready",
+            "description": "全序列天空已就绪，可以即时预览"
+          },
+          "supported": {
+            "type": "boolean",
+            "title": "Supported",
+            "description": "对齐为三维旋转模型，支持全景；否则只能原相机画幅",
+            "default": true
+          },
+          "tracked": {
+            "type": "boolean",
+            "title": "Tracked",
+            "description": "赤道仪跟踪项目：固定为原相机画幅",
+            "default": false
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PanoramaTimeline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width",
+            "description": "当前设置下的输出宽度（全分辨率）"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "native": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Native"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "ready"
+        ],
+        "title": "PanoramaInfo"
+      },
+      "PanoramaPreview": {
+        "properties": {
+          "image": {
+            "type": "string",
+            "title": "Image",
+            "description": "整个画布的 JPEG（data URL）"
+          },
+          "canvas": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Canvas",
+            "description": "画布在投影平面中的范围 (x0, y0, x1, y1)"
+          },
+          "crop": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Crop",
+            "description": "当前设置的输出范围（投影平面）"
+          },
+          "camera": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera",
+            "description": "原相机画幅在投影平面中的范围"
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width",
+            "description": "输出宽度（全分辨率像素）"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "scale_limited": {
+            "type": "boolean",
+            "title": "Scale Limited",
+            "default": false
+          },
+          "native": {
+            "type": "boolean",
+            "title": "Native",
+            "default": false
+          },
+          "time_s": {
+            "type": "number",
+            "title": "Time S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image",
+          "canvas",
+          "crop",
+          "width",
+          "height",
+          "time_s"
+        ],
+        "title": "PanoramaPreview"
+      },
+      "PanoramaSettings": {
+        "properties": {
+          "projection": {
+            "type": "string",
+            "enum": [
+              "camera",
+              "rectilinear",
+              "equirectangular",
+              "cylindrical",
+              "mercator",
+              "stereographic",
+              "fisheye"
+            ],
+            "title": "Projection",
+            "description": "输出投影；camera 为原镜头成像方式（含畸变）",
+            "default": "stereographic"
+          },
+          "time_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time S",
+            "description": "显示时刻（拍摄时间的 Unix 秒）；None 表示基准帧拍摄时刻"
+          },
+          "yaw_deg": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Yaw Deg",
+            "description": "视角中心向右转的角度",
+            "default": 0.0
+          },
+          "pitch_deg": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Pitch Deg",
+            "description": "视角中心向上抬的角度",
+            "default": 0.0
+          },
+          "roll_deg": {
+            "type": "number",
+            "maximum": 45.0,
+            "minimum": -45.0,
+            "title": "Roll Deg",
+            "description": "画面旋转（校平地平线）",
+            "default": 0.0
+          },
+          "scale": {
+            "type": "number",
+            "maximum": 4.0,
+            "minimum": 0.1,
+            "title": "Scale",
+            "description": "中心比例：输出焦距 / 相机焦距",
+            "default": 1.0
+          },
+          "frame": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "camera",
+              "custom"
+            ],
+            "title": "Frame",
+            "description": "auto：全部覆盖范围；camera：原相机画幅；custom：按 crop 裁切",
+            "default": "auto"
+          },
+          "crop": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crop",
+            "description": "frame = custom 时投影平面中的裁切框 (x0, y0, x1, y1)，单位同投影平面"
+          },
+          "ground": {
+            "type": "boolean",
+            "title": "Ground",
+            "description": "是否贴回地景；关闭时只输出天空（地景处透明）",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "PanoramaSettings",
+        "description": "全景视角（algorithms.md §12.6）：投影、显示时刻、朝向、比例与裁切，以及是否贴回地景。\n\n``projection = camera`` + ``frame = camera`` + 其余为默认值时，与原相机画面完全一致\n（旧的「基准帧画幅」结果）。"
+      },
+      "PanoramaTimeline": {
+        "properties": {
+          "start_s": {
+            "type": "number",
+            "title": "Start S"
+          },
+          "end_s": {
+            "type": "number",
+            "title": "End S"
+          },
+          "anchor_s": {
+            "type": "number",
+            "title": "Anchor S"
+          },
+          "exif_time": {
+            "type": "boolean",
+            "title": "Exif Time",
+            "description": "帧时间来自 EXIF；否则为序号（时间轴只表示先后）"
+          },
+          "rotation_deg_per_hour": {
+            "type": "number",
+            "title": "Rotation Deg Per Hour"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/PanoramaFrame"
+            },
+            "type": "array",
+            "title": "Frames"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_s",
+          "end_s",
+          "anchor_s",
+          "exif_time",
+          "rotation_deg_per_hour"
+        ],
+        "title": "PanoramaTimeline",
+        "description": "时间轴：拍摄起止、基准时刻与逐帧云量（Unix 秒）。"
+      },
       "PresetExport": {
         "properties": {
           "format": {
@@ -8304,7 +8898,8 @@
               "meteor_refinement",
               "calibration",
               "ground_frames",
-              "template"
+              "template",
+              "panorama"
             ],
             "title": "Kind"
           },

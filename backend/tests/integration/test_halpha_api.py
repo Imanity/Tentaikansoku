@@ -8,9 +8,10 @@ from fastapi.testclient import TestClient
 
 from tentaikansoku.core.align.camera import CameraModel
 from tentaikansoku.pipeline.alignment import CameraSpec, TransformSet
-from tentaikansoku.pipeline.operator import get_input
+from tentaikansoku.pipeline.operator import get_input, get_optional_input
 from tentaikansoku.pipeline.operators.halpha import HalphaProject, HalphaSolve
 from tentaikansoku.pipeline.operators.halpha_prototype import HalphaProjection, SkySolution
+from tentaikansoku.pipeline.panorama import PanoramaView
 
 from .api_helpers import create_project, run_and_wait, wait_job
 from .test_sky_enhance_pipeline import _write_sequence
@@ -66,7 +67,13 @@ def test_halpha_enable_draft_reuse_export_disable_and_reopen(
 
     def project(self, ctx, inputs, params):
         solution = get_input(inputs, "solution", SkySolution)
-        w, h = solution.camera.width, solution.camera.height
+        view = get_optional_input(inputs, "view", PanoramaView)
+        panorama = view is not None and not view.native
+        w, h = (
+            (view.width, view.height)
+            if panorama
+            else (solution.camera.width, solution.camera.height)
+        )
         y, x = np.mgrid[:h, :w]
         data = np.zeros((h, w, 3), np.float32)
         data[..., 0] = 10 + 40 * np.exp(
@@ -83,6 +90,7 @@ def test_halpha_enable_draft_reuse_export_disable_and_reopen(
                 width=w,
                 height=h,
                 hashes={"test": "recorded"},
+                panorama=panorama,
             )
         }
 
@@ -148,7 +156,7 @@ def test_halpha_enable_draft_reuse_export_disable_and_reopen(
     restored = run_and_wait(client, pid)
     assert restored["status"] == "done"
     final = _steps(client, pid)
-    assert len(final) == 16
+    assert len(final) == 18
     assert {s: v["cache_key"] for s, v in final.items()} == {
         s: v["cache_key"] for s, v in baseline.items()
     }

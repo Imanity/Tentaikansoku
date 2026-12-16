@@ -1,8 +1,10 @@
-"""stack_sky：对齐后的天空堆栈，分块执行（algorithms.md §8，ADR-0006）。
+"""stack_sky：全量天空堆栈到所选视角，分块执行（algorithms.md §8、§12.8，ADR-0006、ADR-0022）。
 
 两个阶段：
-1. **重采样**（逐帧并行）：全分辨率解码 → 按变换重采样到基准帧 → 写入临时 zarr
-   （块 ``(1, T, T, 3)``，uint16，0 表示无效）。同时解码的帧数按内存预算限制。
+1. **重采样**（逐帧并行）：全分辨率解码 → 在源坐标中校正暗角、扣除该帧平滑背景、剔除云与
+   流星 / 飞机 / 卫星 → 按「视角像素 → 帧像素」重采样到输出视角（默认是全景，原相机画幅时
+   与基准帧坐标相同）→ 写入临时 zarr（块 ``(1, T, T, 3)``，uint16，0 表示无效）。
+   同时解码的帧数按内存预算限制。
 2. **合并**（逐块并行）：每块读取全部帧的同一区域 ``(N, T, T, 3)`` → 归一化 → 合并 →
    写入结果 memmap。块大小 ``T`` 由内存预算与帧数反推。
 
@@ -29,8 +31,9 @@ from pydantic import BaseModel, Field
 from zarr.codecs import BloscCodec
 
 from tentaikansoku.core.acceleration import ComputeDevice, resolve_device
-from tentaikansoku.core.align.transform import ScaledTransform
+from tentaikansoku.core.align.transform import ScaledTransform, Transform
 from tentaikansoku.core.align.translation import estimate_translation, highpass
+from tentaikansoku.core.align.view import SourceScaledTransform, ViewGeometry, sky_view_transform
 from tentaikansoku.core.calibration import CalibrationFrames
 from tentaikansoku.core.display import auto_stretch
 from tentaikansoku.core.errors import AccelerationUnavailableError
@@ -39,6 +42,7 @@ from tentaikansoku.core.hotpixels import HotPixelMap
 from tentaikansoku.core.io import load_linear_u16
 from tentaikansoku.core.metal import combine_metal, metal_memory
 from tentaikansoku.core.segment import erode_sky
+from tentaikansoku.core.sky_background import BackgroundField, Vignetting
 from tentaikansoku.core.stack.combine import (
     StackMethod,
     Weighting,
@@ -46,7 +50,7 @@ from tentaikansoku.core.stack.combine import (
     quality_weights,
     resolve_method,
 )
-from tentaikansoku.core.stack.warp import warp_strips
+from tentaikansoku.core.stack.warp import encoding_terms, warp_strips
 from tentaikansoku.core.stats import estimate_noise
 from tentaikansoku.pipeline import workers
 from tentaikansoku.pipeline.alignment import (
@@ -64,13 +68,14 @@ from tentaikansoku.pipeline.frames import (
     WhiteBalance,
     time_window,
 )
-from tentaikansoku.pipeline.meteors import MeteorCandidates, RejectSegment
+from tentaikansoku.pipeline.meteors import MeteorCandidates
 from tentaikansoku.pipeline.operator import (
     OpContext,
     Operator,
     get_input,
     get_optional_input,
 )
+from tentaikansoku.pipeline.panorama import PanoramaView, SkyAtlas
 from tentaikansoku.pipeline.segmentation import SkyMask
 from tentaikansoku.pipeline.stacking import StackCoverage, select_sky_frames
 
@@ -89,15 +94,20 @@ _INSPECT = 400  # 四角检查图中每格的边长（100% 裁切）
 
 class StackParams(BaseModel):
     max_frames: int = Field(
-        1,
+        0,
         ge=0,
         le=10000,
         title="最多堆栈帧数",
-        description="天空最多使用的帧数；默认 1，保留基准天空帧。增加数量可堆栈降噪，"
-        "但会混合不同时刻的天光；0 表示时间窗口内全部可用帧。"
-        "先取基准附近最近的两倍数量候选，"
-        "再按异常标记、质量、噪声与对齐误差择优，保留可用基准帧。流星识别仍使用完整序列。",
+        description="天空最多使用的帧数；默认 0，使用全部对齐成功的帧合成全景（逐帧背景与云已由"
+        "全序列天空处理）。设为 N 时只取基准附近、按异常标记、质量、噪声与对齐误差择优的 N 帧"
+        "（旧的「基准帧 + N 张」方式；设为 1 即单帧天空）。流星识别仍使用完整序列。",
         json_schema_extra={"x-ui": {"basic": True, "widget": "number"}},
+    )
+    exclude_flagged: bool = Field(
+        True,
+        title="排除模糊 / 拖线帧",
+        description="质量分析标记为模糊或拖线的帧不进入天空堆栈（基准帧除外）。云、天光变亮的帧"
+        "不在此排除，由全序列天空逐区域剔除。",
     )
     device: StackDevice = Field(
         "auto",
@@ -149,8 +159,9 @@ class StackParams(BaseModel):
     normalization: Normalization = Field(
         "additive",
         title="归一化",
-        description="合并前把各帧背景对齐到基准帧：additive 只平移背景（抵消天光变化）；"
-        "additive_scale 同时缩放；none 不处理。",
+        description="没有全序列天空时，合并前把各帧背景对齐到基准帧：additive 只平移背景（抵消天光"
+        "变化）；additive_scale 同时缩放；none 不处理。有全序列天空时各帧背景已逐帧扣除，"
+        "不再使用。",
     )
     interpolation: Interpolation = Field(
         "lanczos4",
@@ -165,79 +176,143 @@ class StackParams(BaseModel):
         description="合并阶段每块的边长（像素）；0 表示按内存上限与帧数自动选择。",
     )
     window_minutes: float = Field(
-        60.0,
+        0.0,
         ge=0.0,
         le=1440.0,
         title="时间窗口（分钟）",
-        description="只堆栈拍摄时间在基准帧前后各一半窗口内的帧；0 表示全部。"
-        "整夜序列中星空转动大，固定在地平线上的光害相对星空移动，堆在一起会被抹成一片；"
-        "流星识别与贴回仍使用全部帧。",
+        description="只堆栈拍摄时间在基准帧前后各一半窗口内的帧；0 表示全部（默认）。"
+        "各帧随星空移动的光害由全序列天空逐帧扣除，一般不需要限制；流星识别与贴回仍使用全部帧。",
         json_schema_extra={"x-ui": {"widget": "number"}},
     )
 
 
-def reject_band(
-    block: npt.NDArray[np.uint16], y0: int, segments: list[RejectSegment]
-) -> npt.NDArray[np.uint16]:
-    """把条带 ``[y0, y0 + 块高)`` 中落在剔除区域（线段带，基准帧坐标）内的样本记为无效（0）。"""
-    if not segments:
-        return block
-    h, w = block.shape[:2]
-    canvas = np.zeros((h, w), dtype=bool)
-    for x0, ya, x1, yb, half in segments:
-        if max(ya, yb) + half < y0 or min(ya, yb) - half >= y0 + h:
-            continue
-        # 用全局像素中心到线段的距离定义胶囊；cv2.line 在条带边缘裁切后会改变栅格相位。
-        xa = max(0, math.floor(min(x0, x1) - half))
-        xb = min(w, math.ceil(max(x0, x1) + half) + 1)
-        top = max(y0, math.floor(min(ya, yb) - half))
-        bottom = min(y0 + h, math.ceil(max(ya, yb) + half) + 1)
-        if xa >= xb or top >= bottom:
-            continue
-        xs = np.arange(xa, xb, dtype=np.float64)[None, :]
-        dx, dy = x1 - x0, yb - ya
-        for start in range(top, bottom, 128):
-            end = min(bottom, start + 128)
-            ys = np.arange(start, end, dtype=np.float64)[:, None]
-            t = np.clip(((xs - x0) * dx + (ys - ya) * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
-            distance2 = (xs - (x0 + t * dx)) ** 2 + (ys - (ya + t * dy)) ** 2
-            canvas[start - y0 : end - y0, xa:xb] |= distance2 <= half * half
-    if canvas.any():
-        block = block.copy()
-        block[canvas > 0] = 0
-    return block
+@dataclass(frozen=True)
+class FrameCorrection:
+    """一帧在源坐标中的校正（可 pickle，交给工作进程）。
+
+    ``background``：平滑背景多项式系数 ``(项数, 3)``（暗角校正后的单位）；``clear_index``：
+    全序列天空云蒙版中的序号；``rejects``：要剔除的线段带 ``(x0, y0, x1, y1, 半宽)``（本帧像素）。
+    """
+
+    background: list[list[float]] | None = None
+    clear_index: int | None = None
+    rejects: tuple[tuple[float, float, float, float, float], ...] = ()
+
+
+@dataclass(frozen=True)
+class CorrectionModel:
+    """各帧共用的校正参数：背景阶数、暗角、云蒙版文件、编码区间、相机静止残差文件。"""
+
+    order: int
+    width: int
+    height: int
+    vignetting: tuple[float, float, float, float, float] | None
+    clear_file: str | None
+    encoding: tuple[float, float] | None
+    static_file: str | None = None
+
+
+_CORRECTION_GRID = 8  # 增益 / 背景图相对全分辨率的缩小倍数（都是平滑函数）
+
+
+def source_valid_mask(
+    shape: tuple[int, int],
+    full: tuple[int, int],
+    clear: npt.NDArray[np.uint8] | None,
+    rejects: tuple[tuple[float, float, float, float, float], ...],
+) -> npt.NDArray[np.float32] | None:
+    """源坐标的可用样本图 ``shape = (h, w)``：云（``clear == 0``）与线段带内为 0。"""
+    if clear is None and not rejects:
+        return None
+    h, w = shape
+    if clear is not None:
+        valid = cv2.resize(clear, (w, h), interpolation=cv2.INTER_NEAREST).astype(np.float32)
+        valid /= 255.0
+    else:
+        valid = np.ones((h, w), dtype=np.float32)
+    kx, ky = w / full[0], h / full[1]
+    for x0, y0, x1, y1, half in rejects:
+        # 亚像素端点（shift=4），线宽向上取整并多留 2 像素，宁可多剔
+        p0 = (round(((x0 + 0.5) * kx - 0.5) * 16), round(((y0 + 0.5) * ky - 0.5) * 16))
+        p1 = (round(((x1 + 0.5) * kx - 0.5) * 16), round(((y1 + 0.5) * ky - 0.5) * 16))
+        thickness = max(1, math.ceil(2.0 * half * max(kx, ky)) + 2)
+        cv2.line(valid, p0, p1, 0.0, thickness=thickness, lineType=cv2.LINE_8, shift=4)
+    return valid
+
+
+def _correction_maps(
+    model: CorrectionModel, correction: FrameCorrection, width: int, height: int
+) -> tuple[npt.NDArray[np.float32] | None, npt.NDArray[np.float32] | None]:
+    """低分辨率的暗角增益图与背景图（源坐标）。"""
+    gw = max(2, math.ceil(width / _CORRECTION_GRID))
+    gh = max(2, math.ceil(height / _CORRECTION_GRID))
+    gain = None
+    if model.vignetting is not None:
+        a, b, cx, cy, radius = model.vignetting
+        gain = Vignetting(a, b, cx, cy, radius).gain_image(gw, gh, (width, height))
+    offset = None
+    if correction.background:
+        field = BackgroundField(
+            model.order, width, height, np.asarray(correction.background, dtype=np.float64)
+        )
+        offset = field.image(gw, gh)
+    if model.static_file is not None:
+        static = static_offset(model.static_file, gw, gh)
+        offset = static if offset is None else offset + static
+    return gain, offset
+
+
+def static_offset(path: str, width: int, height: int) -> npt.NDArray[np.float32]:
+    """相机静止残差（模型分辨率 ``.npy``）按像素中心换算到 ``(height, width, 3)``。"""
+    data = np.load(path).astype(np.float32)
+    out = cv2.resize(data, (width, height), interpolation=cv2.INTER_LINEAR)
+    return np.asarray(out, dtype=np.float32).reshape(height, width, 3)
 
 
 def _warp_frame(
-    item: tuple[int, str, TransformSpec, list[RejectSegment], tuple[float, float]],
+    item: tuple[int, str, TransformSpec, FrameCorrection, tuple[float, float]],
     *,
     store: str,
     camera: CameraSpec | None,
+    view: PanoramaView | None,
     width: int,
     height: int,
     chunk: int,
     white_balance: WhiteBalance,
     interpolation: Interpolation,
+    correction_model: CorrectionModel | None = None,
     mask_path: str | None = None,
     hot_pixels: HotPixelMap | None = None,
     calibration: CalibrationFrames | None = None,
 ) -> None:
-    """计算进程中执行：解码一帧并重采样到基准帧，写入 zarr 的第 ``index`` 层。
+    """计算进程中执行：解码一帧、在源坐标中校正，并重采样到输出视角，写入 zarr 第 ``index`` 层。
 
     给出 ``mask_path`` 时，源位置落在地景上的样本记为无效（不进入天空堆栈）；
-    ``item`` 中的剔除区域（该帧的流星、飞机、卫星等瞬态目标）同样记为无效。
+    云、以及该帧的流星、飞机、卫星等瞬态目标（源坐标中的线段带）同样记为无效。
     """
-    index, source, spec, rejects, mask_offset = item
+    index, source, spec, correction, mask_offset = item
     image = load_linear_u16(
         Path(source),
         white_balance=white_balance,
         hot_pixels=hot_pixels,
         calibration=calibration,
     )
-    transform = spec.to_core(camera)
+    src_h, src_w = image.shape[:2]
+    transform = view.sky_transform(spec, camera) if view is not None else spec.to_core(camera)
     mask = None
     if mask_path is not None:
         mask = np.load(mask_path).astype(np.float32) / 255.0
+    clear = None
+    clear_file = None if correction_model is None else correction_model.clear_file
+    if clear_file is not None and correction.clear_index is not None:
+        clear = np.asarray(np.load(clear_file, mmap_mode="r")[correction.clear_index])
+    valid_shape = mask.shape if mask is not None else (src_h // 4, src_w // 4)
+    valid = source_valid_mask(valid_shape, (src_w, src_h), clear, correction.rejects)
+    gain = offset = None
+    encoding = None
+    if correction_model is not None and correction_model.encoding is not None:
+        gain, offset = _correction_maps(correction_model, correction, src_w, src_h)
+        encoding = correction_model.encoding
     arr = zarr.open_array(store, mode="r+")
     for y0, y1, block in warp_strips(
         image,
@@ -248,10 +323,14 @@ def _warp_frame(
         interpolation=interpolation,
         source_mask=mask,
         mask_offset=mask_offset,
+        source_valid=valid,
+        source_gain=gain,
+        source_offset=offset,
+        encoding=encoding,
     ):
         workers.check_cancelled()
-        arr[index, y0:y1] = reject_band(block, y0, rejects)
-    workers.log("debug", "已重采样", frame=Path(source).name, rejected=len(rejects))
+        arr[index, y0:y1] = block
+    workers.log("debug", "已重采样", frame=Path(source).name, rejected=len(correction.rejects))
 
 
 class ProgressivePreview:
@@ -268,6 +347,7 @@ class ProgressivePreview:
         mask_path: str | None,
         reference: str,
         interval_s: float = 1.0,
+        view: PanoramaView | None = None,
     ) -> None:
         self._ctx = ctx
         self._proxies = proxies
@@ -276,6 +356,13 @@ class ProgressivePreview:
         self._by_id = {p.id: p for p in proxies.frames}
         ref = self._by_id.get(reference) or proxies.frames[0]
         self._width, self._height = ref.width, ref.height
+        self._view = view
+        self._geometry: ViewGeometry | None = None
+        geometry = None if view is None or view.native else view.geometry()
+        if geometry is not None:
+            k = min(1.0, _PREVIEW_LONG_EDGE / max(geometry.width, geometry.height))
+            self._geometry = geometry.scaled(k)
+            self._width, self._height = self._geometry.width, self._geometry.height
         self._mask = None if mask_path is None else np.load(mask_path).astype(np.float32) / 255.0
         self._sum = np.zeros((self._height, self._width, 3), dtype=np.float32)
         self._count = np.zeros((self._height, self._width), dtype=np.float32)
@@ -290,7 +377,14 @@ class ProgressivePreview:
         if proxy is None or frame.transform is None:
             return
         image = np.load(self._proxies.path(proxy.file))
-        transform = ScaledTransform(frame.transform.to_core(self._camera), proxy.scale)
+        transform: Transform
+        if self._geometry is not None and self._view is not None:
+            sky = sky_view_transform(
+                self._geometry, frame.transform.to_core(self._camera), self._view.sky_rotation()
+            )
+            transform = SourceScaledTransform(sky, proxy.scale)
+        else:
+            transform = ScaledTransform(frame.transform.to_core(self._camera), proxy.scale)
         for y0, y1, block in warp_strips(
             image,
             transform,
@@ -652,11 +746,12 @@ def corner_inspector(image: npt.NDArray[np.float32]) -> npt.NDArray[np.uint8]:
 
 class StackSkyOperator(Operator[StackParams]):
     id: ClassVar[str] = "stack_sky"
-    version: ClassVar[int] = 11  # 默认单帧天空，按需增加堆栈数量
+    version: ClassVar[int] = 14  # 固定机位只取高置信度天空（≥ 0.95 并内缩），过渡带枝叶不进堆栈
     title: ClassVar[str] = "天空堆栈"
     description: ClassVar[str] = (
-        "默认使用基准天空帧；增加堆栈数量后，将对齐成功的天空样本合并以降噪。"
-        "流星识别找到的流星、飞机、卫星轨迹不参与合并（流星在合成后贴回）。按内存上限分块执行。"
+        "把全部对齐成功的帧的天空，按全序列天空逐帧校正暗角、扣除背景、剔除云后，"
+        "重采样到所选全景视角并合并降噪。流星识别找到的流星、飞机、卫星轨迹不参与合并"
+        "（流星在合成后贴回）。按内存上限分块执行。"
     )
     params_model = StackParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
@@ -667,8 +762,10 @@ class StackSkyOperator(Operator[StackParams]):
         "meteors": MeteorCandidates,
         "analysis": FrameAnalysis,
         "ground_frames": GroundFramesInput,
+        "atlas": SkyAtlas,
+        "view": PanoramaView,
     }
-    optional_inputs: ClassVar[frozenset[str]] = frozenset({"ground_frames"})
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"ground_frames", "atlas", "view"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {
         "image": ImageLayer,
         "coverage": StackCoverage,
@@ -681,9 +778,12 @@ class StackSkyOperator(Operator[StackParams]):
         proxies = get_input(inputs, "proxies", ProxyFrames)
         transforms = get_input(inputs, "transforms", TransformSet)
         mask = get_input(inputs, "mask", SkyMask)
-        rejects = get_input(inputs, "meteors", MeteorCandidates).rejections()
+        rejects = _frame_rejections(get_input(inputs, "meteors", MeteorCandidates))
         ctx.metric("rejected_segments", sum(len(v) for v in rejects.values()))
-        mask_path = str(mask.path(mask.file)) if mask.has_ground else None
+        atlas = get_optional_input(inputs, "atlas", SkyAtlas)
+        view = get_optional_input(inputs, "view", PanoramaView)
+        tracked = params.ground_motion == "tracked"
+        mask_path = str(_source_mask(ctx, mask, tracked)) if mask.has_ground else None
         sources = {f.id: f.source for f in index.frames}
         usable = [f for f in transforms.usable() if f.id in sources and f.transform is not None]
         offsets_by_id: dict[str, tuple[float, float]] = {}
@@ -697,7 +797,6 @@ class StackSkyOperator(Operator[StackParams]):
                 offsets_by_id = tracked_ground_offsets(
                     ctx, proxies, mask, ground_ids[0], [f.id for f in usable]
                 )
-                mask_path = str(_tracked_mask(ctx, mask))
         allowed = time_window(
             index.frames,
             next((f for f in index.frames if f.id == transforms.reference), None),
@@ -715,6 +814,10 @@ class StackSkyOperator(Operator[StackParams]):
                 )
         if not usable:
             raise ValueError("没有可堆栈的帧")
+        if params.exclude_flagged:
+            usable = _without_flagged(
+                ctx, usable, get_input(inputs, "analysis", FrameAnalysis), transforms.reference
+            )
         ctx.metric("frames_available", len(usable))
         before_selection = len(usable)
         usable = select_sky_frames(
@@ -728,6 +831,9 @@ class StackSkyOperator(Operator[StackParams]):
         ctx.metric("frames_not_selected", before_selection - len(usable))
         n = len(usable)
         width, height = transforms.width, transforms.height
+        if view is not None:
+            width, height = view.width, view.height
+        model, corrections = _corrections(ctx, atlas, usable, rejects, transforms)
         method = resolve_method(params.method, n)
         merge = merge_settings(ctx, n, params.tile_size, params.device)
         tile = merge.tile
@@ -735,12 +841,15 @@ class StackSkyOperator(Operator[StackParams]):
         ctx.metric("merge_metal", int(merge.device == "metal"))
         ctx.metric("merge_parallelism", merge.parallelism)
         ctx.metric("tile_size", tile)
-        warp_parallel = max(1, int(ctx.memory_budget // (width * height * _WARP_BYTES_PER_PIXEL)))
+        source_area = max(transforms.width * transforms.height, width * height // 2)
+        warp_parallel = max(1, int(ctx.memory_budget // (source_area * _WARP_BYTES_PER_PIXEL)))
         ctx.log.info(
             "开始堆栈",
             frames=n,
             method=method,
             size=f"{width}x{height}",
+            view="native" if view is None or view.native else view.view.projection,
+            corrected=model is not None and model.encoding is not None,
             tile=tile,
             decode_parallel=min(warp_parallel, ctx.parallelism),
         )
@@ -755,7 +864,7 @@ class StackSkyOperator(Operator[StackParams]):
             compressors=[BloscCodec(cname="zstd", clevel=1, shuffle="bitshuffle")],
         )
         progressive = ProgressivePreview(
-            ctx, proxies, usable, transforms.camera, mask_path, transforms.reference
+            ctx, proxies, usable, transforms.camera, mask_path, transforms.reference, view=view
         )
         try:
             ctx.map(
@@ -765,7 +874,7 @@ class StackSkyOperator(Operator[StackParams]):
                         i,
                         sources[f.id],
                         f.transform,
-                        rejects.get(f.id, []),
+                        corrections[f.id],
                         offsets_by_id.get(f.id, (0.0, 0.0)),
                     )
                     for i, f in enumerate(usable)
@@ -777,11 +886,13 @@ class StackSkyOperator(Operator[StackParams]):
                 max_parallel=warp_parallel,
                 store=str(store),
                 camera=transforms.camera,
+                view=None if view is None or view.native else view,
                 width=width,
                 height=height,
                 chunk=tile,
                 white_balance=proxies.settings.white_balance,
                 interpolation=params.interpolation,
+                correction_model=model,
                 mask_path=mask_path,
                 hot_pixels=proxies.hot_pixel_map(),
                 calibration=proxies.calibration_frames(),
@@ -790,15 +901,20 @@ class StackSkyOperator(Operator[StackParams]):
                 ctx.release_workers()
             ids = [f.id for f in usable]
             sky_region = mask.load() >= 0.9 if mask.has_ground else None
-            scales, offsets = normalization_terms(
-                proxies,
-                ids,
-                transforms.reference,
-                params.normalization,
-                sky_region,
-                ctx=ctx,
-                progress_range=(0.42, 0.45),
-            )
+            if model is not None and model.encoding is not None:
+                scale, offset = encoding_terms(model.encoding)
+                scales = [[scale] * 3 for _ in ids]
+                offsets = [[offset] * 3 for _ in ids]
+            else:
+                scales, offsets = normalization_terms(
+                    proxies,
+                    ids,
+                    transforms.reference,
+                    params.normalization,
+                    sky_region,
+                    ctx=ctx,
+                    progress_range=(0.42, 0.45),
+                )
             weights = self._weights(
                 get_input(inputs, "analysis", FrameAnalysis), ids, scales, params.weighting
             )
@@ -852,6 +968,8 @@ class StackSkyOperator(Operator[StackParams]):
         finally:
             ctx.progress(0, 1, "清理重采样临时文件", fraction=0.975)
             shutil.rmtree(store, ignore_errors=True)
+            if mask_path is not None:
+                Path(mask_path).unlink(missing_ok=True)
 
         ctx.progress(0, 1, "生成堆栈预览", fraction=0.985)
         ctx.check_cancelled()
@@ -916,6 +1034,83 @@ class StackSkyOperator(Operator[StackParams]):
         return n_single / max(n_stacked, 1e-12)
 
 
+RejectBand = tuple[float, float, float, float, float]
+_SKIP_FLAGS = frozenset({"blurry", "trailed"})
+
+
+def _frame_rejections(candidates: MeteorCandidates) -> dict[str, list[RejectBand]]:
+    """各帧要从天空堆栈中剔除的线段带（本帧像素坐标）：全部候选，与审核结果无关。
+
+    线宽的 1.5 倍、至少 6 像素半宽；在源坐标中剔除，整夜任一时刻的帧都适用，与输出视角无关。
+    """
+    out: dict[str, list[RejectBand]] = {}
+    for c in candidates.candidates:
+        out.setdefault(c.frame_id, []).append((*c.frame_segment, max(6.0, 1.5 * c.width)))
+    return out
+
+
+def _without_flagged(
+    ctx: OpContext, usable: list[FrameAlignment], analysis: FrameAnalysis, reference: str
+) -> list[FrameAlignment]:
+    flags = {q.id: set(q.flags) for q in analysis.frames}
+    kept = [f for f in usable if f.id == reference or not (flags.get(f.id, set()) & _SKIP_FLAGS)]
+    if len(kept) < len(usable):
+        ctx.metric("frames_flagged", len(usable) - len(kept))
+        ctx.log.info("排除模糊 / 拖线帧", frames=len(usable) - len(kept))
+    return kept
+
+
+def _corrections(
+    ctx: OpContext,
+    atlas: SkyAtlas | None,
+    usable: list[FrameAlignment],
+    rejects: Mapping[str, list[RejectBand]],
+    transforms: TransformSet,
+) -> tuple[CorrectionModel | None, dict[str, FrameCorrection]]:
+    """由全序列天空构造各帧的源坐标校正；没有全序列天空时只剔除线段带。"""
+    if atlas is None or not atlas.frames:
+        return None, {f.id: FrameCorrection(rejects=tuple(rejects.get(f.id, ()))) for f in usable}
+    index = atlas.frame_index()
+    vignetting = atlas.vignetting_model()
+    max_gain = 1.0
+    if vignetting is not None:
+        corners = [(0.0, 0.0), (atlas.width - 1.0, atlas.height - 1.0)]
+        max_gain = max(float(vignetting.gain(x, y)) for x, y in corners)
+        max_gain = max(max_gain, float(vignetting.gain(atlas.width - 1.0, 0.0)))
+        max_gain = max(max_gain, float(vignetting.gain(0.0, atlas.height - 1.0)))
+    has_background = any(f.background for f in atlas.frames)
+    static_file = None if atlas.static is None else str(atlas.path(atlas.static))
+    corrected = has_background or vignetting is not None or static_file is not None
+    # 校正后的值可能为负（扣背景）或超过 1（暗角增益），编码区间留足余量
+    encoding = (-0.25, 1.3 * max_gain + 0.3) if corrected else None
+    model = CorrectionModel(
+        order=atlas.order,
+        width=transforms.width,
+        height=transforms.height,
+        vignetting=None
+        if vignetting is None
+        else (vignetting.a, vignetting.b, vignetting.cx, vignetting.cy, vignetting.radius),
+        clear_file=None if atlas.valid is None else str(atlas.path(atlas.valid)),
+        encoding=encoding,
+        static_file=static_file,
+    )
+    missing = 0
+    out: dict[str, FrameCorrection] = {}
+    for f in usable:
+        i = index.get(f.id)
+        if i is None:
+            missing += 1
+        out[f.id] = FrameCorrection(
+            background=None if i is None else atlas.frames[i].background or None,
+            clear_index=i,
+            rejects=tuple(rejects.get(f.id, ())),
+        )
+    if missing:
+        ctx.log.warning("部分帧不在全序列天空中，不扣除背景", frames=missing)
+    ctx.metric("vignetting_max_gain", max_gain)
+    return model, out
+
+
 def ground_shift(
     item: tuple[str, str], *, reference: str, y0: int, y1: int
 ) -> tuple[str, float, float, float]:
@@ -942,15 +1137,44 @@ def ground_band_rows(mask: npt.NDArray[np.float32]) -> tuple[int, int] | None:
 
 _MIN_GROUND_ROWS = 32  # 代理图上可用于估计地景平移的地景行数下限
 _TRACKED_MARGIN = 1 / 300  # 跟踪模式下天空蒙版向天空一侧多收的比例（画宽），吸收地景平移估计的误差
+_SKY_SOURCE_THRESHOLD = 0.95  # 天空堆栈只取蒙版高置信度的天空（与全序列天空一致）
+_SKY_SOURCE_MARGIN = 1 / 1000  # 再向天空一侧内缩的比例（画宽），吸收蒙版边缘的定位误差
 _MIN_TRACK_RESPONSE = 0.2
 
 
-def _tracked_mask(ctx: OpContext, mask: SkyMask) -> Path:
-    """跟踪模式的天空蒙版：向天空一侧收缩一点，地景平移估计有误差时也不让地景混进天空堆栈。"""
+def sky_source_mask(mask: npt.NDArray[np.float32], margin_px: float) -> npt.NDArray[np.uint8]:
+    """天空堆栈的取样蒙版：只取高置信度天空，再向天空一侧内缩 ``margin_px``（蒙版像素）。
+
+    软蒙版的过渡带常压在树梢、细枝上；星空转动时这条带扫过天球，若按 0.5 取样，被照亮的枝叶
+    会混进天空堆栈拖成条纹。天空处在过渡带的位置在别的帧里多半落在开阔天空，覆盖不足时由合成
+    用显示时刻的那一帧补齐。
+
+    Args:
+        mask: ``(h, w)`` float32，1 = 天空。
+        margin_px: 非负，蒙版分辨率的像素数。
+
+    Returns:
+        ``(h, w)`` uint8，255 = 可取样的天空。
+    """
+    strict = (mask >= _SKY_SOURCE_THRESHOLD).astype(np.float32)
+    return np.asarray(erode_sky(strict, margin_px) * 255, dtype=np.uint8)
+
+
+def _source_mask(ctx: OpContext, mask: SkyMask, tracked: bool) -> Path:
+    """写出天空堆栈的取样蒙版。
+
+    固定机位：星空相对相机转动，过渡带会扫过天球，只取高置信度天空（见 :func:`sky_source_mask`）。
+    跟踪拍摄：星空相对相机不动，过渡带不扫过天空；沿用软蒙版并向天空一侧多收一点，地景平移估计
+    有误差时也不让地景混进来（收得太狠会让地平线上方在所有帧里都没有样本）。
+    """
     data = mask.load()
-    shrunk = erode_sky(data, _TRACKED_MARGIN * mask.mask_width)
-    path = ctx.workdir / "_tracked_mask.npy"
-    np.save(path, np.round(shrunk * 255).astype(np.uint8))
+    if tracked:
+        shrunk = erode_sky(data, _TRACKED_MARGIN * mask.mask_width)
+        source = np.round(shrunk * 255).astype(np.uint8)
+    else:
+        source = sky_source_mask(data, _SKY_SOURCE_MARGIN * mask.mask_width)
+    path = ctx.workdir / "_sky_source_mask.npy"
+    np.save(path, source)
     return path
 
 

@@ -20,7 +20,7 @@ import {
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useFrames, useResults } from '@/api/queries';
+import { useFrames, usePanorama, useResults } from '@/api/queries';
 import { withToken } from '@/api/token';
 import { DeepZoomImage, type ViewerApi } from '@/features/viewer/DeepZoomImage';
 import { formatBytes } from '@/lib/format';
@@ -29,6 +29,7 @@ import { useEventStore } from '@/stores/eventStore';
 import { CompareLayer } from './CompareLayer';
 import { MeteorRefinementEditor } from './MeteorRefinementEditor';
 import { HalphaEditor } from './HalphaEditor';
+import { PanoramaEditor } from './PanoramaEditor';
 
 interface ResultViewProps {
   projectId: string;
@@ -41,16 +42,19 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
   const { t } = useTranslation();
   const results = useResults(projectId);
   const frames = useFrames(projectId);
+  const panorama = usePanorama(projectId);
   const apiRef = useRef<ViewerApi | null>(null);
   const [layerName, setLayerName] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
-  const [editing, setEditing] = useState<'meteors' | 'halpha' | null>(null);
+  const [editing, setEditing] = useState<'meteors' | 'halpha' | 'panorama' | null>(null);
   const layers = results.data?.layers ?? [];
   const exportsFresh = results.data?.exports_fresh ?? false;
   const image = layers.find((l) => l.layer === layerName) ?? results.data?.image;
   const exports = (results.data?.exports ?? []).filter((file) => !file.name.startsWith('halpha_'));
   const reference = frames.data?.frames.find((f) => f.id === frames.data?.aligned_reference);
-  const beforeUrl = reference?.view_url ? withToken(reference.view_url) : null;
+  // 前后对比用基准单帧：只有输出为原相机画幅时几何才一致
+  const native = panorama.data?.native ?? true;
+  const beforeUrl = reference?.view_url && native ? withToken(reference.view_url) : null;
 
   const activeJob = useEventStore((s) => s.activeJob);
   const live = useEventStore((s) => (stackStepId ? s.liveStatus[stackStepId] : undefined));
@@ -146,6 +150,11 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
           )}
         </Group>
         <Group gap={4} wrap="nowrap">
+          {image.layer === 'compose' && !editing && (
+            <Button size="compact-xs" variant="light" onClick={() => setEditing('panorama')}>
+              {t('panorama.title')}
+            </Button>
+          )}
           {image.layer === 'compose' && !editing && results.data?.meteors_fresh && (
             <Button size="compact-xs" variant="light" onClick={() => setEditing('meteors')}>
               {t('refine.title')}
@@ -212,7 +221,9 @@ export default function ResultView({ projectId, stackStepId }: ResultViewProps) 
         </Group>
       </Group>
       <div style={{ flex: 1, minHeight: 0 }}>
-        {editing === 'meteors' && image.layer === 'compose' && results.data ? (
+        {editing === 'panorama' ? (
+          <PanoramaEditor projectId={projectId} onClose={() => setEditing(null)} />
+        ) : editing === 'meteors' && image.layer === 'compose' && results.data ? (
           <MeteorRefinementEditor
             projectId={projectId}
             results={results.data}

@@ -823,6 +823,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/inputs/panorama": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Panorama
+         * @description 全景视角设置、时间轴与当前输出尺寸。
+         */
+        get: operations["getPanorama"];
+        /**
+         * Set Panorama
+         * @description 保存全景视角；之后从「全景视角」步骤起重算（天空从原片重新堆栈到新视角）。
+         */
+        put: operations["setPanorama"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/panorama-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Panorama
+         * @description 按未保存的设置即时渲染整个画布（代理分辨率，不排队、不保存）。
+         */
+        post: operations["previewPanorama"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/inputs/halpha": {
         parameters: {
             query?: never;
@@ -1837,6 +1881,190 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** PanoramaFrame */
+        PanoramaFrame: {
+            /** Time S */
+            time_s: number;
+            /** Cloud Fraction */
+            cloud_fraction: number;
+        };
+        /** PanoramaInfo */
+        PanoramaInfo: {
+            settings: components["schemas"]["PanoramaSettings"];
+            /**
+             * Ready
+             * @description 全序列天空已就绪，可以即时预览
+             */
+            ready: boolean;
+            /**
+             * Supported
+             * @description 对齐为三维旋转模型，支持全景；否则只能原相机画幅
+             * @default true
+             */
+            supported?: boolean;
+            /**
+             * Tracked
+             * @description 赤道仪跟踪项目：固定为原相机画幅
+             * @default false
+             */
+            tracked?: boolean;
+            timeline?: components["schemas"]["PanoramaTimeline"] | null;
+            /**
+             * Width
+             * @description 当前设置下的输出宽度（全分辨率）
+             */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
+            /** Native */
+            native?: boolean | null;
+        };
+        /** PanoramaPreview */
+        PanoramaPreview: {
+            /**
+             * Image
+             * @description 整个画布的 JPEG（data URL）
+             */
+            image: string;
+            /**
+             * Canvas
+             * @description 画布在投影平面中的范围 (x0, y0, x1, y1)
+             */
+            canvas: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /**
+             * Crop
+             * @description 当前设置的输出范围（投影平面）
+             */
+            crop: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /**
+             * Camera
+             * @description 原相机画幅在投影平面中的范围
+             */
+            camera?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Width
+             * @description 输出宽度（全分辨率像素）
+             */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Scale Limited
+             * @default false
+             */
+            scale_limited?: boolean;
+            /**
+             * Native
+             * @default false
+             */
+            native?: boolean;
+            /** Time S */
+            time_s: number;
+        };
+        /**
+         * PanoramaSettings
+         * @description 全景视角（algorithms.md §12.6）：投影、显示时刻、朝向、比例与裁切，以及是否贴回地景。
+         *
+         *     ``projection = camera`` + ``frame = camera`` + 其余为默认值时，与原相机画面完全一致
+         *     （旧的「基准帧画幅」结果）。
+         */
+        PanoramaSettings: {
+            /**
+             * Projection
+             * @description 输出投影；camera 为原镜头成像方式（含畸变）
+             * @default stereographic
+             * @enum {string}
+             */
+            projection?: "camera" | "rectilinear" | "equirectangular" | "cylindrical" | "mercator" | "stereographic" | "fisheye";
+            /**
+             * Time S
+             * @description 显示时刻（拍摄时间的 Unix 秒）；None 表示基准帧拍摄时刻
+             */
+            time_s?: number | null;
+            /**
+             * Yaw Deg
+             * @description 视角中心向右转的角度
+             * @default 0
+             */
+            yaw_deg?: number;
+            /**
+             * Pitch Deg
+             * @description 视角中心向上抬的角度
+             * @default 0
+             */
+            pitch_deg?: number;
+            /**
+             * Roll Deg
+             * @description 画面旋转（校平地平线）
+             * @default 0
+             */
+            roll_deg?: number;
+            /**
+             * Scale
+             * @description 中心比例：输出焦距 / 相机焦距
+             * @default 1
+             */
+            scale?: number;
+            /**
+             * Frame
+             * @description auto：全部覆盖范围；camera：原相机画幅；custom：按 crop 裁切
+             * @default auto
+             * @enum {string}
+             */
+            frame?: "auto" | "camera" | "custom";
+            /**
+             * Crop
+             * @description frame = custom 时投影平面中的裁切框 (x0, y0, x1, y1)，单位同投影平面
+             */
+            crop?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Ground
+             * @description 是否贴回地景；关闭时只输出天空（地景处透明）
+             * @default true
+             */
+            ground?: boolean;
+        };
+        /**
+         * PanoramaTimeline
+         * @description 时间轴：拍摄起止、基准时刻与逐帧云量（Unix 秒）。
+         */
+        PanoramaTimeline: {
+            /** Start S */
+            start_s: number;
+            /** End S */
+            end_s: number;
+            /** Anchor S */
+            anchor_s: number;
+            /**
+             * Exif Time
+             * @description 帧时间来自 EXIF；否则为序号（时间轴只表示先后）
+             */
+            exif_time: boolean;
+            /** Rotation Deg Per Hour */
+            rotation_deg_per_hour: number;
+            /** Frames */
+            frames?: components["schemas"]["PanoramaFrame"][];
+        };
         /**
          * PresetExport
          * @description 导出文件的格式（JSON）。
@@ -2549,7 +2777,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "halpha" | "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "meteor_refinement" | "calibration" | "ground_frames" | "template";
+            kind: "halpha" | "sources" | "selection" | "mask_strokes" | "gradient_exclusions" | "preset" | "review" | "meteor_review" | "meteor_refinement" | "calibration" | "ground_frames" | "template" | "panorama";
             /** Summary */
             summary?: {
                 [key: string]: unknown;
@@ -5405,6 +5633,188 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": unknown;
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getPanorama: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setPanorama: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanoramaSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaInfo"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    previewPanorama: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanoramaSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaPreview"];
                 };
             };
             /** @description 请求不合法 */

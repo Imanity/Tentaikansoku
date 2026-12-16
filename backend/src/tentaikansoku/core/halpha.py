@@ -106,7 +106,12 @@ def fit_sky(xy: F64, sky: F64, camera: CameraModel) -> SkyFit:
 
 def galactic_pixels(camera: CameraModel, rotation: F64, xy: F64) -> F64:
     """像素 ``(N, 2)`` → 银河经纬度 ``(N, 2)``（度，l∈[-180,180]）。"""
-    gal = camera.pixel_to_ray(xy[:, 0], xy[:, 1]) @ rotation @ _EQ_GAL.T
+    return galactic_rays(camera.pixel_to_ray(xy[:, 0], xy[:, 1]), rotation)
+
+
+def galactic_rays(rays: F64, rotation: F64) -> F64:
+    """基准相机坐标的单位射线 ``(N, 3)`` → 银河经纬度 ``(N, 2)``（度）；无效射线为 NaN。"""
+    gal = rays @ rotation @ _EQ_GAL.T
     return np.column_stack(
         (
             np.rad2deg(np.arctan2(gal[:, 1], gal[:, 0])),

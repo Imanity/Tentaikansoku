@@ -1,5 +1,11 @@
 // TanStack Query 封装：组件只通过这些 hooks 访问后端。
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { useEventStore } from '@/stores/eventStore';
 
@@ -20,6 +26,7 @@ import type {
   MeteorList,
   MeteorRefinementInfo,
   MeteorReviewInfo,
+  PanoramaSettings,
   PresetExport,
   ProjectSummary,
   ReviewPolicy,
@@ -51,6 +58,9 @@ export const queryKeys = {
   meteorRefinement: (projectId: string) => ['meteorRefinement', projectId] as const,
   presets: ['presets'] as const,
   allStepParams: (projectId: string) => ['stepParams', projectId] as const,
+  panorama: (projectId: string) => ['panorama', projectId] as const,
+  panoramaPreview: (projectId: string, settings: string) =>
+    ['panoramaPreview', projectId, settings] as const,
 };
 
 // ---------------------------------------------------------------- 查询
@@ -774,6 +784,84 @@ export function applySelection(list: FrameList, selection: FrameSelectionInfo): 
     selection,
     frames: list.frames.map((f) => ({ ...f, excluded: excluded.has(f.id) })),
   };
+}
+
+type Quad = [number, number, number, number];
+
+function asQuad(value: readonly number[] | null | undefined): Quad | null {
+  return value ? [value[0] ?? 0, value[1] ?? 0, value[2] ?? 0, value[3] ?? 0] : null;
+}
+
+/** 响应里的裁切框类型被放宽为 number[]，这里还原为四元组。 */
+export function asPanoramaInfo<T extends { settings: { crop?: readonly number[] | null } }>(
+  info: T,
+): Omit<T, 'settings'> & { settings: PanoramaSettings } {
+  return { ...info, settings: { ...info.settings, crop: asQuad(info.settings.crop) } };
+}
+
+/** 全景视角设置、时间轴与当前输出尺寸（项目输入 project.panorama）。 */
+export function usePanorama(projectId: string) {
+  return useQuery({
+    queryKey: queryKeys.panorama(projectId),
+    queryFn: async () =>
+      asPanoramaInfo(
+        await unwrap(
+          api.GET('/api/projects/{project_id}/inputs/panorama', {
+            params: { path: { project_id: projectId } },
+          }),
+        ),
+      ),
+  });
+}
+
+export function useSetPanorama(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: PanoramaSettings) =>
+      asPanoramaInfo(
+        await unwrap(
+          api.PUT('/api/projects/{project_id}/inputs/panorama', {
+            params: { path: { project_id: projectId } },
+            body,
+          }),
+        ),
+      ),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.panorama(projectId), data);
+      void qc.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.results(projectId) });
+    },
+  });
+}
+
+/** 按未保存的设置即时渲染整个全景画布（代理分辨率，不排队、不保存）。 */
+export function usePanoramaPreview(
+  projectId: string,
+  settings: PanoramaSettings | null,
+  enabled = true,
+) {
+  const key = JSON.stringify(settings);
+  return useQuery({
+    queryKey: queryKeys.panoramaPreview(projectId, key),
+    queryFn: async () => {
+      const data = await unwrap(
+        api.POST('/api/projects/{project_id}/panorama-preview', {
+          params: { path: { project_id: projectId } },
+          body: settings ?? {},
+        }),
+      );
+      return {
+        ...data,
+        canvas: asQuad(data.canvas) ?? ([0, 0, 1, 1] as Quad),
+        crop: asQuad(data.crop) ?? ([0, 0, 1, 1] as Quad),
+        camera: asQuad(data.camera),
+      };
+    },
+    enabled: enabled && settings !== null,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 export function useHalpha(projectId: string) {

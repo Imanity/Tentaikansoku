@@ -12,8 +12,9 @@ from tentaikansoku.core.background import BackgroundModel, BackgroundSamples
 from tentaikansoku.pipeline.alignment import TransformSpec
 from tentaikansoku.pipeline.artifacts import ImageLayer
 from tentaikansoku.pipeline.context import StepContext
+from tentaikansoku.pipeline.operators.compose import coverage_fade
 from tentaikansoku.pipeline.operators.gradient import GradientParams, GradientRemoveOperator
-from tentaikansoku.pipeline.operators.meteor_extract import _save_patch, paste_frame
+from tentaikansoku.pipeline.operators.meteor_extract import Geometry, _save_patch, paste_frame
 from tentaikansoku.pipeline.segmentation import SkyMask
 
 from .helpers import RecordingObserver
@@ -60,6 +61,79 @@ def test_gradient_preserves_dark_mountain_to_the_boundary(tmp_path: Path, mode: 
     result = np.load(work / "result.npy")
     assert np.max(np.abs(result[~sky] - image[~sky])) < 1e-7
     assert np.std(result[sky]) < 0.15 * np.std(image[sky])
+
+
+def _context(tmp_path: Path) -> StepContext:
+    work = tmp_path / "work"
+    work.mkdir()
+    return StepContext(
+        job_id="test",
+        step_id="gradient",
+        cache_key="test",
+        scale="full",
+        workdir=work,
+        previews_dir=tmp_path / "previews",
+        observer=RecordingObserver(),
+        cancel_event=threading.Event(),
+        pool=None,
+    )
+
+
+def test_coverage_fade_is_smooth_and_saturates() -> None:
+    cov = np.array([0.0, 10.0, 20.0, 30.0, 40.0, 80.0], dtype=np.float32)
+    fade = coverage_fade(cov, 40.0)
+    assert fade[0] == 0.0
+    assert fade[-2] == pytest.approx(1.0)
+    assert fade[-1] == pytest.approx(1.0)
+    assert fade[2] == pytest.approx(0.5)
+    assert np.all(np.diff(fade) >= 0)
+
+
+@pytest.mark.parametrize("with_alpha", [True, False])
+def test_gradient_keeps_transparent_panorama_edges_premultiplied(
+    tmp_path: Path, with_alpha: bool
+) -> None:
+    """全景渐隐 / 无数据处是按透明度预乘的暗值：不取样，校正量同样预乘，透明处保持为 0。"""
+    h, w = 200, 360
+    y, x = np.mgrid[:h, :w].astype(np.float32)
+    t = np.clip((300.0 - x) / 60.0, 0.0, 1.0)
+    alpha = (t * t * (3.0 - 2.0 * t)).astype(np.float32)
+    sky = y < 160
+    clean = 0.04 + 0.06 * x / w + 0.03 * y / h
+    image = np.repeat((clean * alpha)[..., None], 3, axis=2).astype(np.float32)
+    image[~sky] = 0.012
+    alpha[~sky] = 1.0
+    np.save(tmp_path / "image.npy", image)
+    np.save(tmp_path / "mask.npy", sky.astype(np.uint8) * 255)
+    np.save(tmp_path / "alpha.npy", alpha)
+    ctx = _context(tmp_path)
+    inputs = {
+        "image": ImageLayer(file="image.npy", width=w, height=h, channels=3).bind(tmp_path),
+        "mask": SkyMask(
+            file="mask.npy",
+            width=w,
+            height=h,
+            mask_width=w,
+            mask_height=h,
+            has_ground=True,
+            confidence=1.0,
+        ).bind(tmp_path),
+    }
+    if with_alpha:
+        inputs["alpha"] = ImageLayer(file="alpha.npy", width=w, height=h, channels=1).bind(tmp_path)
+    GradientRemoveOperator().run(ctx, inputs, GradientParams(mode="subtract"))
+    result = np.load(ctx.workdir / "result.npy").mean(axis=2)
+    empty = sky & (alpha == 0.0)
+    opaque = sky & (alpha >= 0.999) & (y < 140)
+    if not with_alpha:
+        # 旧行为：无数据处被当作天空取样、整份扣除，透明处不再为 0
+        assert np.abs(result[empty]).max() > 0.005
+        return
+    assert np.abs(result[empty]).max() < 1e-7
+    level = float(np.median(result[opaque]))
+    assert np.std(result[opaque]) < 0.05 * level
+    fading = sky & (alpha > 0.05) & (alpha < 0.95) & (y < 140)
+    np.testing.assert_allclose(result[fading], alpha[fading] * level, atol=0.05 * level)
 
 
 @pytest.mark.parametrize("mode", ["subtract", "divide"])
@@ -183,7 +257,9 @@ def test_paste_uses_adjacent_sky_for_a_diffuse_glow(
         )
         for name, (dx, dy) in shifts.items()
     }
-    seg = (58.0, 55.0, 198.0, 55.0) if placement == "stars" else (50.0, 52.0, 190.0, 52.0)
+    seg = (50.0, 52.0, 190.0, 52.0)  # 流星所在帧（current）的像素坐标
+    # 星空对齐时输出为基准坐标：current 帧 + (8, 3)
+    out = (58.0, 55.0, 198.0, 55.0) if placement == "stars" else seg
     patches = paste_frame(
         (
             "current",
@@ -192,7 +268,7 @@ def test_paste_uses_adjacent_sky_for_a_diffuse_glow(
             [("before", specs["before"]), ("after", specs["after"])],
             [("meteor", *seg, 20.0)],
         ),
-        camera=None,
+        geometry=Geometry(None, None, placement),  # type: ignore[arg-type]
         mask_path=str(tmp_path / "mask.npy"),
         width=w,
         height=h,
@@ -201,11 +277,10 @@ def test_paste_uses_adjacent_sky_for_a_diffuse_glow(
         calibration=None,
         feather=2.0,
         out_dir=str(tmp_path),
-        placement=placement,
     )
     data = np.load(tmp_path / patches[0].file)
     assert abs(data.sum() / (line.sum() * 3) - 1) < 0.05
     py, px = np.mgrid[: data.shape[0], : data.shape[1]]
     lum = data.mean(axis=2)
-    assert abs(float((px * lum).sum() / lum.sum()) + patches[0].x - (seg[0] + seg[2]) / 2) < 0.25
-    assert abs(float((py * lum).sum() / lum.sum()) + patches[0].y - seg[1]) < 0.25
+    assert abs(float((px * lum).sum() / lum.sum()) + patches[0].x - (out[0] + out[2]) / 2) < 0.25
+    assert abs(float((py * lum).sum() / lum.sum()) + patches[0].y - out[1]) < 0.25

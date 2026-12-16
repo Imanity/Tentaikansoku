@@ -138,6 +138,8 @@ class HalphaService:
                 ("image", "star_reduce", "image"),
                 ("protection", "gradient_remove", "image"),
                 ("mask", "segment", "mask"),
+                ("view_mask", "panorama_view", "mask"),
+                ("view", "panorama_view", "view"),
                 ("analysis", "analyze", "analysis"),
                 ("transforms", "align", "transforms"),
             ]
@@ -186,6 +188,7 @@ class HalphaService:
                         inputs={
                             "solution": "ha_draft_solve.solution",
                             "survey": "project.halpha_survey",
+                            "view": "ha_draft_source.view",
                         },
                     ),
                     StepSpec(
@@ -193,7 +196,7 @@ class HalphaService:
                         operator="halpha_layer",
                         inputs={
                             "image": "ha_draft_source.protection",
-                            "mask": "ha_draft_source.mask",
+                            "mask": "ha_draft_source.view_mask",
                             "projection": "ha_draft_project.projection",
                             "solution": "ha_draft_solve.solution",
                             "regions": "project.halpha_regions",

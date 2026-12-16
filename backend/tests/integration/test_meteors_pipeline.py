@@ -27,7 +27,7 @@ from tentaikansoku.testing.synthetic import (
     transient_layer,
 )
 
-from .api_helpers import create_project, run_and_wait, wait_job
+from .api_helpers import create_project, run_and_wait, view_points, wait_job
 
 # 与真实代理图（长边约 2000 像素）接近的尺度：JPEG 半尺寸解码后代理图为 640 × 420
 SPEC = SkySpec(
@@ -84,11 +84,9 @@ def _near(c: dict[str, Any], seg: np.ndarray) -> bool:
     return perp < 12 and -20 < along < length + 20
 
 
-def _line_mean(image: np.ndarray, seg: np.ndarray) -> float:
-    x0, y0, x1, y1 = seg
-    s = np.linspace(0.2, 0.8, 40)
-    xs = np.round(x0 + (x1 - x0) * s).astype(int)
-    ys = np.round(y0 + (y1 - y0) * s).astype(int)
+def _line_mean(image: np.ndarray, points: np.ndarray) -> float:
+    xs = np.round(points[0]).astype(int)
+    ys = np.round(points[1]).astype(int)
     return float(np.asarray(image[ys, xs], dtype=np.float32).mean())
 
 
@@ -181,6 +179,10 @@ def test_meteors_are_rejected_from_stack_and_pasted(
     assert rejected_segments
     assert rejected_segments[-1] >= len(meteor_segments) + 1
     steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    # 流星按星空对齐贴到全景：基准帧坐标的位置逐点换算到输出视角
+    meteor_segments = [
+        (view_points(root, steps["view"]["cache_key"], seg), hit) for seg, hit in meteor_segments
+    ]
     sky = _image(root, steps["stack"]["cache_key"])
     final = _image(root, steps["paste"]["cache_key"])
     composed = _image(root, steps["compose"]["cache_key"])

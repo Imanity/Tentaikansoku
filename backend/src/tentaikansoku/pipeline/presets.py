@@ -69,14 +69,13 @@ METEOR_NIGHT = Preset(
     template="fixed",
     title="整夜流星合成",
     description="固定机位整夜（数小时）连续拍摄的流星合成：全部帧按拍摄时间预测对齐，流星在各帧中识别；"
-    "天空与地景只用基准帧前后 30 分钟的帧堆栈（星空转动大，光害会被抹开）；流星按地景对齐贴回，"
-    "整夜的流星都留在画面内。",
+    "天空用全部帧合成全景（逐帧扣除随星空移动的光害、剔除云），地景只用基准帧前后 30 分钟的帧；"
+    "流星按星空对齐贴回全景，同一辐射点的流星汇聚。",
     params={
         "align": {"model": "auto", "fit_distortion": True, "long_range": True},
         "meteors": {"sensitivity": 3.5, "accept_confidence": 0.6},
-        "stack": {"window_minutes": 60},
         "ground": {"window_minutes": 60},
-        "extract": {"auto_accept": True, "placement": "ground"},
+        "extract": {"auto_accept": True},
         "export": {"meteor_layer": True},
     },
     auto=False,

@@ -25,6 +25,7 @@
 | [0019](0019-optional-apple-metal.md) | Apple Silicon 的可选 Metal 统计后端与 CUDA 隔离 | 已采纳 | 2026-12-05 |
 | [0020](0020-external-halpha-prototype.md) | 外部 Hα 的离线天球投影与隔离原型 | 已采纳（研究原型） | 2026-12-05 |
 | [0021](0021-optional-halpha-result-layer.md) | 按需启用的 Hα 结果图层与共享增强缓存 | 已采纳 | 2026-12-05 |
+| [0022](0022-whole-sequence-sky-panorama.md) | 固定机位全量天空全景：先选视角、再从原片重新堆栈 | 已采纳（首版） | 2026-12-16 |
 
 状态取值：提议 · 已采纳 · 已废弃 · 被 NNNN 取代。
 

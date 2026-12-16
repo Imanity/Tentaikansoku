@@ -1,6 +1,53 @@
 import type { Messages } from './zh-CN';
 
 const en: Messages = {
+  panorama: {
+    title: 'Panorama view',
+    hint: 'The sky from every frame is star-aligned into a panorama. Choose a projection, drag the timeline to view the sky at any moment, level and crop, then apply.',
+    notReady: 'Run up to the whole-sequence sky step to preview the panorama here.',
+    unsupported: 'Alignment is not a 3D rotation model; only the camera frame is available.',
+    tracked: 'Tracked projects always output the camera frame.',
+    projection: 'Projection',
+    projections: {
+      stereographic: 'Stereographic (conformal, wide angle)',
+      equirectangular: 'Equirectangular',
+      cylindrical: 'Cylindrical',
+      mercator: 'Mercator',
+      rectilinear: 'Rectilinear (pinhole)',
+      fisheye: 'Equidistant fisheye',
+      camera: 'Original lens',
+    },
+    time: 'Display time',
+    anchor: 'reference',
+    resetTime: 'Back to reference time',
+    rotation:
+      'The sky turns about {{rate}}° per hour; the foreground stays fixed while the sky rotates.',
+    yaw: 'Yaw',
+    pitch: 'Pitch',
+    roll: 'Roll / level',
+    scale: 'Center scale',
+    scaleHint:
+      'At 1× the image center matches the original pixels; wide-angle edges are compressed in stereographic and similar projections (about 1.8× downsampling at the edge of a 14 mm frame). Use 1.2–1.3× to keep edge detail; output size and stacking time grow accordingly.',
+    frame: 'Output area',
+    frames: {
+      auto: 'All coverage',
+      camera: 'Camera frame',
+      custom: 'Custom crop',
+    },
+    cropHint: 'Drag on the preview to crop. Yellow: output area; dashed: original camera frame.',
+    ground: 'Paste foreground back',
+    groundHint:
+      'When off, only the sky is output and the foreground is transparent (TIFF / PNG with alpha). To blend trees or other complex foregrounds yourself, enable "Ground layer" in the export step.',
+    cameraFrame: 'Restore camera frame',
+    size: 'Output {{width}} × {{height}}',
+    limited: 'scaled down to the pixel limit',
+    preview: 'Panorama preview (proxy)',
+    applyHint:
+      'Applying reruns from the panorama view step: the sky is re-stacked from RAW into the new view; meteors and Hα follow it.',
+    applyGroundHint:
+      'Only “paste ground” changed: applying just recomposes; the sky stack is reused from cache.',
+    apply: 'Apply and recompose',
+  },
   halpha: {
     back: 'Back to settings',
     close: 'Back to result',
@@ -451,6 +498,7 @@ const en: Messages = {
       png16: 'PNG 16-bit',
       jpeg: 'JPEG',
       layer_tiff16: 'Meteor layer',
+      ground_tiff16: 'Ground layer',
     },
   },
   panel: {
@@ -498,6 +546,9 @@ const en: Messages = {
     error: 'Error',
   },
   errors: {
+    panorama_not_ready:
+      'The whole-sequence sky is not ready; run up to the whole-sequence sky step first',
+    panorama_invalid: 'Invalid panorama settings: the projection cannot see the camera frame',
     halpha_unavailable: 'This template does not support external Hα',
     halpha_dependencies: 'Install the optional halpha components first',
     halpha_source: 'Select a directory containing the three supported CAR Hα FITS files',

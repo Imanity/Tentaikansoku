@@ -84,6 +84,7 @@ UserInputKind = Literal[
     "calibration",
     "ground_frames",
     "template",
+    "panorama",
 ]
 
 

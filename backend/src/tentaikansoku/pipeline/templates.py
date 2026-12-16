@@ -8,7 +8,8 @@ FIXED = PipelineTemplate(
     id="fixed",
     title="固定机位",
     description="三脚架固定拍摄的星空风光序列：导入、质量分析、天地分离、星点对齐、流星识别、"
-    "天空与地景分别堆栈、合成、去除背景梯度、缩星、流星贴回与导出。",
+    "全序列天空（逐帧背景与云）、全量天空按所选视角堆栈成全景、地景堆栈、合成、去除背景梯度、"
+    "缩星、流星贴回与导出。",
     steps=[
         StepSpec(id="ingest", operator="ingest", inputs={"sources": "project.sources"}),
         StepSpec(
@@ -64,6 +65,26 @@ FIXED = PipelineTemplate(
             },
         ),
         StepSpec(
+            id="atlas",
+            operator="sky_atlas",
+            inputs={
+                "frames": "ingest.frames",
+                "proxies": "decode.proxies",
+                "transforms": "align.transforms",
+                "mask": "segment.mask",
+            },
+        ),
+        StepSpec(
+            id="view",
+            operator="panorama_view",
+            inputs={
+                "transforms": "align.transforms",
+                "atlas": "atlas.atlas",
+                "mask": "segment.mask",
+                "panorama": "project.panorama",
+            },
+        ),
+        StepSpec(
             id="stack",
             operator="stack_sky",
             inputs={
@@ -73,6 +94,8 @@ FIXED = PipelineTemplate(
                 "mask": "segment.mask",
                 "meteors": "meteors.candidates",
                 "analysis": "analyze.analysis",
+                "atlas": "atlas.atlas",
+                "view": "view.view",
             },
         ),
         StepSpec(
@@ -94,10 +117,13 @@ FIXED = PipelineTemplate(
                 "sky": "stack.image",
                 "sky_coverage": "stack.coverage",
                 "ground": "ground.image",
-                "mask": "segment.mask",
+                "mask": "view.mask",
                 "transforms": "align.transforms",
                 "frames": "ingest.frames",
                 "proxies": "decode.proxies",
+                "view": "view.view",
+                "atlas": "atlas.atlas",
+                "output": "project.panorama_output",
             },
         ),
         StepSpec(
@@ -105,20 +131,23 @@ FIXED = PipelineTemplate(
             operator="gradient_remove",
             inputs={
                 "image": "compose.image",
-                "mask": "segment.mask",
+                "mask": "view.mask",
                 "exclusions": "project.gradient_exclusions",
+                "alpha": "compose.alpha",
             },
         ),
         StepSpec(
             id="stars",
             operator="star_reduce",
-            inputs={"image": "gradient.image", "mask": "segment.mask"},
+            inputs={"image": "gradient.image", "mask": "view.mask"},
         ),
         StepSpec(
             id="extract",
             operator="meteor_extract",
             inputs={
-                "mask": "segment.mask",
+                "mask": "view.mask",
+                "source_mask": "segment.mask",
+                "view": "view.view",
                 "transforms": "align.transforms",
                 "frames": "ingest.frames",
                 "proxies": "decode.proxies",
@@ -138,20 +167,31 @@ FIXED = PipelineTemplate(
         StepSpec(
             id="export",
             operator="export",
-            inputs={"image": "paste.image", "meteors": "paste.layer"},
+            inputs={
+                "image": "paste.image",
+                "meteors": "paste.layer",
+                "alpha": "compose.alpha",
+                "ground": "compose.ground_layer",
+            },
         ),
     ],
 )
 
 
 def _tracking_steps() -> list[StepSpec]:
-    """跟踪模板：步骤与固定机位相同，地景帧另外接到天地分离、天空堆栈与合成。"""
-    extra = {"segment", "stack", "compose"}
+    """跟踪模板：步骤与固定机位相同，地景帧另外接到天地分离、天空堆栈与合成。
+
+    跟踪拍摄时地景在各帧中移动，按静止相机建立的全序列天空（逐帧背景、云、暗角）与帧坐标的
+    天空蒙版都不适用：天空堆栈与合成不接全序列天空，流星提取不接帧坐标蒙版，输出固定为原相机视角。
+    """
+    extra = {"segment", "stack", "compose", "view"}
+    camera_static = {"stack": "atlas", "compose": "atlas", "extract": "source_mask"}
     steps = []
     for spec in FIXED.steps:
         inputs = dict(spec.inputs)
         if spec.id in extra:
             inputs["ground_frames"] = "project.ground_frames"
+        inputs.pop(camera_static.get(spec.id, ""), None)
         steps.append(StepSpec(id=spec.id, operator=spec.operator, inputs=inputs))
     return steps
 
@@ -200,14 +240,18 @@ def with_halpha(template: PipelineTemplate) -> PipelineTemplate:
         StepSpec(
             id="ha_project",
             operator="halpha_project",
-            inputs={"survey": "project.halpha_survey", "solution": "ha_solve.solution"},
+            inputs={
+                "survey": "project.halpha_survey",
+                "solution": "ha_solve.solution",
+                "view": "view.view",
+            },
         ),
         StepSpec(
             id="ha_layer",
             operator="halpha_layer",
             inputs={
                 "image": "gradient.image",
-                "mask": "segment.mask",
+                "mask": "view.mask",
                 "projection": "ha_project.projection",
                 "solution": "ha_solve.solution",
                 "regions": "project.halpha_regions",

@@ -122,3 +122,21 @@ def test_metal_temporal_median_is_exact_with_partial_rows(neighbors: int) -> Non
     )
     expected = temporal_background(frames, 1)
     np.testing.assert_array_equal(actual, expected)
+
+
+def test_metal_splits_rows_when_block_exceeds_budget() -> None:
+    _require_metal()
+    rng = np.random.default_rng(9)
+    data = rng.normal(0.1, 0.01, (24, 37, 20, 3)).astype(np.float32)
+    data[rng.random(data.shape) < 0.05] = np.nan
+    data[3, 10:12] = 0.9
+    weights = rng.uniform(0.5, 1.5, 24)
+    whole, whole_count = metal.combine_metal(data, "kappa_sigma", weights=weights)
+    row_bytes = data.nbytes // data.shape[1]
+    split, split_count = metal.combine_metal(
+        data, "kappa_sigma", weights=weights, memory_budget=row_bytes * 8 * 5
+    )
+    np.testing.assert_allclose(split, whole, rtol=0, atol=1e-7)
+    np.testing.assert_array_equal(split_count, whole_count)
+    with pytest.raises(AccelerationUnavailableError, match="预算"):
+        metal.combine_metal(data, memory_budget=row_bytes * 8 - 1)

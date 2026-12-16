@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import ssl
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -31,7 +32,11 @@ def test_model_install_checks_hash_and_reuses_only_valid_files(
     )
     calls: list[str] = []
 
-    def download(url: str, timeout: int) -> io.BytesIO:
+    def download(url: str, timeout: int, context: ssl.SSLContext) -> io.BytesIO:
+        # 证书照常校验，信任库里有 certifi 的 CA（macOS 上 python.org 版 Python 没有系统 CA）
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        assert context.check_hostname
+        assert len(context.get_ca_certs()) > 50
         calls.append(url)
         return io.BytesIO(content)
 

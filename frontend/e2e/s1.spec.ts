@@ -83,7 +83,7 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
     ['scenario', 'segment'],
     ['segment', 'align'],
     ['align', 'meteors'],
-    ['meteors', 'stack'],
+    ['meteors', 'atlas'],
   ]) {
     await expect
       .poll(async () => (await steps(request, pid)).find((s) => s.id === step)?.status, {
@@ -228,6 +228,8 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
     'segment',
     'align',
     'meteors',
+    'atlas',
+    'view',
     'stack',
     'ground',
   ];
@@ -243,14 +245,15 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   expect(final.get('export')).toBe('done');
 
   // 天空 / 地景分别配置择优上限，自动保存并只重算堆栈及下游。
-  for (const [step, title, count] of [
-    ['stack', '天空堆栈', 4],
-    ['ground', '地景堆栈', 2],
+  // 天空默认全部帧（0），地景默认择优 1 张（ADR-0022）。
+  for (const [step, title, initial, count] of [
+    ['stack', '天空堆栈', '0', 4],
+    ['ground', '地景堆栈', '1', 2],
   ] as const) {
     await page.getByRole('button', { name: new RegExp(`^${title}`) }).click();
     const limit = page.getByLabel('最多堆栈帧数', { exact: true });
     await expect(limit).toBeVisible();
-    await expect(limit).toHaveValue('1');
+    await expect(limit).toHaveValue(initial);
     await limit.fill(String(count));
     await expect
       .poll(async () => {
@@ -322,7 +325,7 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
   await keep.click();
   const savedBeforePreview = (await (
     await request.get(`/api/projects/${pid}/results`, { headers: HEADERS })
-  ).json()) as { image: { key: string }; exports_fresh: boolean };
+  ).json()) as { image: { key: string; width: number }; exports_fresh: boolean };
   const inputsBeforePreview = await (
     await request.get(`/api/projects/${pid}/inputs/meteor-refinement`, { headers: HEADERS })
   ).json();
@@ -342,7 +345,8 @@ test('S1：手动开始 → 四个审核检查点 → 导出，改合成参数�
         (await previewDialog.locator('img[src*="/before.png"]').boundingBox())?.width ?? 0,
       ),
     )
-    .toBe(640);
+    // 局部区域最长 640 像素，不超过结果宽度（默认全景视角下结果宽度随投影变化）
+    .toBe(Math.min(640, savedBeforePreview.image.width));
   const previewCapture = process.env.TKS_CAPTURE_PREVIEW;
   if (previewCapture) {
     await mkdir(previewCapture, { recursive: true });

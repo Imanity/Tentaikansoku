@@ -26,6 +26,7 @@ from tentaikansoku.pipeline.halpha import SURVEY_FILES, HalphaRegionsInput, Halp
 from tentaikansoku.pipeline.meteors import MeteorRefinementInput, MeteorReviewInput
 from tentaikansoku.pipeline.models import sky_model_input
 from tentaikansoku.pipeline.observer import StepStatus
+from tentaikansoku.pipeline.panorama import PanoramaOutputInput, PanoramaViewInput
 from tentaikansoku.pipeline.presets import (
     DEFAULT_PRESETS,
     PRESETS,
@@ -621,6 +622,11 @@ def project_inputs(
         ),
         "meteor_review": review,
         "meteor_refinement": MeteorRefinementInput(edits=dict(project_file.meteor_refinement)),
+        # 是否贴回地景单独成输入：只让合成及下游失效，不重新堆栈
+        "panorama": PanoramaViewInput(
+            settings=project_file.panorama.model_copy(update={"ground": True})
+        ),
+        "panorama_output": PanoramaOutputInput(ground=project_file.panorama.ground),
     }
 
 

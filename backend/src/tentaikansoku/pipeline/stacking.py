@@ -13,7 +13,7 @@ from pydantic import Field
 
 from tentaikansoku.core.stack.selection import GroundQuality, ground_quality
 from tentaikansoku.pipeline.alignment import FrameAlignment
-from tentaikansoku.pipeline.artifacts import ImageLayer, register_artifact
+from tentaikansoku.pipeline.artifacts import Artifact, ImageLayer, register_artifact
 from tentaikansoku.pipeline.frames import (
     FrameAnalysis,
     FrameInfo,
@@ -31,6 +31,22 @@ class StackCoverage(ImageLayer):
     kind: ClassVar[str] = "stack_coverage"
     frames: list[str] = Field(default_factory=list)
     reference: str
+
+
+@register_artifact
+class ViewGroundLayer(Artifact):
+    """按输出视角重采样的地景层（手动拼地景用）：``(H, W, 4)`` float32 ``.npy``。
+
+    前三个通道是线性 RGB，不乘蒙版（相机画面以外、地景堆栈未保存的地景顶部以上为 0）；
+    第 4 通道是合成时地景的权重 ``(1 − m) · 画面内``。因此「只输出天空」的结果加上
+    ``RGB · A`` 就是贴回地景的结果。
+    ``file`` 为 None 表示没有地景（原相机视角且蒙版全是天空）。
+    """
+
+    kind: ClassVar[str] = "view_ground_layer"
+    file: str | None = None
+    width: int = 0
+    height: int = 0
 
 
 def _distances(frames: Sequence[FrameInfo], reference: str) -> dict[str, float]:

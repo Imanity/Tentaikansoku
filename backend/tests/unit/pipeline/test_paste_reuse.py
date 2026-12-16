@@ -16,6 +16,7 @@ from tentaikansoku.pipeline.alignment import TransformSpec
 from tentaikansoku.pipeline.context import StepContext
 from tentaikansoku.pipeline.operator import Cancelled
 from tentaikansoku.pipeline.operators.meteor_extract import (
+    Geometry,
     PasteItem,
     Placement,
     _temporal_samples,
@@ -126,7 +127,6 @@ def test_reuse_preserves_patch_values_and_order(
     mask[40:] = 0
     np.save(tmp_path / "mask.npy", mask)
     options = {
-        "camera": None,
         "mask_path": str(tmp_path / "mask.npy"),
         "width": 160,
         "height": 96,
@@ -141,13 +141,12 @@ def test_reuse_preserves_patch_values_and_order(
         items = [(i[0], i[1], i[2], [], i[4]) for i in items]
     baseline = tmp_path / "old"
     baseline.mkdir()
-    expected = [
-        paste_frame(i, out_dir=str(baseline), placement=placement, **options) for i in items
-    ]
+    geometry = Geometry(None, None, placement)
+    expected = [paste_frame(i, out_dir=str(baseline), geometry=geometry, **options) for i in items]
     assert sum(calls.values()) == (8 if neighbors else 2)
     calls.clear()
     ctx = _context(tmp_path / "new")
-    actual = extract_patches(ctx, items, placement, out_dir=str(ctx.workdir), **options)
+    actual = extract_patches(ctx, items, geometry, out_dir=str(ctx.workdir), **options)
     assert actual == expected
     assert len(calls) == (4 if neighbors else 2)
     assert all(n == 1 for n in calls.values())
@@ -177,9 +176,8 @@ def test_reuse_cleans_samples_on_failure(
         extract_patches(
             ctx,
             _items(),
-            "stars",
+            Geometry(None, None, "stars"),
             out_dir=str(ctx.workdir),
-            camera=None,
             mask_path="unused",
             width=160,
             height=96,

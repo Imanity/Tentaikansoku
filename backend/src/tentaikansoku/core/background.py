@@ -391,3 +391,112 @@ def boundary_sky_weight(
     result = sky_mask.copy()
     result[active] = bounded * confidence + fallback * (1 - confidence)
     return result
+
+
+_SEE_THROUGH_DEAD = 0.1  # 不低于预期天空亮度这一比例时按纯天空处理（模型误差、暗星云）
+_SEE_THROUGH_CORE = 0.025  # 天空一侧完全按可见比例的距离（长边比例）
+_SEE_THROUGH_BAND = 0.05  # 渐隐到不限制的距离（长边比例）
+_SEE_THROUGH_REACH = 0.02  # 邻近地景亮度、稀疏纯天空亮度的平均半径（长边比例）
+_OCCLUDER_SHARE = 0.5  # 遮挡物亮度取邻近地景平均亮度的比例（地景平均里也混着透出的天光）
+_LEVEL_SIGMA = 2.0  # 纯天空平滑亮度的高斯半径（工作分辨率像素）
+
+
+def _smoothstep(x: npt.ArrayLike) -> Float32Array:
+    v = np.clip(np.asarray(x, dtype=np.float32), 0.0, 1.0)
+    return np.asarray(v * v * (3.0 - 2.0 * v), dtype=np.float32)
+
+
+def _masked_level(
+    image: Float32Array, region: npt.NDArray[np.bool_], sigma: float
+) -> tuple[Float32Array, Float32Array]:
+    """只用 ``region`` 内像素的归一化高斯平均：``(平均值 (h, w, C), 支持度 (h, w))``。"""
+    weight = region.astype(np.float32)
+    support = np.asarray(cv2.GaussianBlur(weight, (0, 0), sigma), dtype=np.float32)
+    total = cv2.GaussianBlur(image * weight[..., None], (0, 0), sigma)
+    return np.asarray(total / np.maximum(support, 1e-6)[..., None], dtype=np.float32), support
+
+
+def sky_transmission(image: Float32Array, background: Float32Array) -> Float32Array:
+    """透光率：像素沿预期天空颜色方向的投影 ``Σ c·b / Σ b²``（遮挡物按不发光处理）。
+
+    Args:
+        image: ``(..., 3)`` float32 linear。
+        background: 同形状，预期的纯天空背景（背景模型）。
+
+    Returns:
+        ``(...)`` float32；纯天空约为 1，被枝叶遮去一半的天空约为 0.5，比天空亮的地景大于 1。
+    """
+    energy = np.sum(background * background, axis=-1)
+    value = np.sum(image * background, axis=-1) / np.maximum(energy, 1e-12)
+    return np.asarray(np.where(energy > 0, value, 1.0), dtype=np.float32)
+
+
+def see_through_scale(
+    image: Float32Array,
+    sky_mask: Float32Array,
+    background: Float32Array,
+    target: Float32Array,
+) -> Float32Array:
+    """地景附近天空权重的系数：被细枝遮暗的“天空”只扣除可见的那部分背景（algorithms.md §9.1）。
+
+    蒙版分辨率有限，镂空树冠外缘、缝隙里的细枝常被判为天空。强梯度下按蒙版整份减背景，
+    这些被遮暗的像素会被压得比目标天空暗很多，甚至变成负值（黑块、暗斑）。
+
+    只用纯天空像素求平滑亮度（纯天空稀疏处用更大范围），以邻近地景亮度的一部分
+    （``_OCCLUDER_SHARE``）作遮挡物，按 ``(天空亮度 − 遮挡物) / (背景模型 − 遮挡物)`` 得可见
+    天空比例 ``T``；邻近地景比这片天空还亮（雪地等，不是遮挡物）时遮挡物按不发光处理。
+    距地景 ``_SEE_THROUGH_CORE`` 以内天空权重乘以 ``T / (1 − _SEE_THROUGH_DEAD)``（不超过 1），
+    到 ``_SEE_THROUGH_BAND`` 渐隐。被遮暗的天空校正后落在遮挡物与目标天空之间；
+    地平线附近背景模型偏高（多项式外推）时也少扣一些，不再压出暗带。
+
+    只在减背景（背景亮于目标）处生效。
+
+    Args:
+        image: (h, w, 3) float32 linear，工作分辨率合成图。
+        sky_mask: (h, w) float32，1 为天空。
+        background: (h, w, 3) float32，背景模型。
+        target: (3,) float32，校正目标背景。
+
+    Returns:
+        (h, w) float32，0–1；1 为不限制。
+    """
+    if image.ndim != 3 or image.shape != background.shape or sky_mask.shape != image.shape[:2]:
+        raise InvalidInputError("透光估计需要同尺寸 RGB 图像、背景模型与二维天空蒙版")
+    length = float(max(sky_mask.shape))
+    darkening = np.sum(background, axis=2) > float(np.sum(target))
+    sky = (sky_mask >= 0.5).astype(np.uint8)
+    to_ground = cv2.distanceTransform(sky, cv2.DIST_L2, 5)
+    reach = max(2.0, _SEE_THROUGH_REACH * length)
+
+    # 全景视角外没有数据（全 0）的像素不算纯天空
+    pure_sky = (sky_mask >= 0.99) & np.any(image != 0.0, axis=2)
+    fine, fine_support = _masked_level(image, pure_sky, _LEVEL_SIGMA)
+    wide, wide_support = _masked_level(image, pure_sky, reach)
+    blend = _smoothstep(fine_support / 0.3)[..., None]
+    sky_level = np.asarray(fine * blend + wide * (1.0 - blend), dtype=np.float32)
+    sky_support = np.maximum(fine_support, wide_support)
+
+    # 中值去掉星点与热像素：软边界里透出的星点会让地景亮度偏高
+    clean = np.asarray(
+        np.stack(
+            [cv2.medianBlur(np.ascontiguousarray(image[..., k]), 5) for k in range(image.shape[2])],
+            axis=2,
+        ),
+        dtype=np.float32,
+    )
+    occluder, occluder_support = _masked_level(clean, sky_mask <= 0.01, reach)
+    seen = sky_transmission(sky_level, background)
+    use = _smoothstep(
+        (1.3 * seen - sky_transmission(occluder, background)) / np.maximum(0.3 * seen, 1e-6)
+    )
+    use *= _smoothstep(occluder_support / 0.05)
+    occluder = np.asarray(occluder * (_OCCLUDER_SHARE * use)[..., None], dtype=np.float32)
+    span = background - occluder
+    visible = np.sum((sky_level - occluder) * span, axis=2) / np.maximum(
+        np.sum(span * span, axis=2), 1e-12
+    )
+    transmission = np.where(darkening & (sky_support > 0.02), visible, 1.0)
+    cap = np.clip(transmission / (1.0 - _SEE_THROUGH_DEAD), 0.0, 1.0)
+    core, band = _SEE_THROUGH_CORE * length, _SEE_THROUGH_BAND * length
+    near = np.where(sky > 0, _smoothstep((band - to_ground) / max(band - core, 1e-6)), 1.0)
+    return np.asarray(1.0 - near * (1.0 - cap), dtype=np.float32)

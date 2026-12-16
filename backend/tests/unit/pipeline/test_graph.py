@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
 from tentaikansoku.pipeline.alignment import FrameSelectionInput
@@ -10,6 +12,7 @@ from tentaikansoku.pipeline.frames import GroundFramesInput, SourceFile, SourceL
 from tentaikansoku.pipeline.graph import Graph, GraphError, PipelineTemplate, StepSpec
 from tentaikansoku.pipeline.meteors import MeteorRefinementInput, MeteorReviewInput
 from tentaikansoku.pipeline.models import SkyModelInput
+from tentaikansoku.pipeline.panorama import PanoramaOutputInput, PanoramaViewInput
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput
 from tentaikansoku.pipeline.templates import DEMO, FIXED, TRACKING
@@ -28,6 +31,8 @@ def _sources(*names: str, size: int = 100) -> dict[str, Artifact]:
         "meteor_review": MeteorReviewInput(),
         "meteor_refinement": MeteorRefinementInput(),
         "sky_model": SkyModelInput(),
+        "panorama": PanoramaViewInput(),
+        "panorama_output": PanoramaOutputInput(),
     }
 
 
@@ -113,6 +118,8 @@ def test_fixed_template_plans(registry: OperatorRegistry) -> None:
         "segment",
         "align",
         "meteors",
+        "atlas",
+        "view",
         "stack",
         "ground",
         "compose",
@@ -147,6 +154,8 @@ def test_selection_invalidates_preparation_review_and_alignment(registry: Operat
         "scenario",
         "align",
         "meteors",
+        "atlas",
+        "view",
         "stack",
         "ground",
         "compose",
@@ -169,6 +178,8 @@ def test_mask_strokes_invalidate_segment_and_later(registry: OperatorRegistry) -
         "segment",
         "align",
         "meteors",
+        "atlas",
+        "view",
         "stack",
         "ground",
         "compose",
@@ -212,6 +223,42 @@ def test_ground_frames_only_invalidate_ground_and_later_in_fixed_mode(
     moved = Graph.build(TRACKING, {}, registry, project_inputs=inputs)
     keys, keys2 = tracking.cache_keys("full"), moved.cache_keys("full")
     assert "segment" in [s for s in keys if keys[s] != keys2[s]]
+
+
+def test_ground_toggle_only_recomposes(registry: OperatorRegistry) -> None:
+    """是否贴回地景不改变视角几何：不重新堆栈，只重算合成及其下游。"""
+    base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    inputs = _sources("a.ARW")
+    inputs["panorama_output"] = PanoramaOutputInput(ground=False)
+    changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
+    assert [s for s in base if base[s] != changed[s]] == [
+        "compose",
+        "gradient",
+        "stars",
+        "paste",
+        "export",
+    ]
+
+
+def test_project_inputs_split_ground_from_view_geometry() -> None:
+    from tentaikansoku.services.project_service import project_inputs
+    from tentaikansoku.storage.project_file import PanoramaSettings, ProjectFile
+
+    def inputs(**settings: object) -> dict[str, Artifact]:
+        project = ProjectFile(
+            id="p",
+            name="p",
+            created_at=datetime(2026, 12, 16, tzinfo=UTC),
+            template="fixed",
+            panorama=PanoramaSettings.model_validate(settings),
+        )
+        return project_inputs(project)
+
+    off, on = inputs(ground=False, projection="cylindrical"), inputs(projection="cylindrical")
+    assert off["panorama"] == on["panorama"]
+    assert isinstance(off["panorama_output"], PanoramaOutputInput)
+    assert not off["panorama_output"].ground
+    assert inputs(projection="mercator")["panorama"] != on["panorama"]
 
 
 def test_project_input_errors(registry: OperatorRegistry) -> None:

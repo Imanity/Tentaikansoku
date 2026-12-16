@@ -16,7 +16,8 @@ from tentaikansoku.services.halpha_service import (
     HalphaPreviewRequest,
 )
 from tentaikansoku.services.models import ResultPreviewInfo, ResultPreviewJob, ResultsInfo
-from tentaikansoku.storage.project_file import HalphaSettings
+from tentaikansoku.services.panorama_service import PanoramaInfo, PanoramaPreview
+from tentaikansoku.storage.project_file import HalphaSettings, PanoramaSettings
 
 router = APIRouter(prefix="/projects", tags=["results"], responses=ERROR_RESPONSES)
 
@@ -84,6 +85,24 @@ def get_tile(
 def download_export(project_id: str, key: CacheKey, name: FileName, state: State) -> FileResponse:
     path = state.results.export_file(state.projects.get(project_id), key, name)
     return FileResponse(path, filename=name, headers=_IMMUTABLE)
+
+
+@router.get("/{project_id}/inputs/panorama", operation_id="getPanorama")
+def get_panorama(project_id: str, state: State) -> PanoramaInfo:
+    """全景视角设置、时间轴与当前输出尺寸。"""
+    return state.panorama.info(state.projects.get(project_id))
+
+
+@router.put("/{project_id}/inputs/panorama", operation_id="setPanorama")
+def set_panorama(project_id: str, body: PanoramaSettings, state: State) -> PanoramaInfo:
+    """保存全景视角；之后从「全景视角」步骤起重算（天空从原片重新堆栈到新视角）。"""
+    return state.panorama.save(state.projects.get(project_id), body)
+
+
+@router.post("/{project_id}/panorama-preview", operation_id="previewPanorama")
+def preview_panorama(project_id: str, body: PanoramaSettings, state: State) -> PanoramaPreview:
+    """按未保存的设置即时渲染整个画布（代理分辨率，不排队、不保存）。"""
+    return state.panorama.preview(state.projects.get(project_id), body)
 
 
 @router.get("/{project_id}/inputs/halpha", operation_id="getHalpha")

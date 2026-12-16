@@ -73,6 +73,10 @@ def warp_strips(
     source_mask: Float32Array | None = None,
     mask_threshold: float = 0.5,
     mask_offset: tuple[float, float] = (0.0, 0.0),
+    source_valid: Float32Array | None = None,
+    source_gain: Float32Array | None = None,
+    source_offset: Float32Array | None = None,
+    encoding: tuple[float, float] | None = None,
 ) -> Iterator[tuple[int, int, npt.NDArray[np.uint16]]]:
     """按水平条带把 ``image`` 重采样到基准帧坐标。
 
@@ -86,6 +90,14 @@ def warp_strips(
             源位置的蒙版值低于 ``mask_threshold`` 的样本记为无效（地景不进入天空堆栈）。
         mask_offset: 本帧中地景相对蒙版的平移 ``(dx, dy)``（源图像素）：跟踪拍摄时地景在各帧中移动，
             蒙版按 ``(x − dx, y − dy)`` 取样。
+        source_valid: 可选的第二张蒙版（源坐标，任意分辨率，不受 ``mask_offset`` 影响），
+            低于 ``mask_threshold`` 的样本记为无效（云、流星等）。
+        source_gain: 可选的增益图 ``(h, w)``（源坐标，任意分辨率，双线性取样），乘到样本上
+            （暗角）。
+        source_offset: 可选的背景图 ``(h, w, C)``（源坐标），在增益之后减去。
+        encoding: ``(lo, span)``：校正后的线性值 ``v`` 编码为
+            ``1 + round((v − lo) / span · 65534)``；给出增益或背景时必须提供
+            （校正值可能为负或大于 1）。解码见 :func:`encoding_terms`。
 
     Yields:
         ``(y0, y1, block)``：``block`` 为 ``(y1-y0, width, C)`` uint16；**0 表示无效**
@@ -109,12 +121,43 @@ def warp_strips(
             & (my <= src_h - 1 - _BORDER_MARGIN)
         )
         if source_mask is not None:
-            mh, mw = source_mask.shape
-            ox, oy = mask_offset
-            sx = ((mx - ox + 0.5) * (mw / src_w) - 0.5).astype(np.float32)
-            sy = ((my - oy + 0.5) * (mh / src_h) - 0.5).astype(np.float32)
-            m = cv2.remap(source_mask, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-            valid &= m >= mask_threshold
+            valid &= _sample(source_mask, mx, my, src_w, src_h, mask_offset) >= mask_threshold
+        if source_valid is not None:
+            valid &= _sample(source_valid, mx, my, src_w, src_h) >= mask_threshold
+        if encoding is not None:
+            lo, span = encoding
+            value = block.astype(np.float32) * np.float32(1.0 / 65535.0)
+            if source_gain is not None:
+                value *= _sample(source_gain, mx, my, src_w, src_h)[..., None]
+            if source_offset is not None:
+                value -= _sample(source_offset, mx, my, src_w, src_h).reshape(value.shape)
+            coded = np.rint((value - np.float32(lo)) * np.float32(65534.0 / span)) + 1.0
+            block = np.clip(coded, 1.0, 65535.0).astype(np.uint16)
+        elif source_gain is not None or source_offset is not None:
+            raise ValueError("给出增益或背景时必须指定编码")
         block = np.maximum(block, 1)
         block[~valid] = 0
         yield y0, y1, block.astype(np.uint16, copy=False)
+
+
+def _sample(
+    image: Float32Array,
+    mx: Float32Array,
+    my: Float32Array,
+    src_w: int,
+    src_h: int,
+    offset: tuple[float, float] = (0.0, 0.0),
+) -> Float32Array:
+    """在源坐标 ``(mx, my)`` 处双线性取样任意分辨率的源坐标图（边缘复制，无效坐标取 0 处）。"""
+    h, w = image.shape[:2]
+    ox, oy = offset
+    sx = np.nan_to_num((mx - ox + 0.5) * (w / src_w) - 0.5, nan=0.0).astype(np.float32)
+    sy = np.nan_to_num((my - oy + 0.5) * (h / src_h) - 0.5, nan=0.0).astype(np.float32)
+    out = cv2.remap(image, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return np.asarray(out, dtype=np.float32)
+
+
+def encoding_terms(encoding: tuple[float, float]) -> tuple[float, float]:
+    """编码 ``(lo, span)`` 的解码系数：``v = raw / 65535 · scale + offset``。"""
+    lo, span = encoding
+    return span * 65535.0 / 65534.0, lo - span / 65534.0

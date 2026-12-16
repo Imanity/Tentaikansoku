@@ -1,0 +1,54 @@
+.viewer {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: var(--mantine-color-dark-8);
+}
+.panel {
+  width: 270px;
+  min-width: 270px;
+  border-left: 1px solid var(--mantine-color-dark-4);
+  overflow: hidden;
+}
+.area {
+  position: absolute;
+  inset: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.canvas {
+  position: relative;
+  flex: none;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.canvas[data-loading] .image {
+  opacity: 0.75;
+}
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  transition: opacity 120ms;
+}
+.crop {
+  position: absolute;
+  border: 2px solid var(--mantine-color-yellow-4);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+.camera {
+  position: absolute;
+  border: 1px dashed var(--mantine-color-gray-3);
+  pointer-events: none;
+}
+.clouds {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 2px;
+  fill: var(--mantine-color-gray-5);
+}

@@ -4,6 +4,7 @@ dynamic = ["version"]
 description = "广域星野 / 星空风光照片处理工具 —— 处理引擎与 API"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "certifi>=2024.2",  # 模型下载的 HTTPS CA（D9，MPL-2.0，未修改直接使用）
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",

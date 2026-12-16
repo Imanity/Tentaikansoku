@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import importlib.util
+import ssl
 import threading
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Literal
 from uuid import uuid4
 
+import certifi
 import numpy as np
 
 from tentaikansoku.core.sky_model import Float32Array, sky_model_probability, sky_model_tensor
@@ -82,6 +84,17 @@ def verify_model(path: Path, spec: ModelSpec = SKY_MODEL) -> None:
         raise ModelUnavailableError("天空模型校验失败，请重新安装模型")
 
 
+def tls_context() -> ssl.SSLContext:
+    """下载用的 HTTPS 证书验证：系统信任库之外再加 certifi 的 CA 包（D9）。
+
+    macOS 上 python.org 版 Python 不带系统 CA，只靠默认上下文会报 ``CERTIFICATE_VERIFY_FAILED``；
+    两者合并后仍完整校验证书与主机名，不放宽验证。
+    """
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
 def install_model(
     models_dir: Path,
     *,
@@ -101,7 +114,8 @@ def install_model(
     temporary = path.with_suffix(f".{uuid4().hex}.part")
     try:
         check_cancelled()
-        with urllib.request.urlopen(spec.url, timeout=15) as response, temporary.open("wb") as out:
+        request = urllib.request.urlopen(spec.url, timeout=15, context=tls_context())
+        with request as response, temporary.open("wb") as out:
             current = 0
             while chunk := response.read(1 << 20):
                 check_cancelled()

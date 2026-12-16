@@ -22,6 +22,7 @@ from tentaikansoku.core.halpha import (
     apply_enhancement,
     coverage_weight,
     galactic_pixels,
+    galactic_rays,
     sample_car,
     star_transmission,
     validity_weight,
@@ -38,7 +39,7 @@ from tentaikansoku.pipeline.halpha import (
     HalphaSurveyInput,
 )
 from tentaikansoku.pipeline.meteors import MeteorLayer
-from tentaikansoku.pipeline.operator import OpContext, Operator, get_input
+from tentaikansoku.pipeline.operator import OpContext, Operator, get_input, get_optional_input
 from tentaikansoku.pipeline.operators.export import (
     ExportedFile,
     ExportFiles,
@@ -55,7 +56,9 @@ from tentaikansoku.pipeline.operators.halpha_prototype import (
     SolveParams,
 )
 from tentaikansoku.pipeline.operators.stack import downscale
+from tentaikansoku.pipeline.panorama import PanoramaView
 from tentaikansoku.pipeline.segmentation import SkyMask
+from tentaikansoku.pipeline.stacking import ViewGroundLayer
 
 SURVEY_HASHES = {
     "Halpha_map.fits": "9a5150f8cfffe9510729a5b0cf7071d050ae8fa79780ae9cbd89c7ab6005deea",
@@ -107,13 +110,15 @@ class HalphaSolve(Operator[SolveParams]):
 
 class HalphaProject(Operator[ProjectParams]):
     id = "halpha_project"
-    version = 1
+    version = 2  # 可投影到全景视角：视角像素 → 显示时刻的相机方向 → 基准帧天球方向
     title = "Hα 巡天投影"
     params_model = ProjectParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
         "survey": HalphaSurveyInput,
         "solution": SkySolution,
+        "view": PanoramaView,
     }
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"view"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"projection": HalphaProjection}
 
     def run(
@@ -145,8 +150,14 @@ class HalphaProject(Operator[ProjectParams]):
         except ImportError as exc:
             raise InvalidInputError("Hα 可选组件未安装，请安装 halpha 扩展后重试") from exc
         camera = solution.camera.to_core()
-        width = camera.width if ctx.scale == "full" else min(camera.width, params.proxy_width)
-        height = round(camera.height * width / camera.width)
+        view = get_optional_input(inputs, "view", PanoramaView)
+        geometry = None if view is None or view.native else view.geometry()
+        full_w, full_h = (
+            (camera.width, camera.height) if geometry is None else (geometry.width, geometry.height)
+        )
+        rotation = np.asarray(solution.rotation)
+        width = full_w if ctx.scale == "full" else min(full_w, params.proxy_width)
+        height = round(full_h * width / full_w)
         with (
             fits.open(paths[SURVEY_FILES[0]], memmap=True) as values,
             fits.open(paths[SURVEY_FILES[1]], memmap=True) as errors,
@@ -161,8 +172,8 @@ class HalphaProject(Operator[ProjectParams]):
             if any(not wcs.wcs.compare(wcs_class(h[0].header).wcs) for h in [errors, flags]):
                 raise InvalidInputError("Hα 三个来源的 WCS 不一致")
             # 固定统计网格，与代理 / 全尺寸无关，避免归一化随预览分辨率改变。
-            sw = min(1536, camera.width)
-            sh = round(camera.height * sw / camera.width)
+            sw = min(1536, full_w)
+            sh = round(full_h * sw / full_w)
             for file, w, h in [("projection.npy", width, height), ("statistics.npy", sw, sh)]:
                 out = np.lib.format.open_memmap(
                     ctx.workdir / file, mode="w+", dtype=np.float32, shape=(h, w, 3)
@@ -174,11 +185,15 @@ class HalphaProject(Operator[ProjectParams]):
                     yy, xx = np.mgrid[y0:y1, :w]
                     xy = np.column_stack(
                         (
-                            (xx.ravel() + 0.5) * camera.width / w - 0.5,
-                            (yy.ravel() + 0.5) * camera.height / h - 0.5,
+                            (xx.ravel() + 0.5) * full_w / w - 0.5,
+                            (yy.ravel() + 0.5) * full_h / h - 0.5,
                         )
                     )
-                    world = galactic_pixels(camera, np.asarray(solution.rotation), xy)
+                    if geometry is None or view is None:
+                        world = galactic_pixels(camera, rotation, xy)
+                    else:
+                        rays = geometry.pixel_to_ray(xy[:, 0], xy[:, 1]) @ view.sky_rotation().T
+                        world = galactic_rays(rays, rotation)
                     pixels = wcs.all_world2pix(world, 0)
                     out[y0:y1] = np.stack(
                         sample_car(values[0].data, errors[0].data, flags[0].data, pixels), axis=-1
@@ -200,13 +215,14 @@ class HalphaProject(Operator[ProjectParams]):
                 height=height,
                 stats_file="statistics.npy",
                 hashes=hashes,
+                panorama=geometry is not None,
             )
         }
 
 
 class HalphaLayer(Operator[NoParams]):
     id = "halpha_layer"
-    version = 1
+    version = 2  # 全景视角的投影不再限制在定位星凸包内
     title = "Hα 保护区域"
     params_model = NoParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
@@ -239,9 +255,12 @@ class HalphaLayer(Operator[NoParams]):
         strokes = [
             Stroke(label=s.label, radius=s.radius, points=tuple(s.points)) for s in regions.strokes
         ]
-        support = coverage_weight(
-            np.asarray(solution.support), sw, sh, solution.camera.width, solution.camera.height
-        )
+        if projection.panorama:  # 整幅天空都已按星空对齐；无覆盖处由视角蒙版排除
+            support = np.ones((sh, sw), dtype=np.float32)
+        else:
+            support = coverage_weight(
+                np.asarray(solution.support), sw, sh, solution.camera.width, solution.camera.height
+            )
         valid_weight = validity_weight(statistics[..., 2]) * support
         pmask = cv2.resize(mask, (sw, sh))
         clear = np.clip((regions.clear_above - np.arange(sh)[:, None] / sh) / 0.03, 0, 1)
@@ -417,7 +436,7 @@ class HalphaApply(Operator[HalphaApplyParams]):
 
 class HalphaSnapshot(Operator[NoParams]):
     id = "halpha_snapshot"
-    version = 1
+    version = 2  # 另冻结全景视角与视角坐标蒙版
     title = "准备 Hα 草稿"
     params_model = NoParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {"snapshot": HalphaSnapshotInput}
@@ -425,6 +444,8 @@ class HalphaSnapshot(Operator[NoParams]):
         "image": ImageLayer,
         "protection": ImageLayer,
         "mask": SkyMask,
+        "view_mask": SkyMask,
+        "view": PanoramaView,
         "analysis": FrameAnalysis,
         "transforms": TransformSet,
     }
@@ -508,14 +529,17 @@ class HalphaExport(Operator[ExportParams]):
     """沿用原导出并附带外部图层 / 来源，不改变关闭路径的 export 版本或缓存。"""
 
     id = "halpha_export"
-    version = 1
+    version = 3  # 与 export v5 一致：可选导出按视角对齐的地景层
     title = "导出外部观测合成"
     params_model = ExportParams
     inputs: ClassVar[Mapping[str, type[Artifact]]] = {
         "image": ImageLayer,
         "meteors": MeteorLayer,
         "halpha": HalphaEnhancement,
+        "alpha": ImageLayer,
+        "ground": ViewGroundLayer,
     }
+    optional_inputs: ClassVar[frozenset[str]] = frozenset({"alpha", "ground"})
     outputs: ClassVar[Mapping[str, type[Artifact]]] = {"files": ExportFiles}
 
     def run(

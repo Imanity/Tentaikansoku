@@ -1065,6 +1065,7 @@ wheels = [
 name = "tentaikansoku"
 source = { editable = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "exifread" },
     { name = "fastapi" },
     { name = "lensfunpy" },
@@ -1109,6 +1110,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "astropy", marker = "extra == 'halpha'", specifier = "==8.0.3" },
+    { name = "certifi", specifier = ">=2024.2" },
     { name = "cupy-cuda13x", extras = ["ctk"], marker = "(sys_platform == 'linux' or sys_platform == 'win32') and extra == 'cuda'", specifier = ">=14.2" },
     { name = "exifread", specifier = ">=3.5.1" },
     { name = "fastapi", specifier = ">=0.115" },

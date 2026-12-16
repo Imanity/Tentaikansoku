@@ -110,12 +110,17 @@ def test_import_analyze_and_select(client: TestClient, workspace: Path) -> None:
     assert aligned <= {"reference", "ok", "excluded"}
     assert data["aligned_reference"] in {f["id"] for f in frames}
 
+    # 默认输出全量天空全景：比相机画幅大，尺寸由全景视角决定
     results = client.get(f"/api/projects/{pid}/results").json()
     image = results["image"]
-    assert (image["width"], image["height"]) == (480, 320)
+    panorama = client.get(f"/api/projects/{pid}/inputs/panorama").json()
+    assert panorama["ready"]
+    assert (image["width"], image["height"]) == (panorama["width"], panorama["height"])
+    assert image["width"] >= 480
+    assert image["height"] >= 320
     xml = client.get(image["dzi_url"])
     assert xml.status_code == 200
-    assert 'Width="480"' in xml.text
+    assert f'Width="{image["width"]}"' in xml.text
     tile_url = image["dzi_url"].replace("image.dzi", "image_files/0/0_0.jpg")
     assert client.get(tile_url).headers["content-type"] == "image/jpeg"
     top_tile = image["dzi_url"].replace("image.dzi", "image_files/9/0_0.jpg")

@@ -502,8 +502,14 @@ def sample_mask(
     y: npt.ArrayLike,
     full_width: int,
     full_height: int,
+    *,
+    replicate: bool = False,
 ) -> Float32Array:
-    """在全分辨率坐标 ``(x, y)`` 处双线性采样蒙版；画面外为 0。``x`` / ``y`` 可为任意形状。"""
+    """在全分辨率坐标 ``(x, y)`` 处双线性采样蒙版；画面外为 0。``x`` / ``y`` 可为任意形状。
+
+    ``replicate=True`` 时画面外按边缘值延伸：调用方已自行判断「是否在画面内」，避免画面边缘
+    半个蒙版像素内与 0 插值成一圈假地景。
+    """
     mh, mw = mask.shape
     xs = np.asarray(x, dtype=np.float32)
     ys = np.asarray(y, dtype=np.float32)
@@ -519,7 +525,8 @@ def sample_mask(
         return np.pad(m, (0, pad), constant_values=-1e6).reshape(rows, cols).astype(np.float32)
 
     mx, my = grid(xs, mw / full_width), grid(ys, mh / full_height)
-    out = cv2.remap(mask, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    border = cv2.BORDER_REPLICATE if replicate else cv2.BORDER_CONSTANT
+    out = cv2.remap(mask, mx, my, cv2.INTER_LINEAR, borderMode=border, borderValue=0)
     return np.asarray(out, dtype=np.float32).ravel()[:n].reshape(shape)
 
 

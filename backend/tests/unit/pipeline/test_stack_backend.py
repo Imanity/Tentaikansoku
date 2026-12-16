@@ -78,18 +78,24 @@ def test_disabled_normalization_does_not_read_proxies() -> None:
     np.testing.assert_array_equal(offsets, np.zeros((2, 3)))
 
 
-def test_transient_rejection_does_not_depend_on_strip_boundaries() -> None:
-    segments = [(81.25, -30.5, 923.2, 552.6, 4.6), (800.7, 38.3, 230.2, 719.8, 7.2)]
-    h, w = 800, 1000
-    full = stack.reject_band(np.ones((h, w, 3), np.uint16), 0, segments)
-    for size in [128, 192, 512]:
-        tiled = np.concatenate(
-            [
-                stack.reject_band(np.ones((min(size, h - y), w, 3), np.uint16), y, segments)
-                for y in range(0, h, size)
-            ]
-        )
-        assert np.count_nonzero(tiled != full) == 0
+def test_transient_rejection_covers_band_in_source_coordinates() -> None:
+    """线段带在源坐标的低分辨率可用图中整段为 0，带外保持可用；云蒙版一并生效。"""
+    full = (1000, 800)
+    band = (81.25, 30.5, 923.2, 552.6, 6.0)
+    clear = np.full((100, 125), 255, np.uint8)
+    clear[:10, :10] = 0
+    valid = stack.source_valid_mask((200, 250), full, clear, (band,))
+    assert valid is not None
+    k = 250 / 1000
+    for t in np.linspace(0, 1, 50):
+        x = band[0] + t * (band[2] - band[0])
+        y = band[1] + t * (band[3] - band[1])
+        for dy in (-band[4], 0.0, band[4]):
+            sx, sy = (x + 0.5) * k - 0.5, (y + dy + 0.5) * k - 0.5
+            assert valid[round(sy), round(sx)] == 0
+    assert valid[190, 20] == 1.0  # 远离线段
+    assert valid[0, 0] == 0.0  # 云
+    assert stack.source_valid_mask((200, 250), full, None, ()) is None
 
 
 def test_cuda_runtime_failure_falls_back_without_corrupting_ground_offset(
@@ -154,3 +160,18 @@ def test_in_process_blocks_keep_logs_and_cancel_before_the_next_block(tmp_path: 
     assert len(observer.logs) == 1
     assert observer.logs[0][2] == "本进程块日志"
     pool.submit.assert_not_called()
+
+
+def test_sky_source_mask_drops_transition_band_and_shrinks_into_sky() -> None:
+    """过渡带（树梢细枝常落在这里）不进天空堆栈：≥ 0.95 才取样，并再向天空一侧内缩。"""
+    x = np.arange(200, dtype=np.float32)
+    ramp = np.clip((x - 80) / 40, 0, 1)  # 80 → 120 由地景过渡到天空
+    mask = np.tile(ramp, (50, 1))
+    strict = stack.sky_source_mask(mask, 2.0)
+    assert strict.dtype == np.uint8
+    first_sky = int(np.flatnonzero(strict[25] == 255)[0])
+    loose_edge = int(np.flatnonzero(mask[25] >= 0.5)[0])
+    strict_edge = int(np.flatnonzero(mask[25] >= 0.95)[0])
+    assert first_sky >= strict_edge + 2 > loose_edge
+    assert set(np.unique(strict)) <= {0, 255}
+    assert (strict[:, first_sky:] == 255).all()

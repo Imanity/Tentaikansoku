@@ -80,6 +80,8 @@ def test_create_open_and_recent(client: TestClient, workspace: Path) -> None:
         "segment",
         "align",
         "meteors",
+        "atlas",
+        "view",
         "stack",
         "ground",
         "compose",

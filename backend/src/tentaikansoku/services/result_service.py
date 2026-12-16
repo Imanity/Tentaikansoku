@@ -123,7 +123,9 @@ class ResultService:
         snap = self._reader.snapshot(project)
         edits = dict(project.file.meteor_refinement) if edits is None else edits
         base = snap.resolve("gradient_remove", "image")
-        mask = snap.resolve("segment", "mask")
+        mask = snap.resolve("panorama_view", "mask")  # 结果图（视角）坐标
+        if mask.artifact is None:
+            mask = snap.resolve("segment", "mask")
         meteors = snap.resolve("meteor_extract", "layer")
         saved = snap.resolve("meteor_paste", "image")
         if (

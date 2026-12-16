@@ -79,8 +79,8 @@ pnpm dev
 
 打开 `http://127.0.0.1:5173/?token=<后端启动日志中的令牌>`。若 `uv` 安装后未在 PATH 中，
 将其安装目录加入 PATH（例如 `export PATH="$HOME/.local/bin:$PATH"`）。
-部分 python.org 安装的 Python 缺少 CA 证书配置，模型下载若报 `CERTIFICATE_VERIFY_FAILED`，
-可在后端终端执行 `export SSL_CERT_FILE="$(uv run --extra ai --extra metal python -m certifi)"` 后重试，仍保持 HTTPS 证书验证。
+模型下载在系统信任库之外还使用 certifi 的 CA 证书包，python.org 安装的 Python 缺少系统 CA 时也能正常校验 HTTPS 证书，
+不需要再设置 `SSL_CERT_FILE`。
 Apple Silicon 可选安装 `metal` 组，在自动模式下用 MLX / Metal 加速天空 / 地景合并与流星时间中值；
 未安装或设备 / 内存不可用时回退 CPU。RAW 解码、重采样和流星提取仍在 CPU；天空模型仍用原 ONNX CUDA / CPU 路径。
 

@@ -69,7 +69,8 @@ def test_gradient_and_star_reduction_only_touch_the_sky(
     flattened = _image(root, steps["gradient"]["cache_key"])
     reduced = _image(root, steps["stars"]["cache_key"])
     h, w = composed.shape[:2]
-    small = np.load(root / "cache" / "artifacts" / steps["segment"]["cache_key"] / "mask.npy")
+    # 视角坐标的天空蒙版（相机画面外、无覆盖处为 0）
+    small = np.load(root / "cache" / "artifacts" / steps["view"]["cache_key"] / "mask.npy")
     mask = cv2.resize(small.astype(np.float32) / 255.0, (w, h), interpolation=cv2.INTER_LINEAR)
     sky = mask > 0.99
     # 地景：离天空超过地平线过渡带（画面高度的 2%）再留一个蒙版像素的余量

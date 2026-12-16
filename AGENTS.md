@@ -58,12 +58,13 @@ Tentaikansoku/
 │   │   ├── core/              # 纯算法：numpy 进 numpy 出
 │   │   │   ├── io/            # 源文件读取：RAW（rawpy）/ 常规图像 / FITS、EXIF、方向、帧指纹、JPEG 编码
 │   │   │   ├── stars/         # 星点检测（sep）
-│   │   │   ├── align/         # 相机模型、星点匹配、变换模型拟合（rotation3d 联合优化）、变换与相对变换；天极模型与按时间预测配对（pole）；地景平移估计（translation）；留出验证的局部残差网格（residual）
+│   │   │   ├── align/         # 相机模型、输出视角几何（view：投影、视角 ↔ 帧映射）、星点匹配、变换模型拟合（rotation3d 联合优化）、变换与相对变换；天极模型与按时间预测配对（pole）；地景平移估计（translation）；留出验证的局部残差网格（residual）
 │   │   │   ├── stack/         # 重采样（粗网格逆映射 + remap）、逐像素合并（σ 裁剪等）、地景质量评分
 │   │   │   ├── segment.py     # 天地分离（时间活动度 + 剪影判据 + 地平线 DP + 导向滤波）；笔刷约束的局部图割精修
 │   │   │   ├── sky_model.py   # 天空 U²-Net 的纯数组前后处理（显示拉伸、RGB 归一化、概率校验）
 │   │   │   ├── meteors.py     # 流星识别：时间中值残差、局部噪声、线段提取与合并、跨帧关联、规则分类
 │   │   │   ├── background.py  # 背景梯度：网格取样、剔除亮结构、多项式 / RBF 背景模型
+│   │   │   ├── sky_background.py # 全序列天空：逐帧背景、天空自平场暗角、相机静止残差（共轭梯度）、视角 ↔ 帧重采样
 │   │   │   ├── star_reduce.py # 缩星：白顶帽星点蒙版、灰度腐蚀（不低于背景面）、asinh / 线性工作域
 │   │   │   ├── halpha.py     # 外部 Hα 研究原型：绝对天球拟合、全天 CAR 采样与线性融合
 │   │   │   ├── hotpixels.py   # 热像素 / 坏点：多帧平均分数检测、去马赛克前同色中值修复
@@ -79,19 +80,20 @@ Tentaikansoku/
 │   │   ├── pipeline/          # 算子框架：operator / artifacts / graph / cache / executor / context / workers；pool（空闲回收）、resources（可用 RAM 软预算）
 │   │   │   ├── frames.py      # 帧相关产物：SourceList / GroundFramesInput（项目输入）、FrameIndex、ProxyFrames、FrameAnalysis、ScenarioResult
 │   │   │   ├── halpha.py     # 外部 Hα 结构化来源 / 区域与无强度增强层
+│   │   │   ├── panorama.py    # 全景产物：PanoramaViewInput / PanoramaOutputInput（项目输入）、SkyAtlas（全序列天空）、PanoramaView（输出视角）
 │   │   ├── calibration.py # 校准产物：CalibrationInput（项目输入）、MasterFrames（主校准帧 + 镜头校正）
 │   │   │   ├── background.py  # 梯度排除区域：GradientExclusionsInput（项目输入）
 │   │   │   ├── alignment.py   # 对齐产物：FrameSelectionInput（项目输入）、TransformSet / TransformSpec
 │   │   │   ├── segmentation.py # 天地分离产物：MaskStrokesInput（项目输入）、天空蒙版 SkyMask
-│   │   │   ├── stacking.py     # 局部择优堆栈、实际入栈帧集合与覆盖元数据
+│   │   │   ├── stacking.py     # 局部择优堆栈、实际入栈帧集合与覆盖元数据；按视角对齐的地景层（ViewGroundLayer）
 │   │   │   ├── meteors.py     # 流星产物：MeteorCandidates、MeteorReviewInput / MeteorRefinementInput（项目输入）、MeteorLayer
-│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_extract / meteor_paste / export；result_stats / result_preview（局部草稿）；halpha（按需接入的定位 / 投影 / 增强层 / 应用 / 导出和草稿）；halpha_prototype（S7脚本）；demo
+│   │   │   ├── operators/     # 各算子：ingest / calibrate / decode / analyze / scenario / segment / align / meteor_detect / sky_atlas / panorama_view / stack_sky / stack_ground / compose / gradient_remove / star_reduce / meteor_extract / meteor_paste / export；result_stats / result_preview（局部草稿）；halpha（按需接入的定位 / 投影 / 增强层 / 应用 / 导出和草稿）；halpha_prototype（S7脚本）；demo
 │   │   │   ├── result_preview.py # 局部草稿的只读缓存快照输入、共享缩星统计与区域产物
 │   │   │   ├── presets.py     # 内置预设（跨步骤参数覆盖，按焦距推荐；各模板的默认预设）
 │   │   │   ├── review.py      # 审核检查点：审核请求（review.json）与暂停判定（ADR-0008）
 │   │   │   ├── models.py      # 本地模型资产：固定权重下载 / 校验、安装状态输入、有界 ONNX 会话（ADR-0013）
 │   │   │   └── templates.py   # 场景模板：fixed、tracking（由 fixed 派生，另接地景帧）、demo
-│   │   ├── services/          # Hα设置 / 草稿、项目服务（含崩溃恢复）、帧服务（含校准帧 / 地景帧 / 场景识别 / 排除区域）、结果服务（DZI / 导出）、流星服务、预设服务（自定义预设）、缓存服务、产物读取、任务管理、事件总线、文件浏览
+│   │   ├── services/          # Hα设置 / 草稿、全景视角设置与即时预览、项目服务（含崩溃恢复）、帧服务（含校准帧 / 地景帧 / 场景识别 / 排除区域）、结果服务（DZI / 导出）、流星服务、预设服务（自定义预设）、缓存服务、产物读取、任务管理、事件总线、文件浏览
 │   │   ├── storage/           # 项目目录布局、project.json、项目 SQLite、最近项目、自定义预设（user_presets.json）
 │   │   ├── api/               # FastAPI 应用工厂、安全中间件、路由、错误映射
 │   │   ├── testing/           # 合成星场生成器（含流星 / 飞机 / 卫星等瞬态目标）、带 EXIF 的合成 JPEG 等测试 / 演示工具（core 不得依赖）

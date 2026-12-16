@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 import pytest
 
@@ -14,6 +15,8 @@ from tentaikansoku.core.background import (
     fit_background,
     grid_samples,
     normalized_grid,
+    see_through_scale,
+    sky_transmission,
 )
 from tentaikansoku.core.errors import InvalidInputError
 from tentaikansoku.core.segment import Stroke
@@ -112,6 +115,81 @@ def test_boundary_colors_only_sample_the_respective_regions() -> None:
     supported = references.support > 0.01
     assert np.max(np.abs(references.sky[supported] - 0.2)) < 1e-6
     assert np.max(np.abs(references.ground[supported] - 0.01)) < 1e-6
+
+
+_ST_BG = np.array([0.045, 0.04, 0.03], np.float32)
+_ST_TARGET = np.full(3, 0.01, np.float32)
+_ST_GROUND = np.array([0.012, 0.011, 0.008], np.float32)
+
+
+def _crown_scene() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """强梯度下的暗树冠（地景），外缘一圈被细枝遮暗、却被蒙版判为天空的像素。"""
+    h, w = 240, 360
+    background = np.broadcast_to(_ST_BG, (h, w, 3)).copy()
+    mask = np.ones((h, w), np.float32)
+    mask[140:, 120:240] = 0
+    crown = (mask == 0).astype(np.uint8)
+    distance = cv2.distanceTransform(1 - crown, cv2.DIST_L2, 5)
+    occluded = 0.6 * np.clip(1 - distance / 14, 0, 1)
+    occluded[crown > 0] = 1
+    image = background * (1 - occluded[..., None]) + _ST_GROUND * occluded[..., None]
+    rng = np.random.default_rng(0)
+    image = (image + rng.normal(0, 5e-4, image.shape)).astype(np.float32)
+    return image, mask, background
+
+
+def test_sky_transmission_projects_on_the_expected_sky_color() -> None:
+    sky = np.array([[0.4, 0.3, 0.2]], np.float32)
+    assert abs(float(sky_transmission(sky, sky)[0]) - 1) < 1e-6
+    assert abs(float(sky_transmission(sky * 0.5, sky)[0]) - 0.5) < 1e-6
+    assert float(sky_transmission(sky, np.zeros_like(sky))[0]) == 1
+
+
+def test_see_through_scale_keeps_occluded_sky_ring_from_going_negative() -> None:
+    image, mask, background = _crown_scene()
+    scale = see_through_scale(image, mask, background, _ST_TARGET)
+    change = _ST_TARGET - background
+    old = apply_background_correction(image, change, mask)
+    new = apply_background_correction(image, change, mask * scale)
+    crown = (mask == 0).astype(np.uint8)
+    distance = cv2.distanceTransform(1 - crown, cv2.DIST_L2, 5)
+    ring = (mask > 0) & (distance > 0) & (distance < 14)
+    target = float(_ST_TARGET.mean())
+    # 整份减背景：遮暗的一圈有三成以上像素变成负值（黑块）
+    assert float((old[ring] < 0).mean()) > 0.3
+    # 只扣可见部分：不再为负，落在地景与目标天空之间
+    level = new[ring].mean(axis=1)
+    assert float(level.min()) > 0.3 * target
+    assert float(np.percentile(level, 5)) > 0.4 * target
+    assert float(level.max()) < 1.1 * target
+    # 远处纯天空与地景本身都不受影响
+    far = (mask > 0) & (distance > 40)
+    assert float(scale[far].min()) == 1
+    assert np.max(np.abs(new[far] - old[far])) == 0
+    assert np.max(np.abs(new[mask == 0] - image[mask == 0])) == 0
+
+
+def test_see_through_scale_leaves_solid_ridges_snow_brightening_and_no_data_alone() -> None:
+    h, w = 240, 360
+    background = np.broadcast_to(_ST_BG, (h, w, 3)).copy()
+    mask = np.ones((h, w), np.float32)
+    mask[140:, 120:240] = 0
+    image = background.copy()
+    image[mask == 0] = _ST_GROUND
+    image[140:, 120:170] = 0.08  # 比天空亮的雪地
+    image[:, 300:] = 0  # 全景视角外没有数据
+    rng = np.random.default_rng(1)
+    image[:, :300] += rng.normal(0, 5e-4, image[:, :300].shape).astype(np.float32)
+    # 视角外的空白挨着地景：不能把边界内侧的天空当作被遮暗
+    mask[140:, 240:300] = 0
+    image[140:, 240:300] = _ST_GROUND
+    scale = see_through_scale(image, mask, background, _ST_TARGET)
+    assert float(scale[:, :300][mask[:, :300] > 0].min()) == 1
+    # 背景暗于目标（提亮）时不限制
+    dark = np.full_like(background, 0.005)
+    assert float(see_through_scale(image, mask, dark, _ST_TARGET).min()) == 1
+    with pytest.raises(InvalidInputError):
+        see_through_scale(image, mask[:10], background, _ST_TARGET)
 
 
 def _sky(seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

@@ -1,5 +1,5 @@
-"""整夜序列：长间隔对齐（按时间预测）、天空 / 地景堆栈时间窗口、各帧自身坐标中的流星识别、
-按星空 / 按地景对齐贴回流星。
+"""整夜序列：长间隔对齐（按时间预测）、全量天空全景、各帧自身坐标中的流星识别、
+按星空 / 按地景对齐把流星贴回全景。
 
 合成序列分三簇：基准时刻前 3 小时、基准时刻、基准时刻后 3 小时，每簇 5 帧（间隔 30 秒），
 簇间每隔一段时间有一帧（真实的整夜序列是连续的，这里稀疏取样以节省时间）。
@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 from scipy.spatial.transform import Rotation
@@ -30,7 +31,7 @@ from tentaikansoku.testing.synthetic import (
     transient_layer,
 )
 
-from .api_helpers import create_project, run_and_wait
+from .api_helpers import create_project, run_and_wait, view_points
 
 SPEC = SkySpec(
     1280,
@@ -138,9 +139,8 @@ def _image(root: Path, key: str) -> np.ndarray:
     return np.asarray(np.load(root / "cache" / "artifacts" / key / "result.npy"))
 
 
-def _band(image: np.ndarray, seg: tuple[float, float, float, float]) -> float:
-    xs = np.linspace(seg[0], seg[2], 40).round().astype(int)
-    ys = np.linspace(seg[1], seg[3], 40).round().astype(int)
+def _band(image: np.ndarray, points: np.ndarray) -> float:
+    xs, ys = points.round().astype(int)
     return float(image.mean(axis=2)[ys, xs].mean())
 
 
@@ -151,9 +151,6 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
     pid, root = project["id"], Path(project["path"])
     client.put(f"/api/projects/{pid}/sources", json={"paths": [str(photos)]})
     client.put(f"/api/projects/{pid}/review-policy", json={"policy": "never"})
-    # 此用例验证时间窗口过滤，取消数量上限以独立覆盖窗口行为。
-    for step in ("stack", "ground"):
-        client.put(f"/api/projects/{pid}/steps/{step}/params", json={"max_frames": 0})
     assert run_and_wait(client, pid, target="ingest")["status"] == "done"
     frames = client.get(f"/api/projects/{pid}/frames").json()["frames"]
     ref_id = next(f["id"] for f in frames if f["name"] == f"N_{REF:03d}.jpg")
@@ -179,11 +176,30 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
         angle = np.linalg.norm(Rotation.from_matrix(fitted @ truth.T).as_rotvec())
         assert math.degrees(float(angle)) < 0.05, entry["id"]
 
-    # 堆栈时间窗口：天空与地景只用基准时刻那一簇
-    assert metrics[("stack", "frames_stacked")] == 9  # 基准帧前后 30 分钟：一簇 + 4 帧零星帧
-    assert metrics[("stack", "frames_outside_window")] == len(FRAMES) - 9
+    # 全量天空全景：全部帧都进入天空堆栈（各帧随星空移动的光害逐帧扣除），没有时间窗口
+    assert metrics[("stack", "frames_stacked")] == len(FRAMES)
+    assert ("stack", "frames_outside_window") not in metrics
+    view_key = steps["view"]["cache_key"]
+    # 整夜星空转过约 90°：全景画布比相机画幅宽得多（投影平面中比较）
+    preview = client.post(f"/api/projects/{pid}/panorama-preview", json={})
+    assert preview.status_code == 200, preview.text
+    canvas, camera = preview.json()["canvas"], preview.json()["camera"]
+    area = (canvas[2] - canvas[0]) * (canvas[3] - canvas[1])
+    assert area > 1.8 * (camera[2] - camera[0]) * (camera[3] - camera[1])
+    assert canvas[2] - canvas[0] > 1.15 * (camera[2] - camera[0])
+    assert preview.json()["image"].startswith("data:image/jpeg;base64,")
 
-    # 流星在各帧自己的坐标中检出；后一簇那颗按星空对齐落在基准帧画面外
+    # 相机画面以外覆盖过少的天空渐隐：半透明处几乎都是覆盖不足的像素，覆盖足够处不透明
+    assert metrics[("compose", "faded_fraction")] > 0
+    full = min(40.0, 0.3 * metrics[("compose", "sky_frames_stacked")])
+    cache = root / "cache" / "artifacts"
+    cov = np.load(cache / steps["stack"]["cache_key"] / "coverage.npy").astype(np.float32)
+    alpha = np.load(cache / steps["compose"]["cache_key"] / "alpha.npy")
+    partial = (alpha > 0.01) & (alpha < 0.99)
+    assert partial.any()
+    assert (cov[partial] < full).mean() > 0.9
+
+    # 流星在各帧自己的坐标中检出；后一簇那颗按星空对齐落在基准帧画面外，但在全景内
     meteors = client.get(f"/api/projects/{pid}/meteors").json()["candidates"]
     found_far = [c for c in meteors if c["kind"] == "meteor" and _hit(c, FAR.segments[0])]
     found_near = [c for c in meteors if c["kind"] == "meteor" and _hit(c, NEAR.segments[0])]
@@ -191,18 +207,60 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
     assert found_near
     assert not found_far[0]["in_view"]
     assert found_near[0]["in_view"]
-    assert metrics[("extract", "meteors_outside_view")] >= 1
+    assert metrics[("extract", "meteors_outside_view")] == 0
 
     composed = _image(root, steps["compose"]["cache_key"])
     stars_mode = _image(root, steps["paste"]["cache_key"])
-    near_ref = _to_reference(NEAR.segments[0], NEAR_FRAME)
-    assert _band(stars_mode, tuple(near_ref)) > _band(composed, tuple(near_ref)) + 0.02
+    for seg, frame in ((FAR.segments[0], FAR_FRAME), (NEAR.segments[0], NEAR_FRAME)):
+        points = view_points(root, view_key, _to_reference(seg, frame))
+        assert _band(stars_mode, points) > _band(composed, points) + 0.02
 
-    # 改为按地景对齐：远处那颗也贴回，位置就是它在原片中的位置
+    # 改为按地景对齐：流星留在它在原片中的相机位置（再投影到全景）
     params = client.get(f"/api/projects/{pid}/steps/extract/params").json()["values"]
     client.put(f"/api/projects/{pid}/steps/extract/params", json={**params, "placement": "ground"})
     assert run_and_wait(client, pid, target="paste", timeout=300)["status"] == "done"
     steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
     ground_mode = _image(root, steps["paste"]["cache_key"])
     for seg in (FAR.segments[0], NEAR.segments[0]):
-        assert _band(ground_mode, seg) > _band(composed, seg) + 0.02
+        points = view_points(root, view_key, seg, ground=True)
+        assert _band(ground_mode, points) > _band(composed, points) + 0.02
+
+    # 不贴回地景：视角与天空堆栈命中缓存，只重算合成；原来地景处变透明
+    alpha_kept = np.load(root / "cache" / "artifacts" / steps["compose"]["cache_key"] / "alpha.npy")
+    settings = client.get(f"/api/projects/{pid}/inputs/panorama").json()["settings"]
+    resp = client.put(f"/api/projects/{pid}/inputs/panorama", json={**settings, "ground": False})
+    assert resp.status_code == 200, resp.text
+    before = steps
+    steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    assert steps["view"]["cache_key"] == before["view"]["cache_key"]
+    assert steps["stack"]["cache_key"] == before["stack"]["cache_key"]
+    assert steps["stack"]["status"] == "done"
+    assert steps["compose"]["cache_key"] != before["compose"]["cache_key"]
+    assert run_and_wait(client, pid, target="compose", timeout=300)["status"] == "done"
+    alpha_sky = np.load(root / "cache" / "artifacts" / steps["compose"]["cache_key"] / "alpha.npy")
+    assert alpha_sky.shape == alpha_kept.shape
+    dropped = (alpha_kept > 0.99) & (alpha_sky < 0.01)
+    assert dropped.mean() > 0.005  # 整夜全景画布很大，地景只占其中一小块
+    assert not ((alpha_sky > alpha_kept + 1e-4).any())
+
+    # 地景层（手动拼地景）：与结果逐像素对齐，只输出天空的结果加上 RGB·A 就是贴回地景的结果
+    art = root / "cache" / "artifacts"
+    layer = np.load(art / steps["compose"]["cache_key"] / "ground_layer.npy")
+    kept = _image(root, before["compose"]["cache_key"])
+    sky_only = _image(root, steps["compose"]["cache_key"])
+    assert layer.shape == (*kept.shape[:2], 4)
+    np.testing.assert_allclose(sky_only + layer[..., :3] * layer[..., 3:], kept, atol=1e-5)
+    assert (layer[..., 3] > 0.99).mean() > 0.005
+    export = client.get(f"/api/projects/{pid}/steps/export/params").json()["values"]
+    client.put(f"/api/projects/{pid}/steps/export/params", json={**export, "ground_layer": True})
+    assert run_and_wait(client, pid, timeout=300)["status"] == "done"
+    files = client.get(f"/api/projects/{pid}/results").json()["exports"]
+    entry = next(f for f in files if f["name"] == "ground_layer_linear_16bit.tif")
+    assert entry["format"] == "ground_tiff16"
+    steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
+    tiff = cv2.imread(str(art / steps["export"]["cache_key"] / entry["name"]), cv2.IMREAD_UNCHANGED)
+    assert tiff.dtype == np.uint16
+    assert tiff.shape == layer.shape
+    expected = (np.clip(layer[..., [2, 1, 0, 3]], 0, 1) * 65535 + 0.5).astype(np.uint16)
+    assert np.array_equal(tiff, expected)
+    assert not (art / steps["export"]["cache_key"] / "ground_bgra.npy").exists()
