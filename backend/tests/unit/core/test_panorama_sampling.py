@@ -122,3 +122,34 @@ def test_selection_is_geometrically_repeatable_and_validates_inputs_and_cancella
 
     with pytest.raises(RuntimeError, match="cancelled"):
         balanced_background_samples(points, blocks, held, check=cancel)
+
+
+def test_reserves_boundary_evidence_after_macrocell_support_with_fixed_budget() -> None:
+    groups = np.repeat(np.arange(12), [200, *([120] * 11)])
+    slot = np.concatenate((np.arange(200), np.tile(np.arange(120), 11)))
+    x = np.where(slot < 8, slot * 8, (slot - 7) * 1000).astype(np.float32)
+    source = np.column_stack((x, groups * 1000)).astype(np.float32)
+    points = np.column_stack((source, source * 0.9 + 5))
+    blocks = np.column_stack((groups, np.zeros(len(groups)))).astype(np.int32)
+    held = groups > 0
+    tags = np.zeros((len(groups), 2), np.uint8)
+    tags[((groups == 1) | (groups == 2)) & (slot < 8), 0] = 1
+    result = balanced_background_samples(points, blocks, held, edge_tags=tags)
+    selected = result.indices
+    boundary = held[selected] & (tags[selected, 0] == 1)
+    assert boundary.sum() >= 6
+    assert len(np.unique(blocks[selected][boundary], axis=0)) >= 2
+    assert result.report.validation == 128
+    assert result.report.training == 128
+    assert all(c.selected >= 6 for c in result.report.cells if c.validation)
+    assert result.report.boundaries[0].available_blocks == 2
+    chosen = points[selected]
+    for index, point in enumerate(chosen):
+        source_gap = np.abs(chosen[:index, :2] - point[:2]).max(axis=1)
+        target_gap = np.abs(chosen[:index, 2:] - point[2:]).max(axis=1)
+        assert np.all(np.minimum(source_gap, target_gap) >= 6)
+    permutation = np.random.default_rng(23).permutation(len(points))
+    repeat = balanced_background_samples(
+        points[permutation], blocks[permutation], held[permutation], edge_tags=tags[permutation]
+    )
+    assert set(map(tuple, points[selected])) == set(map(tuple, points[permutation][repeat.indices]))

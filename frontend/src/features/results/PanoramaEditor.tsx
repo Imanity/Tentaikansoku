@@ -265,6 +265,16 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
                     worsened: info.data.photometry_boundary_worsened ?? 0,
                   })}
                 </Text>
+                {(info.data.photometry_boundary_candidate_limited ?? 0) +
+                  (info.data.photometry_boundary_sampling_limited ?? 0) >
+                  0 && (
+                  <Text size="xs" c="dimmed">
+                    {t('panorama.boundaryLimits', {
+                      candidate: info.data.photometry_boundary_candidate_limited ?? 0,
+                      sampling: info.data.photometry_boundary_sampling_limited ?? 0,
+                    })}
+                  </Text>
+                )}
                 <img
                   src={withToken(info.data.photometry_regional_preview_url)}
                   alt={t('panorama.regionalImage')}

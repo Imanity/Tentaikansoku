@@ -25,13 +25,17 @@ def _atlas(root: Path, key: str) -> tuple[Path, dict[str, Any]]:
     return directory, manifest["outputs"]["atlas"]["data"]
 
 
-def capture(client: httpx.Client, root: Path, out: Path) -> dict[str, Any]:
+def capture(
+    client: httpx.Client, root: Path, out: Path, baseline_key: str | None = None
+) -> dict[str, Any]:
     """核对同项目几何、原生覆盖、实际输出范围与诊断序列化。"""
     opened = client.post("/api/projects/open", json={"path": str(root)})
     opened.raise_for_status()
     pid = opened.json()["id"]
-    before = None
-    for manifest in sorted((root / "cache" / "artifacts").glob("*/manifest.json")):
+    before = _atlas(root, baseline_key) if baseline_key else None
+    for manifest in (
+        () if before else sorted((root / "cache" / "artifacts").glob("*/manifest.json"))
+    ):
         data = json.loads(manifest.read_text(encoding="utf-8")).get("outputs", {})
         atlas = data.get("atlas", {}).get("data", {})
         photo = atlas.get("photometry") or {}
@@ -60,6 +64,7 @@ def capture(client: httpx.Client, root: Path, out: Path) -> dict[str, Any]:
     valid = coverage > 0
     values = (sky[valid] + photo["pedestal"]) * photo["output_scale"]
     report: dict[str, Any] = {
+        "atlas_key": info["atlas_key"],
         "width": info["width"],
         "height": info["height"],
         "included": len(info["frames"]),
@@ -82,6 +87,8 @@ def capture(client: httpx.Client, root: Path, out: Path) -> dict[str, Any]:
             (before[0] / before[1][name]).read_bytes() == (directory / atlas[name]).read_bytes()
             for name in ("source_file", "coverage_file")
         )
+        original = np.load(before[0] / before[1]["file"], mmap_mode="r")
+        report["native_rgb_unchanged"] = np.array_equal(original, sky)
     for name, ground in (("sky", None), ("ground", info["frames"][2]["id"])):
         response = client.post(
             f"/api/projects/{pid}/panorama/views",
@@ -142,16 +149,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--projects", type=Path, nargs="+", required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--baseline-keys", nargs="*", help="与项目一一对应的旧天空缓存键")
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--token", default=os.environ.get("TKS_TOKEN", ""))
     args = parser.parse_args()
+    if args.baseline_keys is not None and len(args.baseline_keys) != len(args.projects):
+        parser.error("--baseline-keys必须与--projects数量一致")
     with httpx.Client(
         base_url=f"http://127.0.0.1:{args.port}",
         headers={"X-TKS-Token": args.token},
         timeout=300,
     ) as client:
         for index, root in enumerate(args.projects):
-            report = capture(client, root, args.out / f"group-{index + 1}")
+            report = capture(
+                client,
+                root,
+                args.out / f"group-{index + 1}",
+                args.baseline_keys[index] if args.baseline_keys else None,
+            )
             region = report["regional"]
             print(
                 json.dumps(

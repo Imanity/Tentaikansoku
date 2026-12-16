@@ -24,6 +24,8 @@ def publish_regional(ctx: OpContext, report: RegionalBackgroundReport) -> None:
     ctx.metric("photometry_boundary_supported", report.boundary_supported)
     ctx.metric("photometry_boundary_unsupported", report.boundary_unsupported)
     ctx.metric("photometry_boundary_worsened", report.boundary_worsened)
+    ctx.metric("photometry_boundary_candidate_limited", report.boundary_candidate_limited)
+    ctx.metric("photometry_boundary_sampling_limited", report.boundary_sampling_limited)
     ctx.metric("photometry_sampling_candidates", sum(p.report.candidates for p in report.sampling))
     ctx.metric("photometry_sampling_selected", sum(p.report.selected for p in report.sampling))
     if not report.cells:

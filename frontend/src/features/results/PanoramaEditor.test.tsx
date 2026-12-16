@@ -38,6 +38,8 @@ const info = {
   photometry_boundary_supported: 0,
   photometry_boundary_unsupported: 0,
   photometry_boundary_worsened: 0,
+  photometry_boundary_candidate_limited: 0,
+  photometry_boundary_sampling_limited: 0,
   settings: {
     max_frames: 1,
     fusion: 'select',
@@ -95,6 +97,8 @@ beforeEach(() => {
   info.photometry_boundary_supported = 0;
   info.photometry_boundary_unsupported = 0;
   info.photometry_boundary_worsened = 0;
+  info.photometry_boundary_candidate_limited = 0;
+  info.photometry_boundary_sampling_limited = 0;
   useEventStore.getState().reset('p');
   render.mockImplementation((_body, options) => options.onSuccess(job()));
   diagnose.mockImplementation((_body, options) => options.onSuccess(job()));
@@ -269,6 +273,8 @@ it('exposes regional support without presenting the diagnostic as a cloud mask',
   info.photometry_boundary_supported = 33;
   info.photometry_boundary_unsupported = 36;
   info.photometry_boundary_worsened = 1;
+  info.photometry_boundary_candidate_limited = 35;
+  info.photometry_boundary_sampling_limited = 1;
   renderWithProviders(<PanoramaEditor projectId="p" onClose={vi.fn()} />);
   await userEvent.click(screen.getByText('查看候选的区域验证'));
   expect(screen.getByRole('img', { name: '背景候选区域验证图' })).toHaveAttribute(
@@ -278,6 +284,7 @@ it('exposes regional support without presenting the diagnostic as a cloud mask',
   expect(screen.getByText('有支持的配对区域 26；支持不足 69；持续退化 1。')).toBeInTheDocument();
   expect(screen.getByText(/不能判定真实云区/)).toBeInTheDocument();
   expect(screen.getByText('共同天区边缘：支持 33；不足 36；持续退化 1。')).toBeInTheDocument();
+  expect(screen.getByText('不足原因：候选天区不足 35；名额或间距不足 1。')).toBeInTheDocument();
   expect(screen.getByText(/独占边缘仍缺少验证/)).toBeInTheDocument();
   expect(build).not.toHaveBeenCalled();
   expect(render).not.toHaveBeenCalled();

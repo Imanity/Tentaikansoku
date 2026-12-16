@@ -142,6 +142,8 @@ def _capture_panorama(
         "boundary_supported": info.get("photometry_boundary_supported", 0),
         "boundary_unsupported": info.get("photometry_boundary_unsupported", 0),
         "boundary_worsened": info.get("photometry_boundary_worsened", 0),
+        "boundary_candidate_limited": info.get("photometry_boundary_candidate_limited", 0),
+        "boundary_sampling_limited": info.get("photometry_boundary_sampling_limited", 0),
         "measurements": measurements,
     }
     (out / "panorama-summary.json").write_text(

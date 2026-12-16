@@ -123,3 +123,37 @@ def test_edge_without_holdout_evidence_is_marked_insufficient() -> None:
     assert result.boundary_unsupported == 1
     assert result.boundaries[0].after is None
     assert result.reason is None
+
+
+@pytest.mark.parametrize(
+    ("observed", "available", "blocks", "reason", "candidate_limited", "sampling_limited"),
+    [
+        (0, 0, 0, "no_overlap", 0, 0),
+        (20, 0, 0, "no_holdout", 1, 0),
+        (20, 5, 2, "too_few_candidates", 1, 0),
+        (20, 20, 1, "single_block", 1, 0),
+        (20, 20, 3, "sampling_insufficient", 0, 1),
+        (20, 20, None, "candidate_support_unknown", 0, 0),
+    ],
+)
+def test_explains_why_an_edge_cannot_be_validated(
+    observed: int,
+    available: int,
+    blocks: int | None,
+    reason: str,
+    candidate_limited: int,
+    sampling_limited: int,
+) -> None:
+    data = _samples()
+    sampling = BackgroundSamplingReport(
+        (), (SamplingBoundary(0, 0, observed, available, 0, blocks),), 1000, 1000, 0, 1000
+    )
+    result = regional_background_check(
+        [RegionalResiduals(0, 1, data.blocks, data.candidate, data.references, sampling=sampling)]
+    )
+    assert result.boundaries[0].support_reason == reason
+    assert result.boundaries[0].available_blocks == blocks
+    assert result.boundaries[0].after is None
+    assert result.boundary_candidate_limited == candidate_limited
+    assert result.boundary_sampling_limited == sampling_limited
+    assert result.boundary_unsupported == int(observed > 0)

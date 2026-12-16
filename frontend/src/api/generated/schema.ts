@@ -2257,6 +2257,16 @@ export interface components {
              * @default 0
              */
             photometry_boundary_worsened?: number;
+            /**
+             * Photometry Boundary Candidate Limited
+             * @default 0
+             */
+            photometry_boundary_candidate_limited?: number;
+            /**
+             * Photometry Boundary Sampling Limited
+             * @default 0
+             */
+            photometry_boundary_sampling_limited?: number;
             /** Seam Changed Fraction */
             seam_changed_fraction?: number | null;
             /**

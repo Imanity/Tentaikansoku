@@ -66,7 +66,7 @@ class PanoramaPhotometryParams(BaseModel):
 
 class PanoramaPhotometryOperator(Operator[PanoramaPhotometryParams]):
     id: ClassVar[str] = "panorama_photometry"
-    version: ClassVar[int] = 9
+    version: ClassVar[int] = 10
     title: ClassVar[str] = "匹配天空背景"
     description: ClassVar[str] = (
         "在共同天区做RGB差分；常量 / 逐帧二维保留锚点，共享场统一黑位和曝光，减少背景接缝。"

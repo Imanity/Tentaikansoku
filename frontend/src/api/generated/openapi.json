@@ -7727,6 +7727,16 @@
             "title": "Photometry Boundary Worsened",
             "default": 0
           },
+          "photometry_boundary_candidate_limited": {
+            "type": "integer",
+            "title": "Photometry Boundary Candidate Limited",
+            "default": 0
+          },
+          "photometry_boundary_sampling_limited": {
+            "type": "integer",
+            "title": "Photometry Boundary Sampling Limited",
+            "default": 0
+          },
           "seam_changed_fraction": {
             "anyOf": [
               {

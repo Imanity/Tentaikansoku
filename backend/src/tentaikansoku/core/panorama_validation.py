@@ -61,6 +61,8 @@ class BoundaryCell:
     chroma_after: float | None
     rgb_worse: bool
     chroma_worse: bool
+    available_blocks: int | None = None
+    support_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +86,8 @@ class RegionalBackgroundReport:
     boundary_unsupported: int = 0
     boundary_worsened: int = 0
     sampling: tuple[PairSamplingReport, ...] = ()
+    boundary_candidate_limited: int = 0
+    boundary_sampling_limited: int = 0
 
 
 def _errors(
@@ -204,6 +208,22 @@ def regional_background_check(
                 available = meta.available if meta else count
                 number = len(np.unique(blocks[keep], axis=0))
                 supported = count >= 6 and number >= 2
+                available_blocks = meta.available_blocks if meta else number
+                support_reason = (
+                    None
+                    if supported
+                    else "no_overlap"
+                    if observed == 0
+                    else "no_holdout"
+                    if available == 0
+                    else "too_few_candidates"
+                    if available < 6
+                    else "candidate_support_unknown"
+                    if available_blocks is None
+                    else "single_block"
+                    if available_blocks < 2
+                    else "sampling_insufficient"
+                )
                 errors = _errors(data[keep], tuple(r[keep] for r in references), supported)
                 boundaries.append(
                     BoundaryCell(
@@ -217,6 +237,8 @@ def regional_background_check(
                         number,
                         supported,
                         *errors,
+                        available_blocks,
+                        support_reason,
                     )
                 )
                 if errors[-2] or errors[-1]:
@@ -266,6 +288,11 @@ def regional_background_check(
         edge_unsupported,
         edge_worsened,
         tuple(sampling),
+        sum(
+            c.support_reason in ("no_holdout", "too_few_candidates", "single_block")
+            for c in boundaries
+        ),
+        sum(c.support_reason == "sampling_insufficient" for c in boundaries),
     )
 
 

@@ -104,6 +104,7 @@ class SamplingBoundary:
     observed: int
     available: int
     selected: int
+    available_blocks: int | None = None
 
 
 @dataclass(frozen=True)
@@ -232,18 +233,22 @@ def balanced_background_samples(
     cursor = np.zeros(len(keys), np.int64)
     counts = np.zeros(len(keys), np.int64)
     chosen: list[int] = []
+    nearest = np.full(n, np.inf, np.float32)
+
+    def add_index(index: int) -> bool:
+        if nearest[index] < max(min_distance, 1e-8):
+            return False
+        chosen.append(index)
+        counts[groups[index]] += 1
+        np.minimum(nearest, _distance(positions, positions[index]), out=nearest)
+        return True
 
     def add(group: int) -> bool:
         while cursor[group] < len(pools[group]):
             index = pools[group][int(cursor[group])]
             cursor[group] += 1
-            if chosen and np.any(
-                _distance(positions[np.asarray(chosen)], positions[index]) < max(min_distance, 1e-8)
-            ):
-                continue
-            chosen.append(index)
-            counts[group] += 1
-            return True
+            if add_index(index):
+                return True
         return False
 
     training_goal = min(
@@ -261,6 +266,32 @@ def balanced_background_samples(
     for group in held_groups:
         if not counts[group] and len(chosen) < held_goal:
             add(group)
+    # 先保住宏块支持，再把剩余留出名额用于有跨格候选的稀疏边缘。
+    # 只按几何 / 身份分配，不读取RGB；不足不改成训练点补数。
+    if edge_tags is not None:
+        edge_targets = []
+        for role in (0, 1):
+            for side in range(5):
+                marked = validation & ((edge_tags[:, role] & (1 << side)) != 0)
+                ids = np.flatnonzero(marked).astype(np.int64)
+                if len(ids) >= 6 and len(np.unique(groups[ids])) >= 2:
+                    values = positions[ids]
+                    order = np.lexsort((values[:, 3], values[:, 2], values[:, 1], values[:, 0]))
+                    edge_targets.append((len(ids), role, side, ids[order], marked))
+        for _, _, _, ids, marked in sorted(edge_targets, key=lambda item: item[:3]):
+            while len(chosen) < held_goal:
+                check()
+                selected = np.asarray(chosen, np.int64)
+                current = selected[marked[selected]]
+                covered = np.unique(groups[current])
+                if len(current) >= 6 and len(covered) >= 2:
+                    break
+                candidates = ids[nearest[ids] >= max(min_distance, 1e-8)]
+                if len(covered) < 2:
+                    candidates = candidates[~np.isin(groups[candidates], covered)]
+                if not len(candidates):
+                    break
+                add_index(int(candidates[np.argmax(nearest[candidates])]))
     while len(chosen) < held_goal:
         previous = len(chosen)
         for group in held_groups:
@@ -302,6 +333,7 @@ def balanced_background_samples(
                         int(marked.sum()),
                         int(np.count_nonzero(marked & validation)),
                         int(np.count_nonzero(marked[take] & validation[take])),
+                        len(np.unique(groups[marked & validation])),
                     )
                 )
     held_count = int(validation[take].sum())
