@@ -25,6 +25,14 @@ const en: Messages = {
     yaw: 'Yaw',
     pitch: 'Pitch',
     roll: 'Roll / level',
+    level: 'Level to horizon',
+    levelPick:
+      'Click two points far apart on the horizon in the preview ({{count}} / 2). If the horizon is hidden, click the approximate height of distant hill bases or tree lines.',
+    levelCancel: 'Cancel',
+    leveled:
+      'Leveled: camera elevation {{elevation}}°, tilt {{tilt}}°. Yaw, pitch and roll are now relative to the true horizon; at pitch 0 the horizon runs straight through the center.',
+    levelUnset: 'To straighten the horizon, choose "Level to horizon" and click two points on it.',
+    clearLevel: 'Clear leveling',
     scale: 'Center scale',
     scaleHint:
       'At 1× the image center matches the original pixels; wide-angle edges are compressed in stereographic and similar projections (about 1.8× downsampling at the edge of a 14 mm frame). Use 1.2–1.3× to keep edge detail; output size and stacking time grow accordingly.',
@@ -549,6 +557,8 @@ const en: Messages = {
     panorama_not_ready:
       'The whole-sequence sky is not ready; run up to the whole-sequence sky step first',
     panorama_invalid: 'Invalid panorama settings: the projection cannot see the camera frame',
+    panorama_level_points:
+      'Cannot level: the two points must be on the horizon, inside the preview and at least 5° apart',
     halpha_unavailable: 'This template does not support external Hα',
     halpha_dependencies: 'Install the optional halpha components first',
     halpha_source: 'Select a directory containing the three supported CAR Hα FITS files',

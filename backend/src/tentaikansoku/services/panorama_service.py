@@ -14,7 +14,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, Field
 
-from tentaikansoku.core.align.view import ViewGeometry
+from tentaikansoku.core.align.view import ViewGeometry, fit_horizon
 from tentaikansoku.core.background import fit_background, grid_samples, normalized_grid
 from tentaikansoku.core.display import stretch_params
 from tentaikansoku.core.errors import InvalidInputError
@@ -22,7 +22,7 @@ from tentaikansoku.core.segment import sample_mask
 from tentaikansoku.core.sky_background import edge_weight
 from tentaikansoku.pipeline.operators.compose import STATIC_FEATHER
 from tentaikansoku.pipeline.operators.gradient import GradientParams
-from tentaikansoku.pipeline.operators.panorama_view import resolve_view
+from tentaikansoku.pipeline.operators.panorama_view import resolve_view, view_rotation
 from tentaikansoku.pipeline.panorama import PanoramaView, SkyAtlas
 from tentaikansoku.pipeline.segmentation import SkyMask
 from tentaikansoku.services.artifact_reader import ArtifactReader
@@ -30,7 +30,7 @@ from tentaikansoku.services.errors import ConflictError, InvalidRequestError
 from tentaikansoku.services.event_bus import EventBus
 from tentaikansoku.services.events import UserInputPayload
 from tentaikansoku.services.project_service import OpenProject
-from tentaikansoku.storage.project_file import PanoramaSettings
+from tentaikansoku.storage.project_file import HorizonLevel, PanoramaSettings
 
 _PREVIEW_LONG_EDGE = 1024
 _MAX_PIXELS = 3.0  # 与 panorama_view 的默认上限一致（只影响预览里报告的输出尺寸）
@@ -77,6 +77,17 @@ class PanoramaPreview(BaseModel):
     time_s: float
 
 
+class PanoramaLevelRequest(BaseModel):
+    """地平线校平：当前（预览所用的）设置与预览中点出的地平线点。"""
+
+    settings: PanoramaSettings
+    points: list[tuple[float, float]] = Field(
+        min_length=2,
+        max_length=8,
+        description="地平线上的点，投影平面坐标 (x, y)，与预览的 canvas / crop 同单位",
+    )
+
+
 class PanoramaService:
     def __init__(self, reader: ArtifactReader, bus: EventBus) -> None:
         self._reader = reader
@@ -107,6 +118,41 @@ class PanoramaService:
             project.id, UserInputPayload(kind="panorama", summary=summary), actor="user"
         )
         return self.info(project)
+
+    def level(self, project: OpenProject, request: PanoramaLevelRequest) -> PanoramaSettings:
+        """按地平线上的点校平：返回新设置（不保存），地平线水平地穿过画面中心、中心方位不变。
+
+        转向 / 俯仰 / 旋转改为相对真实地平线：俯仰与旋转归零，转向取原视角中心的方位。
+        自定义裁切框在新朝向下不再对应同一范围，回到全部覆盖。
+        """
+        atlas = self._reader.snapshot(project).resolve("sky_atlas", "atlas").artifact
+        if not isinstance(atlas, SkyAtlas) or atlas.camera is None:
+            raise ConflictError(
+                "全序列天空尚未生成，请先运行到「全序列天空」步骤",
+                message_key="errors.panorama_not_ready",
+            )
+        settings = request.settings
+        # 投影平面坐标即焦距 1、主点在原点时的像素坐标
+        camera = atlas.camera.to_core()
+        rotation = view_rotation(settings)
+        probe = ViewGeometry(settings.projection, 2, 2, 1.0, 0.0, 0.0, camera, rotation)
+        xs = [p[0] for p in request.points]
+        ys = [p[1] for p in request.points]
+        try:
+            fit = fit_horizon(probe, xs, ys)
+        except InvalidInputError as exc:
+            raise InvalidRequestError(str(exc), message_key="errors.panorama_level_points") from exc
+        update: dict[str, object] = {
+            "level": HorizonLevel(
+                elevation_deg=math.degrees(fit.elevation), tilt_deg=math.degrees(fit.tilt)
+            ),
+            "yaw_deg": math.degrees(fit.yaw),
+            "pitch_deg": 0.0,
+            "roll_deg": 0.0,
+        }
+        if settings.frame == "custom":
+            update |= {"frame": "auto", "crop": None}
+        return settings.model_copy(update=update)
 
     def preview(self, project: OpenProject, settings: PanoramaSettings) -> PanoramaPreview:
         snap = self._reader.snapshot(project)

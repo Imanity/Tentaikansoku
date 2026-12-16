@@ -16,7 +16,11 @@ from tentaikansoku.services.halpha_service import (
     HalphaPreviewRequest,
 )
 from tentaikansoku.services.models import ResultPreviewInfo, ResultPreviewJob, ResultsInfo
-from tentaikansoku.services.panorama_service import PanoramaInfo, PanoramaPreview
+from tentaikansoku.services.panorama_service import (
+    PanoramaInfo,
+    PanoramaLevelRequest,
+    PanoramaPreview,
+)
 from tentaikansoku.storage.project_file import HalphaSettings, PanoramaSettings
 
 router = APIRouter(prefix="/projects", tags=["results"], responses=ERROR_RESPONSES)
@@ -103,6 +107,12 @@ def set_panorama(project_id: str, body: PanoramaSettings, state: State) -> Panor
 def preview_panorama(project_id: str, body: PanoramaSettings, state: State) -> PanoramaPreview:
     """按未保存的设置即时渲染整个画布（代理分辨率，不排队、不保存）。"""
     return state.panorama.preview(state.projects.get(project_id), body)
+
+
+@router.post("/{project_id}/panorama-level", operation_id="levelPanorama")
+def level_panorama(project_id: str, body: PanoramaLevelRequest, state: State) -> PanoramaSettings:
+    """按预览中点出的地平线校平，返回新设置（不保存）：之后转向 / 俯仰 / 旋转相对真实地平线。"""
+    return state.panorama.level(state.projects.get(project_id), body)
 
 
 @router.get("/{project_id}/inputs/halpha", operation_id="getHalpha")

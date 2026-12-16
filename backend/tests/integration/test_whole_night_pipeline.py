@@ -188,6 +188,7 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
     assert area > 1.8 * (camera[2] - camera[0]) * (camera[3] - camera[1])
     assert canvas[2] - canvas[0] > 1.15 * (camera[2] - camera[0])
     assert preview.json()["image"].startswith("data:image/jpeg;base64,")
+    _check_horizon_level(client, pid, preview.json()["canvas"])
 
     # 相机画面以外覆盖过少的天空渐隐：半透明处几乎都是覆盖不足的像素，覆盖足够处不透明
     assert metrics[("compose", "faded_fraction")] > 0
@@ -266,3 +267,43 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
     expected = (np.clip(layer[..., [2, 1, 0, 3]], 0, 1) * 65535 + 0.5).astype(np.uint16)
     assert np.array_equal(tiff, expected)
     assert not (art / steps["export"]["cache_key"] / "ground_bgra.npy").exists()
+
+
+def _check_horizon_level(client: TestClient, pid: str, canvas: list[float]) -> None:
+    """地平线校平接口：返回不保存的新设置；在校平后的视角里，地平线就是过中心的水平线。"""
+    settings = client.get(f"/api/projects/{pid}/inputs/panorama").json()["settings"]
+    y = canvas[1] + 0.7 * (canvas[3] - canvas[1])
+    points = [
+        [canvas[0] + 0.25 * (canvas[2] - canvas[0]), y],
+        [canvas[2] - 0.2 * (canvas[2] - canvas[0]), y + 0.05],
+    ]
+    resp = client.post(
+        f"/api/projects/{pid}/panorama-level", json={"settings": settings, "points": points}
+    )
+    assert resp.status_code == 200, resp.text
+    leveled = resp.json()
+    level = leveled["level"]
+    assert leveled["pitch_deg"] == 0
+    assert leveled["roll_deg"] == 0
+    assert leveled["frame"] == settings["frame"]
+    # 立体投影中过中心的大圆是直线：在校平后的视角里沿中心水平线再点两下，姿态不变
+    again = client.post(
+        f"/api/projects/{pid}/panorama-level",
+        json={"settings": leveled, "points": [[-0.6, 0.0], [0.5, 0.0]]},
+    )
+    assert again.status_code == 200, again.text
+    for key in ("elevation_deg", "tilt_deg"):
+        assert abs(again.json()["level"][key] - level[key]) < 1e-6
+    assert abs(again.json()["yaw_deg"] - leveled["yaw_deg"]) < 1e-6
+    preview = client.post(f"/api/projects/{pid}/panorama-preview", json=leveled)
+    assert preview.status_code == 200, preview.text
+    # 校平不保存
+    assert (
+        client.get(f"/api/projects/{pid}/inputs/panorama").json()["settings"].get("level") is None
+    )
+    close = client.post(
+        f"/api/projects/{pid}/panorama-level",
+        json={"settings": settings, "points": [[0.0, 0.3], [0.02, 0.3]]},
+    )
+    assert close.status_code == 400
+    assert close.json()["error"]["message_key"] == "errors.panorama_level_points"

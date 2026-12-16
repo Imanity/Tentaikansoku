@@ -31,6 +31,7 @@ from tentaikansoku.core.align.transform import (
     RotationTransform,
     Transform,
 )
+from tentaikansoku.core.errors import InvalidInputError
 
 Float64Array = npt.NDArray[np.float64]
 Projection = Literal[
@@ -70,6 +71,65 @@ def orientation(yaw: float, pitch: float, roll: float) -> Float64Array:
     r_roll = np.array([[cr, -sr, 0.0], [sr, cr, 0.0], [0.0, 0.0, 1.0]])
     out: Float64Array = r_yaw @ r_pitch @ r_roll
     return out
+
+
+def level_rotation(elevation: float, tilt: float) -> Float64Array:
+    """水平参考系局部方向 → 相机方向的旋转 ``L``（弧度）。
+
+    水平参考系与相机约定相同（x 向右、y 向下、z 朝前），但 y 轴竖直指向天底、z 轴是相机光轴
+    在地平面上的投影。``elevation`` 是相机光轴高出地平线的角度，``tilt`` 是相机绕光轴的倾斜
+    （> 0 时原画面中的地平线右端偏高）。``L = R_roll(−tilt) · R_pitch(−elevation)``，
+    两者为 0 时是单位阵。天顶在相机坐标中为 ``L · (0, −1, 0)``。
+    """
+    return orientation(0.0, 0.0, -tilt) @ orientation(0.0, -elevation, 0.0)
+
+
+@dataclass(frozen=True)
+class HorizonFit:
+    """由地平线上的点求得的水平参考（弧度），见 :func:`fit_horizon`。"""
+
+    elevation: float
+    """相机光轴高出地平线的角度。"""
+    tilt: float
+    """相机绕光轴的倾斜（> 0 时原画面中的地平线右端偏高）。"""
+    yaw: float
+    """水平参考系中、让视角中心保持原方位的转向角。"""
+
+
+_MIN_HORIZON_SPREAD = math.sqrt(1.0 - math.cos(math.radians(5.0)))
+
+
+def fit_horizon(view: ViewGeometry, x: npt.ArrayLike, y: npt.ArrayLike) -> HorizonFit:
+    """用户在视角中点出的地平线点（至少两个）→ 相机相对真实地平线的姿态。
+
+    各点经视角投影回到相机方向后，拟合过原点的平面（地平线大圆）：法向量为点方向矩阵最小
+    奇异值对应的右奇异向量，取朝当前视角「上方」的一侧为天顶。两点时即两方向的叉积。
+    返回的 ``yaw`` 让视角中心保持原来的方位：校平后俯仰与旋转为 0，地平线水平地穿过画面中心。
+
+    Raises:
+        InvalidInputError: 点不在投影范围内、不足两个，或彼此太近 / 近乎相对（相隔 < 5°）。
+    """
+    rays = view.pixel_to_ray(x, y)
+    if len(rays) < 2:
+        raise InvalidInputError("至少需要地平线上的两个点")
+    if not np.isfinite(rays).all():
+        raise InvalidInputError("所点位置不在投影范围内")
+    singular, vectors = np.linalg.svd(rays, full_matrices=True)[1:]
+    if len(singular) < 2 or float(singular[1]) < _MIN_HORIZON_SPREAD:
+        raise InvalidInputError("地平线上的点需相隔 5° 以上，且不能在相对的两侧")
+    zenith = vectors[-1]
+    up = view.rotation @ np.array([0.0, -1.0, 0.0])
+    if float(zenith @ up) < 0:
+        zenith = -zenith
+    elevation = math.asin(float(np.clip(zenith[2], -1.0, 1.0)))
+    tilt = math.atan2(-float(zenith[0]), -float(zenith[1]))
+    forward = level_rotation(elevation, tilt).T @ (view.rotation @ np.array([0.0, 0.0, 1.0]))
+    yaw = (
+        math.atan2(float(forward[0]), float(forward[2]))
+        if math.hypot(float(forward[0]), float(forward[2])) > 1e-9
+        else 0.0
+    )
+    return HorizonFit(elevation, tilt, yaw)
 
 
 @dataclass(frozen=True)

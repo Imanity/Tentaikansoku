@@ -132,6 +132,15 @@ PanoramaProjection = Literal[
 PanoramaFrame = Literal["auto", "camera", "custom"]
 
 
+class HorizonLevel(BaseModel):
+    """地平线校平（algorithms.md §12.6）：相机相对真实地平线的姿态，由预览上点的地平线求得。"""
+
+    elevation_deg: float = Field(0.0, ge=-90, le=90, description="相机光轴高出地平线的角度")
+    tilt_deg: float = Field(
+        0.0, ge=-180, le=180, description="相机绕光轴的倾斜；> 0 时原画面中的地平线右端偏高"
+    )
+
+
 class PanoramaSettings(BaseModel):
     """全景视角（algorithms.md §12.6）：投影、显示时刻、朝向、比例与裁切，以及是否贴回地景。
 
@@ -144,6 +153,11 @@ class PanoramaSettings(BaseModel):
     )
     time_s: float | None = Field(
         None, description="显示时刻（拍摄时间的 Unix 秒）；None 表示基准帧拍摄时刻"
+    )
+    level: HorizonLevel | None = Field(
+        None,
+        description="地平线校平；设置后转向 / 俯仰 / 旋转都相对真实地平线（转向时地平线保持水平），"
+        "None 时相对相机光轴",
     )
     yaw_deg: float = Field(0.0, ge=-180, le=180, description="视角中心向右转的角度")
     pitch_deg: float = Field(0.0, ge=-90, le=90, description="视角中心向上抬的角度")

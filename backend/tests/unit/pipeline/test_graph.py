@@ -16,7 +16,7 @@ from tentaikansoku.pipeline.panorama import PanoramaOutputInput, PanoramaViewInp
 from tentaikansoku.pipeline.registry import OperatorRegistry, build_default_registry
 from tentaikansoku.pipeline.segmentation import MaskStrokesInput
 from tentaikansoku.pipeline.templates import DEMO, FIXED, TRACKING
-from tentaikansoku.storage.project_file import MaskStroke
+from tentaikansoku.storage.project_file import HorizonLevel, MaskStroke, PanoramaSettings
 
 
 def _sources(*names: str, size: int = 100) -> dict[str, Artifact]:
@@ -281,3 +281,17 @@ def test_meteor_review_only_invalidates_paste_and_export(registry: OperatorRegis
     changed = Graph.build(FIXED, {}, registry, project_inputs=inputs).cache_keys("full")
     # 审核结果不影响堆栈（全部候选都已从天空堆栈中剔除），只重算贴回与导出
     assert [s for s in base if base[s] != changed[s]] == ["extract", "paste", "export"]
+
+
+def test_horizon_level_keys_view_only_when_set(registry: OperatorRegistry) -> None:
+    # 未校平时不写 level：与加入校平之前同一缓存键（旧项目不必从原片重新堆栈）
+    assert "level" not in PanoramaViewInput().model_dump(mode="json")["settings"]
+    base = Graph.build(FIXED, {}, registry, project_inputs=_sources("a.ARW")).cache_keys("full")
+    leveled = _sources("a.ARW")
+    level = HorizonLevel(elevation_deg=18.0, tilt_deg=1.5)
+    leveled["panorama"] = PanoramaViewInput(settings=PanoramaSettings(level=level))
+    keys = Graph.build(FIXED, {}, registry, project_inputs=leveled).cache_keys("full")
+    assert keys["view"] != base["view"]
+    assert keys["stack"] != base["stack"]
+    assert keys["atlas"] == base["atlas"]
+    assert keys["segment"] == base["segment"]

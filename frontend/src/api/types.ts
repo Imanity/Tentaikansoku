@@ -65,6 +65,7 @@ export type PanoramaSettings = Schemas['PanoramaSettings'];
 export type PanoramaInfo = Schemas['PanoramaInfo'];
 export type PanoramaPreview = Schemas['PanoramaPreview'];
 export type PanoramaProjection = NonNullable<PanoramaSettings['projection']>;
+export type HorizonLevel = Schemas['HorizonLevel'];
 export type HalphaSettings = Schemas['HalphaSettings'];
 export type HalphaInfo = Schemas['HalphaInfo'];
 export type HalphaPreviewRequest = Schemas['HalphaPreviewRequest'];

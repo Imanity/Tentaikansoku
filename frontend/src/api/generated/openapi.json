@@ -4064,6 +4064,89 @@
         }
       }
     },
+    "/api/projects/{project_id}/panorama-level": {
+      "post": {
+        "tags": [
+          "results"
+        ],
+        "summary": "Level Panorama",
+        "description": "按预览中点出的地平线校平，返回新设置（不保存）：之后转向 / 俯仰 / 旋转相对真实地平线。",
+        "operationId": "levelPanorama",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PanoramaLevelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PanoramaSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求不合法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "资源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "状态冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/inputs/halpha": {
       "get": {
         "tags": [
@@ -6062,6 +6145,29 @@
         "type": "object",
         "title": "Health"
       },
+      "HorizonLevel": {
+        "properties": {
+          "elevation_deg": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Elevation Deg",
+            "description": "相机光轴高出地平线的角度",
+            "default": 0.0
+          },
+          "tilt_deg": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Tilt Deg",
+            "description": "相机绕光轴的倾斜；> 0 时原画面中的地平线右端偏高",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "HorizonLevel",
+        "description": "地平线校平（algorithms.md §12.6）：相机相对真实地平线的姿态，由预览上点的地平线求得。"
+      },
       "JobFinishedEvent": {
         "properties": {
           "seq": {
@@ -7092,6 +7198,40 @@
         ],
         "title": "PanoramaInfo"
       },
+      "PanoramaLevelRequest": {
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/PanoramaSettings"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 2,
+            "title": "Points",
+            "description": "地平线上的点，投影平面坐标 (x, y)，与预览的 canvas / crop 同单位"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "points"
+        ],
+        "title": "PanoramaLevelRequest",
+        "description": "地平线校平：当前（预览所用的）设置与预览中点出的地平线点。"
+      },
       "PanoramaPreview": {
         "properties": {
           "image": {
@@ -7232,6 +7372,17 @@
             ],
             "title": "Time S",
             "description": "显示时刻（拍摄时间的 Unix 秒）；None 表示基准帧拍摄时刻"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HorizonLevel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "地平线校平；设置后转向 / 俯仰 / 旋转都相对真实地平线（转向时地平线保持水平），None 时相对相机光轴"
           },
           "yaw_deg": {
             "type": "number",

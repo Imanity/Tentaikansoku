@@ -17,7 +17,13 @@ import { notifications } from '@mantine/notifications';
 import { type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { usePanorama, usePanoramaPreview, useRunJob, useSetPanorama } from '@/api/queries';
+import {
+  useLevelPanorama,
+  usePanorama,
+  usePanoramaPreview,
+  useRunJob,
+  useSetPanorama,
+} from '@/api/queries';
 import type { PanoramaProjection, PanoramaSettings } from '@/api/types';
 import { errorMessage } from '@/i18n';
 import { useEventStore } from '@/stores/eventStore';
@@ -30,6 +36,7 @@ interface Props {
 }
 
 type Bounds = [number, number, number, number];
+type Point = [number, number];
 const PROJECTIONS: PanoramaProjection[] = [
   'stereographic',
   'equirectangular',
@@ -43,6 +50,7 @@ const CAMERA_FRAME: Partial<PanoramaSettings> = {
   projection: 'camera',
   frame: 'camera',
   time_s: null,
+  level: null,
   yaw_deg: 0,
   pitch_deg: 0,
   roll_deg: 0,
@@ -56,6 +64,7 @@ function normalize(s: PanoramaSettings | undefined): Required<PanoramaSettings> 
   return {
     projection: s?.projection ?? 'stereographic',
     time_s: s?.time_s ?? null,
+    level: s?.level ?? null,
     yaw_deg: s?.yaw_deg ?? 0,
     pitch_deg: s?.pitch_deg ?? 0,
     roll_deg: s?.roll_deg ?? 0,
@@ -108,6 +117,50 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
   const requested = useMemo(() => JSON.parse(debounced) as PanoramaSettings, [debounced]);
   const preview = usePanoramaPreview(projectId, requested, ready);
   const change = (update: Partial<PanoramaSettings>) => setDraft({ ...value, ...update });
+  const level = useLevelPanorama(projectId);
+  // 校平取点：记下取点时的设置，设置一变（预览随之变化）已点的点就作废
+  const [picking, setPicking] = useState<{ identity: string; points: Point[] } | null>(null);
+  const picks = picking === null ? null : picking.identity === identity ? picking.points : [];
+  // 点的坐标属于正在显示的预览：只在预览与当前设置一致时取点
+  const previewCurrent =
+    preview.data !== undefined && !preview.isFetching && identity === debounced;
+
+  const pick = (point: Point) => {
+    if (picks === null || !previewCurrent) return;
+    const points = [...picks, point];
+    if (points.length < 2) {
+      setPicking({ identity, points });
+      return;
+    }
+    setPicking(null);
+    level.mutate(
+      { settings: requested, points },
+      {
+        onSuccess: (leveled) => {
+          const n = normalize(leveled);
+          setDraft((d) => ({
+            ...(d ?? server),
+            level: n.level,
+            yaw_deg: n.yaw_deg,
+            pitch_deg: n.pitch_deg,
+            roll_deg: n.roll_deg,
+            frame: n.frame,
+            crop: n.crop,
+          }));
+        },
+        onError: (error) => notifications.show({ color: 'red', message: errorMessage(t, error) }),
+      },
+    );
+  };
+
+  useEffect(() => {
+    if (picking === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPicking(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [picking]);
 
   const apply = async () => {
     if (busy) return;
@@ -151,6 +204,8 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
             camera={preview.data.camera}
             loading={preview.isFetching}
             disabled={busy}
+            picks={picks}
+            onPick={pick}
             onCrop={(crop) => change({ frame: 'custom', crop })}
           />
         ) : (
@@ -200,6 +255,40 @@ export function PanoramaEditor({ projectId, onClose }: Props) {
               }
             />
             <TimeSlider info={info.data} value={value.time_s} disabled={busy} onChange={change} />
+            <div>
+              <Group gap="xs">
+                <Button
+                  size="compact-xs"
+                  variant={picks === null ? 'default' : 'filled'}
+                  disabled={busy || (picks === null && !previewCurrent)}
+                  loading={level.isPending}
+                  onClick={() => setPicking(picks === null ? { identity, points: [] } : null)}
+                >
+                  {t(picks === null ? 'panorama.level' : 'panorama.levelCancel')}
+                </Button>
+                {value.level && picks === null && (
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    disabled={busy}
+                    // 回到相对相机光轴的朝向：原来的转向 / 俯仰数值在两种参考下含义不同
+                    onClick={() => change({ level: null, yaw_deg: 0, pitch_deg: 0, roll_deg: 0 })}
+                  >
+                    {t('panorama.clearLevel')}
+                  </Button>
+                )}
+              </Group>
+              <Text size="xs" c={picks === null ? 'dimmed' : 'yellow'} mt={4}>
+                {picks !== null
+                  ? t('panorama.levelPick', { count: picks.length })
+                  : value.level
+                    ? t('panorama.leveled', {
+                        elevation: (value.level.elevation_deg ?? 0).toFixed(1),
+                        tilt: (value.level.tilt_deg ?? 0).toFixed(1),
+                      })
+                    : t('panorama.levelUnset')}
+              </Text>
+            </div>
             <Labeled label={t('panorama.yaw')} value={`${value.yaw_deg.toFixed(0)}°`}>
               <Slider
                 min={-180}
@@ -414,6 +503,8 @@ function CropCanvas({
   camera,
   loading,
   disabled,
+  picks,
+  onPick,
   onCrop,
 }: {
   image: string;
@@ -422,12 +513,16 @@ function CropCanvas({
   camera: Bounds | null;
   loading: boolean;
   disabled: boolean;
+  /** 校平取点中（已点的点，投影平面坐标）；null 时拖拽为裁切。 */
+  picks: Point[] | null;
+  onPick: (point: Point) => void;
   onCrop: (crop: Bounds) => void;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const { ref: areaRef, width: areaWidth, height: areaHeight } = useElementSize();
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [hover, setHover] = useState<Point | null>(null);
   const [cw, ch] = [canvas[2] - canvas[0], canvas[3] - canvas[1]];
   const toPct = (b: Bounds) => ({
     left: `${((b[0] - canvas[0]) / cw) * 100}%`,
@@ -469,23 +564,62 @@ function CropCanvas({
         className={classes.canvas}
         style={{ width: fitWidth, height: fitWidth / ratio }}
         data-loading={loading || undefined}
+        data-picking={picks !== null || undefined}
         onPointerDown={(e) => {
           if (disabled) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
           const p = fraction(e);
+          if (picks !== null) {
+            onPick([canvas[0] + p.x * cw, canvas[1] + p.y * ch]);
+            return;
+          }
+          e.currentTarget.setPointerCapture(e.pointerId);
           setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
         }}
         onPointerMove={(e) => {
-          if (!drag) return;
           const p = fraction(e);
+          if (picks !== null) {
+            setHover([canvas[0] + p.x * cw, canvas[1] + p.y * ch]);
+            return;
+          }
+          if (!drag) return;
           setDrag({ ...drag, x1: p.x, y1: p.y });
         }}
+        onPointerLeave={() => setHover(null)}
         onPointerUp={finish}
         onPointerCancel={() => setDrag(null)}
       >
         <img src={image} alt={t('panorama.preview')} className={classes.image} draggable={false} />
         {camera && <div className={classes.camera} style={toPct(camera)} />}
         <div className={classes.crop} style={toPct(dragBounds ?? crop)} />
+        {picks !== null && (
+          <svg
+            className={classes.picks}
+            viewBox={`${canvas[0]} ${canvas[1]} ${cw} ${ch}`}
+            preserveAspectRatio="none"
+            aria-hidden
+          >
+            {picks[0] && hover && (
+              <line
+                x1={picks[0][0]}
+                y1={picks[0][1]}
+                x2={hover[0]}
+                y2={hover[1]}
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </svg>
+        )}
+        {picks?.map(([x, y]) => (
+          <div
+            key={`${x},${y}`}
+            className={classes.pick}
+            data-testid="level-pick"
+            style={{
+              left: `${((x - canvas[0]) / cw) * 100}%`,
+              top: `${((y - canvas[1]) / ch) * 100}%`,
+            }}
+          />
+        ))}
       </div>
     </div>
   );

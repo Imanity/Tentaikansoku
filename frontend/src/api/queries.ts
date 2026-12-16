@@ -835,6 +835,24 @@ export function useSetPanorama(projectId: string) {
 }
 
 /** 按未保存的设置即时渲染整个全景画布（代理分辨率，不排队、不保存）。 */
+/** 按预览中点出的地平线点校平：返回新设置（不保存）。 */
+export function useLevelPanorama(projectId: string) {
+  return useMutation({
+    mutationFn: async (body: {
+      settings: PanoramaSettings;
+      points: [number, number][];
+    }): Promise<PanoramaSettings> => {
+      const data = await unwrap(
+        api.POST('/api/projects/{project_id}/panorama-level', {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      );
+      return { ...data, crop: asQuad(data.crop) };
+    },
+  });
+}
+
 export function usePanoramaPreview(
   projectId: string,
   settings: PanoramaSettings | null,

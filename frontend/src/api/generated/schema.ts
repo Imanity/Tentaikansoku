@@ -867,6 +867,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/panorama-level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Level Panorama
+         * @description 按预览中点出的地平线校平，返回新设置（不保存）：之后转向 / 俯仰 / 旋转相对真实地平线。
+         */
+        post: operations["levelPanorama"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/inputs/halpha": {
         parameters: {
             query?: never;
@@ -1458,6 +1478,24 @@ export interface components {
              */
             status?: string;
         };
+        /**
+         * HorizonLevel
+         * @description 地平线校平（algorithms.md §12.6）：相机相对真实地平线的姿态，由预览上点的地平线求得。
+         */
+        HorizonLevel: {
+            /**
+             * Elevation Deg
+             * @description 相机光轴高出地平线的角度
+             * @default 0
+             */
+            elevation_deg?: number;
+            /**
+             * Tilt Deg
+             * @description 相机绕光轴的倾斜；> 0 时原画面中的地平线右端偏高
+             * @default 0
+             */
+            tilt_deg?: number;
+        };
         /** JobFinishedEvent */
         JobFinishedEvent: {
             /**
@@ -1919,6 +1957,21 @@ export interface components {
             /** Native */
             native?: boolean | null;
         };
+        /**
+         * PanoramaLevelRequest
+         * @description 地平线校平：当前（预览所用的）设置与预览中点出的地平线点。
+         */
+        PanoramaLevelRequest: {
+            settings: components["schemas"]["PanoramaSettings"];
+            /**
+             * Points
+             * @description 地平线上的点，投影平面坐标 (x, y)，与预览的 canvas / crop 同单位
+             */
+            points: [
+                number,
+                number
+            ][];
+        };
         /** PanoramaPreview */
         PanoramaPreview: {
             /**
@@ -1996,6 +2049,8 @@ export interface components {
              * @description 显示时刻（拍摄时间的 Unix 秒）；None 表示基准帧拍摄时刻
              */
             time_s?: number | null;
+            /** @description 地平线校平；设置后转向 / 俯仰 / 旋转都相对真实地平线（转向时地平线保持水平），None 时相对相机光轴 */
+            level?: components["schemas"]["HorizonLevel"] | null;
             /**
              * Yaw Deg
              * @description 视角中心向右转的角度
@@ -5815,6 +5870,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PanoramaPreview"];
+                };
+            };
+            /** @description 请求不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 状态冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    levelPanorama: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PanoramaLevelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PanoramaSettings"];
                 };
             };
             /** @description 请求不合法 */

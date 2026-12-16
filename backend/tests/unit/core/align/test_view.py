@@ -1,4 +1,4 @@
-"""输出视角：投影往返、原相机视角退化、天空随时间转动、地景静止。"""
+"""输出视角：投影往返、原相机视角退化、天空随时间转动、地景静止、地平线校平。"""
 
 from __future__ import annotations
 
@@ -17,10 +17,13 @@ from tentaikansoku.core.align.view import (
     GroundViewTransform,
     SkyViewTransform,
     ViewGeometry,
+    fit_horizon,
     frame_outline_rays,
+    level_rotation,
     orientation,
     sky_view_transform,
 )
+from tentaikansoku.core.errors import InvalidInputError
 
 CAMERA = CameraModel.from_focal_35mm(1200, 800, 14.0, k1=-0.03, k2=0.004)
 
@@ -133,3 +136,79 @@ def test_sky_clock_interpolates_and_extrapolates() -> None:
         assert np.allclose(
             clock.rotation_at(t), rotation_matrix(axis, rate * (t - anchor)), atol=1e-9
         )
+
+
+# ---------------------------------------------------------------- 地平线校平
+# 相机光轴高出地平线 18°，绕光轴倾斜 2.5°（原画面中地平线右端偏高）
+TRUE_ELEVATION, TRUE_TILT = math.radians(18.0), math.radians(2.5)
+TRUE_LEVEL = level_rotation(TRUE_ELEVATION, TRUE_TILT)
+
+
+def _horizon_rays(azimuths_deg: np.ndarray) -> np.ndarray:
+    """真实地平线上给定方位（相对相机光轴的水平投影）的方向，相机坐标。"""
+    a = np.radians(azimuths_deg)
+    local = np.stack([np.sin(a), np.zeros_like(a), np.cos(a)], axis=1)
+    return local @ TRUE_LEVEL.T
+
+
+def test_level_rotation_zenith_and_tilt_sign() -> None:
+    zenith = TRUE_LEVEL @ np.array([0.0, -1.0, 0.0])
+    # 相机抬高：天顶偏向光轴；倾斜 > 0：天顶偏向画面左侧，地平线右端偏高
+    assert math.isclose(math.asin(zenith[2]), TRUE_ELEVATION, abs_tol=1e-12)
+    assert zenith[0] < 0
+    _x, y = ViewGeometry.native(CAMERA).ray_to_pixel(_horizon_rays(np.array([-30.0, 30.0])))
+    assert y[1] < y[0]
+    assert np.allclose(level_rotation(0.0, 0.0), np.eye(3))
+
+
+@pytest.mark.parametrize("projection", ["stereographic", "cylindrical", "camera", "fisheye"])
+def test_fit_horizon_recovers_attitude_and_levels_view(projection: str) -> None:
+    # 当前视角：相对相机光轴转向 12°、下压 8°、旋转 1°（地平线在其中是弯的、斜的）
+    view = _view(projection, rotation=orientation(0.21, -0.14, 0.017))
+    x, y = view.ray_to_pixel(_horizon_rays(np.array([-28.0, 33.0])))
+    assert np.isfinite(x).all()
+    assert np.isfinite(y).all()
+    fit = fit_horizon(view, x, y)
+    assert math.isclose(fit.elevation, TRUE_ELEVATION, abs_tol=1e-9)
+    assert math.isclose(fit.tilt, TRUE_TILT, abs_tol=1e-9)
+
+    def leveled(extra_yaw: float = 0.0) -> ViewGeometry:
+        q = level_rotation(fit.elevation, fit.tilt) @ orientation(fit.yaw + extra_yaw, 0.0, 0.0)
+        return replace(view, rotation=q)
+
+    # 校平后视角中心的方位不变：中心方向的水平投影与原来一致
+    def azimuth(v: ViewGeometry) -> float:
+        f = TRUE_LEVEL.T @ (v.rotation @ np.array([0.0, 0.0, 1.0]))
+        return math.atan2(f[0], f[2])
+
+    assert math.isclose(azimuth(leveled()), azimuth(view), abs_tol=1e-9)
+    # 地平线水平地穿过画面中心；之后转向（绕竖直轴）仍然水平
+    span = np.linspace(-45.0, 45.0, 19)
+    for extra in (0.0, math.radians(35.0)):
+        v = leveled(extra)
+        _hx, hy = v.ray_to_pixel(_horizon_rays(span + math.degrees(azimuth(v))))
+        ok = np.isfinite(hy)
+        assert ok.sum() >= 15
+        assert np.abs(hy[ok] - v.cy).max() < 1e-6
+
+
+def test_fit_horizon_uses_many_points_and_view_up_for_sign() -> None:
+    view = _view("stereographic")
+    x, y = view.ray_to_pixel(_horizon_rays(np.array([-40.0, -10.0, 15.0, 38.0])))
+    fit = fit_horizon(view, x, y)
+    assert math.isclose(fit.elevation, TRUE_ELEVATION, abs_tol=1e-9)
+    # 画面倒置时「上方」随之反转：天顶取另一侧，相机光轴在地平线之下
+    flipped = replace(view, rotation=orientation(0.0, 0.0, math.pi))
+    fx, fy = flipped.ray_to_pixel(_horizon_rays(np.array([-30.0, 30.0])))
+    assert math.isclose(fit_horizon(flipped, fx, fy).elevation, -TRUE_ELEVATION, abs_tol=1e-9)
+
+
+def test_fit_horizon_rejects_bad_points() -> None:
+    view = _view("stereographic")
+    x, y = view.ray_to_pixel(_horizon_rays(np.array([10.0, 12.0])))
+    with pytest.raises(InvalidInputError):
+        fit_horizon(view, x, y)  # 相隔 2°
+    with pytest.raises(InvalidInputError):
+        fit_horizon(view, [800.0], [500.0])
+    with pytest.raises(InvalidInputError):
+        fit_horizon(view, [800.0, 1e9], [500.0, 1e9])  # 超出立体投影定义域

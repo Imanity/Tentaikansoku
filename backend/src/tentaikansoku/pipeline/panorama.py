@@ -8,12 +8,12 @@
 from __future__ import annotations
 
 import math
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import cv2
 import numpy as np
 import numpy.typing as npt
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
 from tentaikansoku.core.align.camera import CameraModel
 from tentaikansoku.core.align.transform import Transform
@@ -42,6 +42,15 @@ class PanoramaViewInput(Artifact):
 
     kind: ClassVar[str] = "panorama_view_input"
     settings: PanoramaSettings = Field(default_factory=PanoramaSettings)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_level(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """未校平时不写 ``level``：缓存键与加入校平之前一致，旧项目不必重新堆栈。"""
+        data: dict[str, Any] = handler(self)
+        settings = data.get("settings")
+        if isinstance(settings, dict) and settings.get("level") is None:
+            settings.pop("level", None)
+        return data
 
 
 @register_artifact

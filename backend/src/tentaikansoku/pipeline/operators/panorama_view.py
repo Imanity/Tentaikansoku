@@ -25,6 +25,7 @@ from tentaikansoku.core.align.view import (
     GroundViewTransform,
     ViewGeometry,
     frame_outline_rays,
+    level_rotation,
     orientation,
 )
 from tentaikansoku.core.segment import sample_mask
@@ -74,6 +75,26 @@ def union(a: Bounds | None, b: Bounds | None) -> Bounds | None:
     return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
+def view_rotation(settings: PanoramaSettings) -> npt.NDArray[np.float64]:
+    """设置中的朝向 → ``Q``（视角局部方向 → 相机方向）。
+
+    校平后先转到水平参考系（``L``），转向 / 俯仰 / 旋转都相对真实地平线：转向绕竖直轴，
+    地平线保持水平。未校平时 ``L = I``，与加入校平之前完全相同。
+    """
+    q = orientation(
+        math.radians(settings.yaw_deg),
+        math.radians(settings.pitch_deg),
+        math.radians(settings.roll_deg),
+    )
+    if settings.level is None:
+        return q
+    level = level_rotation(
+        math.radians(settings.level.elevation_deg), math.radians(settings.level.tilt_deg)
+    )
+    out: npt.NDArray[np.float64] = level @ q
+    return out
+
+
 def resolve_view(
     settings: PanoramaSettings,
     atlas: SkyAtlas,
@@ -104,11 +125,7 @@ def resolve_view(
     clock = atlas.clock()
     t = anchor_time if settings.time_s is None else float(settings.time_s)
     sky = np.eye(3) if settings.time_s is None else clock.rotation_at(t)
-    q = orientation(
-        math.radians(settings.yaw_deg),
-        math.radians(settings.pitch_deg),
-        math.radians(settings.roll_deg),
-    )
+    q = view_rotation(settings)
     focal = camera.focal_px * settings.scale
     probe = ViewGeometry(settings.projection, 2, 2, focal, 0.0, 0.0, camera, q)
     camera_bounds = probe.plane_bounds(frame_outline_rays(camera))
@@ -136,6 +153,7 @@ def resolve_view(
         and settings.yaw_deg == 0
         and settings.pitch_deg == 0
         and settings.roll_deg == 0
+        and settings.level is None
     )
     limited = False
     if is_camera_frame:

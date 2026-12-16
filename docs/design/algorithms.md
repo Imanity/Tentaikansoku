@@ -777,15 +777,23 @@ RAW 转 float32 线性图时按原除法原位归一化，少一份全图临时�
 … align → meteors → atlas(sky_atlas) → view(panorama_view) → stack(视角) → ground → compose(视角) → gradient → stars → extract → paste → export
 ```
 
-**几何**（`core/align/view.py`）：rotation3d 给出 `v_ref = R_f · v_f`（帧 f 的相机方向 → 锚点帧方向）。显示时刻 t 的天空旋转 `R(t)` 由天空时钟给出（§12.7）。视角 `ViewGeometry`：投影（stereographic / equirectangular / cylindrical / mercator / rectilinear / fisheye / camera）、焦距 = 相机焦距 × 中心比例、主点、输出尺寸，朝向 = `orientation(yaw, pitch, roll)`。
+**几何**（`core/align/view.py`）：rotation3d 给出 `v_ref = R_f · v_f`（帧 f 的相机方向 → 锚点帧方向）。显示时刻 t 的天空旋转 `R(t)` 由天空时钟给出（§12.7）。视角 `ViewGeometry`：投影（stereographic / equirectangular / cylindrical / mercator / rectilinear / fisheye / camera）、焦距 = 相机焦距 × 中心比例、主点、输出尺寸，朝向 `Q = L · orientation(yaw, pitch, roll)`（`L` 为地平线校平的水平参考，未校平时为单位阵，见下）。
 
 - 天空：视角像素 q → 视角射线 → 相机静止方向 v → 锚点天球方向 `s = R(t) · v` → 帧像素 `camera.ray_to_pixel(R_fᵀ · s)`（`SkyViewTransform`）。
 - 地景：视角像素 ↔ 相机像素的静态映射（`GroundViewTransform`），与时间无关。
 - `projection = camera` 时视角就是相机成像方式（含畸变），与 `frame = camera` 一起即原相机画幅（`ViewGeometry.native`），所有算子退回原帧变换，几何与旧版一致。
 
-**项目输入** `project.panorama`（`PanoramaSettings`）：投影、显示时刻 `time_s`（None = 基准帧时刻）、yaw ±180° / pitch ±90° / roll ±45°、中心比例 0.1–4、输出范围 `auto`（该时刻全部天空覆盖 ∪ 相机画幅的外接框）/ `camera` / `custom`（投影平面中的裁切框）、`ground`（是否贴回地景）。`ground` 在管线中单独成输入 `project.panorama_output`，只接到 `compose`：切换贴回只重算合成及下游，不重新堆栈；为此 `auto` 范围总含相机画幅（与原来贴回时相同，已有缓存照常命中），不贴回时画幅内没有天空覆盖的地景处透明。`workflow_version < 3` 的旧项目载入时补为原相机画幅。
+**项目输入** `project.panorama`（`PanoramaSettings`）：投影、显示时刻 `time_s`（None = 基准帧时刻）、地平线校平 `level`（None = 未校平）、yaw ±180° / pitch ±90° / roll ±45°、中心比例 0.1–4、输出范围 `auto`（该时刻全部天空覆盖 ∪ 相机画幅的外接框）/ `camera` / `custom`（投影平面中的裁切框）、`ground`（是否贴回地景）。`ground` 在管线中单独成输入 `project.panorama_output`，只接到 `compose`：切换贴回只重算合成及下游，不重新堆栈；为此 `auto` 范围总含相机画幅（与原来贴回时相同，已有缓存照常命中），不贴回时画幅内没有天空覆盖的地景处透明。`workflow_version < 3` 的旧项目载入时补为原相机画幅。
 
 **`panorama_view`** 输出 `PanoramaView`（具体几何、天空旋转、锚点与时刻）与视角坐标的天空蒙版：相机画面内为重投影的天地分离蒙版（v2：在相机画幅边缘按边缘值取样；v1 与画外 0 插值，边缘一圈蒙版约 0.7，合成混入空地景，天空中沿相机轮廓出现暗色虚线）；画面外，全序列天空在该方向有覆盖处为天空，否则 0（梯度、缩星、流星、Hα 都不在那里取样）。蒙版只依赖分割、全序列天空与视角，改地景帧或堆栈参数不会让流星重新提取。输出像素超过相机画幅 `max_pixels` 倍（默认 3）时自动降低中心比例，指标 `view_sky_fraction`。**默认中心比例 1**：画面中心与原片像素 1:1；立体等投影在广角边缘按径向压缩，14 mm 相机画幅 5% 宽处约 1.8 倍降采样（16 mm 约 1.6 倍），相机画幅在视角中宽 5468 / 7008 px。保留边缘细节需要约 1.25 倍比例，输出像素与堆栈耗时约 1.6 倍，中心只是插值放大，所以默认不改，在编辑器中提示（2026-12-17）。
+
+**地平线校平**（`fit_horizon` / `level_rotation`，`POST /panorama-level`，2026-12-17）：yaw / pitch / roll 原本都相对相机光轴；相机拍摄时通常上仰，pitch = 0 时地平线在立体等投影里弯成碗形（两端上翘），手动下压俯仰能把它拉直，但之后转向绕的是倾斜的相机竖轴，地平线随之倾斜（dark_250 下压 22° 后左右转 30°，地平线倾斜约 ±10°）。改为：
+
+- 用户在预览上依次点地平线上相隔较远的两个点（投影平面坐标，与裁切框同单位）。各点经当前视角投影回相机方向，拟合过原点的平面（地平线大圆）：法向量取点方向矩阵最小奇异值的右奇异向量（两点即叉积），朝当前视角「上方」的一侧为天顶。相隔 < 5° 或近乎相对时拒绝。
+- 天顶 `n` 记为相机姿态 `level = (elevation, tilt)`：`elevation = asin n_z`（光轴高出地平线的角度），`tilt = atan2(−n_x, −n_y)`（> 0 时原画面中地平线右端偏高）。水平参考 `L = R_roll(−tilt) · R_pitch(−elevation)` 把「y 竖直向下、z 为光轴水平投影」的局部方向映到相机方向。
+- 校平后 pitch = roll = 0，yaw 取原视角中心在水平参考中的方位（中心方位不变）。此时视角上方即天顶，地平线水平地穿过画面中心；之后转向绕真实竖直轴，地平线保持水平；俯仰改为相对地平线的仰角（立体投影中抬高俯仰，地平线仍会弯成碗形）。自定义裁切回到全部覆盖。
+- 校平只返回新设置、不保存；「应用」后进入 `project.panorama`。`PanoramaViewInput` 序列化时省略 `level = None`，未校平项目的缓存键与加入校平之前相同，不会重新堆栈。
+- 精度取决于所点的位置：天际线（远山、田野边缘、灯光）不是真正的地平线。dark_250 在天际线不同位置取两点，得到的相机仰角在 15.5°–18.5°、倾斜在 −2.8°–+1.6° 之间；界面上沿远处地平线点两下为仰角 18.9°、倾斜 1.4°，之后左右转 ±30° 天际线拟合倾斜都在 2–3°（地形本身），不随转向变化。剩余的倾斜可用「旋转校平」微调。
 
 **即时预览**（`services/panorama_service.py`，`POST /panorama-preview`）：用全序列天空的共识天空图（等距柱状、锚点时刻）与静止地景，按未保存设置在长边 1024 上渲染整个画布，返回画布 / 裁切 / 相机画幅在投影平面中的边界与输出尺寸；不排队、不写缓存。`GET /inputs/panorama` 另给时间轴（起止、锚点、是否 EXIF 时间、每小时转角、逐帧云量）。
 

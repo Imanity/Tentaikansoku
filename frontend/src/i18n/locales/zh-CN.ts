@@ -22,6 +22,14 @@ const zhCN = {
     yaw: '水平转向',
     pitch: '俯仰',
     roll: '旋转校平',
+    level: '按地平线校平',
+    levelPick:
+      '在左侧画面中依次点击地平线上相距较远的两个点（已点 {{count}} / 2）。地平线被遮挡时，点远山山脚或树林底部的大致高度。',
+    levelCancel: '取消',
+    leveled:
+      '已校平：相机仰角 {{elevation}}°，倾斜 {{tilt}}°。转向、俯仰、旋转现在相对真实地平线，俯仰为 0 时地平线水平地穿过画面中心。',
+    levelUnset: '想让地平线平直，点「按地平线校平」后在画面里点地平线上的两个点。',
+    clearLevel: '清除校平',
     scale: '中心比例',
     scaleHint:
       '1× 时画面中心与原片像素一致；广角边缘在立体等投影中会被压缩（14 mm 边缘约 1.8 倍降采样）。要保留边缘细节可调到 1.2–1.3×，输出与堆栈耗时随之增大。',
@@ -536,6 +544,7 @@ const zhCN = {
   errors: {
     panorama_not_ready: '全序列天空尚未生成，请先运行到「全序列天空」步骤',
     panorama_invalid: '全景设置不可用：所选投影看不到相机画面，请调整朝向或投影',
+    panorama_level_points: '无法校平：两个点需在地平线上相隔较远（5° 以上）且都在画面内',
     halpha_unavailable: '该项目模板不支持外部 Hα',
     halpha_dependencies: '请先安装 Hα 可选组件（halpha 扩展）',
     halpha_source: '请选择包含 Halpha_map.fits、Halpha_error.fits、Halpha_mask.fits 的目录',
