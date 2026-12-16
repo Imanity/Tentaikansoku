@@ -258,7 +258,9 @@ def test_whole_night_meteor_composite(client: TestClient, workspace: Path) -> No
     entry = next(f for f in files if f["name"] == "ground_layer_linear_16bit.tif")
     assert entry["format"] == "ground_tiff16"
     steps = {s["id"]: s for s in client.get(f"/api/projects/{pid}").json()["steps"]}
-    tiff = cv2.imread(str(art / steps["export"]["cache_key"] / entry["name"]), cv2.IMREAD_UNCHANGED)
+    # Windows 上 cv2.imread 打不开非 ASCII 路径（项目名为中文），按字节读入再解码
+    data = np.fromfile(art / steps["export"]["cache_key"] / entry["name"], dtype=np.uint8)
+    tiff = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
     assert tiff.dtype == np.uint16
     assert tiff.shape == layer.shape
     expected = (np.clip(layer[..., [2, 1, 0, 3]], 0, 1) * 65535 + 0.5).astype(np.uint16)
